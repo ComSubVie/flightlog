@@ -616,3 +616,156 @@ describe('resource-detail-retained-management-controls', () => {
     }
   })
 })
+
+describe('resource-detail-battery-summary-layout', () => {
+  const badgeSummary = (wrapper: ReturnType<typeof mount>) =>
+    wrapper.findAll('.battery-header-meta .detail-badge').map((badge) => ({
+      label: badge.attributes('aria-label'), text: badge.text(),
+    }))
+  const detailCells = (wrapper: ReturnType<typeof mount>) =>
+    wrapper.findAll('.detail-grid .detail-cell').map((cell) => ({
+      label: cell.get('span').text().trim(), value: cell.get('strong').text().trim(),
+    }))
+
+  it('battery-detail-summary-badges-component renders compact badges and the reduced grid for every role', async () => {
+    const active = { ...battery }
+    const retired = { ...battery, status: 'RETIRED' }
+    const unknownType = { ...battery, id: 303, batteryType: null, pilots: [] }
+    for (const role of ['ADMIN', 'PILOT', 'VIEWER'] as const) {
+      mocks.role = role
+      for (const [record, statusLabel] of [[active, 'Active'], [retired, 'Retired']] as const) {
+        mocks.getBattery.mockResolvedValue(record)
+        const wrapper = await renderDetail('batteries', 103)
+        expect(wrapper.find('.battery-header-meta').exists()).toBe(true)
+        expect(badgeSummary(wrapper)).toEqual([
+          { label: 'Pilots: Mara Feldner, Shared Pilot', text: 'Mara Feldner, Shared Pilot' },
+          { label: 'Cells: 3', text: '3 cells' },
+          { label: 'Capacity: 2200 mAh', text: '2200 mAh' },
+          { label: 'Type: LiPo', text: 'LiPo' },
+          { label: `Status: ${statusLabel}`, text: statusLabel },
+        ])
+        const cells = detailCells(wrapper)
+        expect(cells.map((cell) => cell.label)).toEqual([
+          'Manufacturer', 'C-ratings', 'Lifetime cycles', 'Recorded charge entries', 'Weight', 'Purchase date',
+        ])
+        expect(cells.find((cell) => cell.label === 'Manufacturer')?.value).toBe('Maker')
+        expect(cells.find((cell) => cell.label === 'Lifetime cycles')?.value).toBe('7')
+        expect(cells.find((cell) => cell.label === 'Recorded charge entries')?.value).toBe('0')
+        expect(cells.find((cell) => cell.label === 'Weight')?.value).toBe('180 g')
+        expect(cells.find((cell) => cell.label === 'Purchase date')?.value).toBe('2026-02-01')
+        expect(wrapper.text()).toContain('Mara Feldner, Shared Pilot')
+        expect(wrapper.text()).toContain('2200 mAh')
+        expect(wrapper.find('.detail-back-row .mono').exists()).toBe(false)
+        expect(wrapper.text()).not.toMatch(/RECORD \//)
+        expect(wrapper.text()).not.toContain('0103')
+        expect(wrapper.text()).not.toMatch(/Pilot #|Model #|Airfield #/)
+        wrapper.unmount()
+      }
+      mocks.getBattery.mockResolvedValue(unknownType)
+      const unknownWrapper = await renderDetail('batteries', 303)
+      expect(badgeSummary(unknownWrapper)).toEqual([
+        { label: 'Pilots: Unnamed pilot', text: 'Unnamed pilot' },
+        { label: 'Cells: 3', text: '3 cells' },
+        { label: 'Capacity: 2200 mAh', text: '2200 mAh' },
+        { label: 'Type: Unknown', text: 'Unknown' },
+        { label: 'Status: Active', text: 'Active' },
+      ])
+      expect(unknownWrapper.text()).not.toContain('0303')
+      unknownWrapper.unmount()
+      mocks.role = 'ADMIN'
+    }
+  })
+
+  it('battery-detail-c-ratings-cell-component combines the exact C-ratings with Unknown for null values', async () => {
+    const cases = [
+      [battery, 'Continuous discharge: 35 C · Charge: 2 C · Maximum discharge: Unknown'],
+      [{ ...battery, cRating: 25.5, chargeCRating: 1.25, maxDischargeCRating: 50 },
+        'Continuous discharge: 25.5 C · Charge: 1.25 C · Maximum discharge: 50 C'],
+      [{ ...battery, cRating: null, chargeCRating: null, maxDischargeCRating: null },
+        'Continuous discharge: Unknown · Charge: Unknown · Maximum discharge: Unknown'],
+    ] as const
+    for (const [record, expected] of cases) {
+      mocks.getBattery.mockResolvedValue(record)
+      const wrapper = await renderDetail('batteries', 103)
+      const cells = detailCells(wrapper)
+      const cRatings = cells.filter((cell) => cell.label === 'C-ratings')
+      expect(cRatings).toEqual([{ label: 'C-ratings', value: expected }])
+      for (const label of ['Continuous discharge (C)', 'Charge (C)', 'Maximum discharge (C)']) {
+        expect(cells.some((cell) => cell.label === label)).toBe(false)
+      }
+      if (record.cRating == null && record.chargeCRating == null && record.maxDischargeCRating == null) {
+        expect(cRatings[0].value).not.toContain('0 C')
+      }
+      wrapper.unmount()
+    }
+  })
+
+  it('battery-detail-status-placement-component moves battery status below the name and keeps other detail kinds', async () => {
+    for (const role of ['ADMIN', 'PILOT', 'VIEWER'] as const) {
+      mocks.role = role
+      mocks.getBattery.mockResolvedValue(battery)
+      const wrapper = await renderDetail('batteries', 103)
+      const header = wrapper.get('.detail-heading')
+      expect(wrapper.find('.detail-heading > .status-chip').exists()).toBe(false)
+      expect(header.findAll('.status-chip')).toHaveLength(0)
+      const statusBadge = wrapper.get('.battery-header-meta [aria-label="Status: Active"]')
+      expect(statusBadge.classes()).toContain('detail-badge')
+      expect(statusBadge.text()).toBe('Active')
+      expect(header.find('.detail-title h1 + p').exists()).toBe(true)
+      const trigger = editButton(wrapper)
+      if (role === 'VIEWER') {
+        expect(trigger.exists()).toBe(false)
+        expect(wrapper.find('.manage-panel').exists()).toBe(false)
+      } else {
+        expect(trigger.exists()).toBe(true)
+        expect(trigger.attributes('aria-label')).toBe('Edit details')
+        expect(trigger.element.parentElement?.classList.contains('detail-edit-slot')).toBe(true)
+        expect(wrapper.get('#detail-edit-tooltip').text()).toBe('Edit details')
+      }
+      if (role === 'ADMIN') {
+        expect(wrapper.find('.retire-row').exists()).toBe(true)
+        expect(wrapper.find('button[aria-label="Edit pilot associations"]').exists()).toBe(true)
+      }
+      wrapper.unmount()
+    }
+
+    mocks.role = 'ADMIN'
+    mocks.getBattery.mockResolvedValue({ ...battery, status: 'RETIRED' })
+    const retiredAdmin = await renderDetail('batteries', 103)
+    expect(retiredAdmin.get('.battery-header-meta [aria-label="Status: Retired"]').text()).toBe('Retired')
+    expect(retiredAdmin.find('.detail-heading .status-chip').exists()).toBe(false)
+    expect(retiredAdmin.find('.retire-row').exists()).toBe(false)
+    expect(retiredAdmin.find('button[aria-label="Edit pilot associations"]').exists()).toBe(true)
+    retiredAdmin.unmount()
+
+    mocks.role = 'PILOT'
+    const retiredPilot = await renderDetail('batteries', 103)
+    expect(retiredPilot.get('.battery-header-meta [aria-label="Status: Retired"]').text()).toBe('Retired')
+    expect(retiredPilot.find('.manage-panel').exists()).toBe(false)
+    expect(retiredPilot.find('button[aria-label="Edit pilot associations"]').exists()).toBe(false)
+    expect(editButton(retiredPilot).exists()).toBe(true)
+    retiredPilot.unmount()
+
+    mocks.role = 'ADMIN'
+    const modelWrapper = await renderDetail('models', 102)
+    expect(modelWrapper.get('.detail-heading > .status-chip').text()).toBe('Ready')
+    expect(modelWrapper.find('.battery-header-meta').exists()).toBe(false)
+    expect(modelWrapper.findAll('.detail-grid .detail-cell').some((cell) => cell.get('span').text().trim() === 'Pilots')).toBe(true)
+    modelWrapper.unmount()
+
+    const pilotWrapper = await renderDetail('pilots', 101)
+    expect(pilotWrapper.find('.battery-header-meta').exists()).toBe(false)
+    expect(pilotWrapper.text()).toContain('Assigned managers')
+    pilotWrapper.unmount()
+
+    const airfieldWrapper = await renderDetail('airfields', 105)
+    expect(airfieldWrapper.find('.battery-header-meta').exists()).toBe(false)
+    expect(airfieldWrapper.get('.airfield-header-meta [aria-label="Visibility: Public"]').text()).toBe('Public')
+    airfieldWrapper.unmount()
+
+    const flightWrapper = await renderDetail('flights', 104)
+    expect(flightWrapper.find('.battery-header-meta').exists()).toBe(false)
+    expect(flightWrapper.text()).toContain('Practice flight')
+    flightWrapper.unmount()
+  })
+})

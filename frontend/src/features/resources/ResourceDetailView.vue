@@ -90,9 +90,16 @@
                   </div>
                 </span>
               </div>
+              <div v-else-if="kind === 'batteries'" class="battery-header-meta">
+                <span class="detail-badge" :aria-label="`Pilots: ${batteryPilotLabel}`">{{ batteryPilotLabel }}</span>
+                <span class="detail-badge" :aria-label="`Cells: ${batteryCellsValue}`">{{ batteryCellsValue }} cells</span>
+                <span class="detail-badge" :aria-label="`Capacity: ${batteryCapacityValue}`">{{ batteryCapacityValue }}</span>
+                <span class="detail-badge" :aria-label="`Type: ${batteryTypeLabel}`">{{ batteryTypeLabel }}</span>
+                <span v-if="recordStatus" class="detail-badge" :aria-label="`Status: ${batteryStatusLabel}`">{{ batteryStatusLabel }}</span>
+              </div>
             </div>
           </div>
-          <span v-if="recordStatus" class="status-chip" :class="statusClass(recordStatus)">{{ humanize(recordStatus) }}</span>
+          <span v-if="kind !== 'batteries' && recordStatus" class="status-chip" :class="statusClass(recordStatus)">{{ humanize(recordStatus) }}</span>
         </header>
 
         <div class="detail-grid">
@@ -791,6 +798,28 @@ const flightDraftChanged = computed(() => {
 })
 const pilotManagers = computed(() => (record.value as PilotResponse | null)?.managerIds ?? [])
 const availableUsers = computed(() => users.value.filter((user) => user.role === 'PILOT' && !pilotManagers.value.includes(user.id ?? -1)))
+const batteryPilotLabel = computed(() => {
+  const pilots = (record.value as BatteryResponse | null)?.pilots ?? []
+  return pilots.map((pilot) => pilot.name).join(', ') || 'Unnamed pilot'
+})
+const batteryCellsValue = computed(() => String((record.value as BatteryResponse | null)?.cellCount ?? ''))
+const batteryCapacityValue = computed(() => {
+  const capacity = (record.value as BatteryResponse | null)?.capacity
+  return capacity == null ? 'Unknown' : `${capacity} mAh`
+})
+const batteryTypeLabel = computed(() => (record.value as BatteryResponse | null)?.batteryType || 'Unknown')
+const batteryStatusLabel = computed(() => humanize(recordStatus.value))
+function batteryCRatingLabel(value: number | null | undefined): string {
+  return value == null ? 'Unknown' : `${value} C`
+}
+const batteryCRatingsValue = computed(() => {
+  const item = record.value as BatteryResponse | null
+  return [
+    `Continuous discharge: ${batteryCRatingLabel(item?.cRating)}`,
+    `Charge: ${batteryCRatingLabel(item?.chargeCRating)}`,
+    `Maximum discharge: ${batteryCRatingLabel(item?.maxDischargeCRating)}`,
+  ].join(' · ')
+})
 const detailFields = computed(() => {
   const item = record.value as Record<string, unknown> | null
   if (!item) return []
@@ -803,11 +832,9 @@ const detailFields = computed(() => {
       ['Elevation', item.elevationMeters == null ? 'Not recorded' : `${item.elevationMeters} m above sea level`],
       ['Flying types', ((item as AirfieldResponse).types ?? []).map(humanize).join(', ') || 'Not recorded']],
     flights: [['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? 'Unnamed pilot'], ['Model', modelNames.value.get(Number(item.modelId)) ?? 'Unnamed model'], ['Airfield', item.airfieldId == null ? 'Hidden airfield' : airfieldNames.value.get(Number(item.airfieldId)) ?? 'Unnamed airfield'], ['Takeoff', formatDate(item.takeoffAt as string)], ['Duration', formatDuration(item.durationSeconds as number)], ['Takeoffs and landings', `${item.takeoffLandingCount} each`], ['Batteries', Array.isArray(item.batteryIds) ? `${item.batteryIds.length} packs` : '—'], ['Connection mode', (item as FlightResponse).batteryConnectionMode ?? 'Unspecified (legacy)'], ['Event', item.event || 'None']],
-    batteries: [['Pilots', ((item as BatteryResponse).pilots ?? []).map((pilot) => pilot.name).join(', ') || 'Unnamed pilot'],
-      ['Cells', item.cellCount], ['Capacity', `${item.capacity} mAh`],
-      ['Manufacturer', item.manufacturer ?? 'Unknown'], ['Battery type', item.batteryType ?? 'Unknown'],
-      ['Continuous discharge (C)', item.cRating ?? 'Unknown'], ['Charge (C)', item.chargeCRating ?? 'Unknown'],
-      ['Maximum discharge (C)', item.maxDischargeCRating ?? 'Unknown'], ['Lifetime cycles', item.cycles ?? 'Unknown'],
+    batteries: [['Manufacturer', item.manufacturer ?? 'Unknown'],
+      ['C-ratings', batteryCRatingsValue.value],
+      ['Lifetime cycles', item.cycles ?? 'Unknown'],
       ['Recorded charge entries', chargePageData.value?.totalElements ?? 'Unknown'],
       ['Weight', item.weightGrams == null ? 'Unknown' : `${item.weightGrams} g`],
       ['Purchase date', item.purchaseDate ?? 'Unknown']],
@@ -1798,7 +1825,7 @@ onBeforeUnmount(() => {
 .detail-header-icon { width: 32px; height: 32px; flex: 0 0 32px; color: #53665a; background: #fff; border: 1px solid #dfe4dc; }
 .detail-header-icon:hover { color: #25322b; background: #f0f2ed; border-color: #bdc8be; }
 .detail-header-link { color: #516d58; }
-.airfield-header-meta { position: relative; display: flex; flex-wrap: wrap; min-width: 0; align-items: center; gap: 8px; margin-top: 10px; }
+.airfield-header-meta, .battery-header-meta { position: relative; display: flex; flex-wrap: wrap; min-width: 0; align-items: center; gap: 8px; margin-top: 10px; }
 .detail-badge { display: inline-flex; max-width: 100%; min-height: 23px; align-items: center; padding: 2px 8px; color: #516d58; background: #e8eee6; border: 1px solid #d4e0d2; border-radius: 3px; font-family: 'DM Mono', monospace; font-size: 10px; overflow-wrap: anywhere; }
 .detail-icon-wrap { position: relative; display: inline-flex; flex: 0 0 auto; }
 .detail-icon-wrap.aeroclub-control { position: static; }

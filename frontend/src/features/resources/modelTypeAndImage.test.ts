@@ -403,7 +403,7 @@ describe('model create form', () => {
     expect(field('Lifetime cycles')).toContain('7')
     expect(field('Recorded charge entries')).toContain('0')
     expect(detail.get('.detail-title p').text()).toContain('0 recorded charge entries')
-    expect(field('Maximum discharge (C)')).toContain('Unknown')
+    expect(field('C-ratings')).toContain('Continuous discharge: 45 C · Charge: 2 C · Maximum discharge: Unknown')
     await openEditModal(detail)
     expect((detail.get('#edit-battery-max-rating').element as HTMLInputElement).value).toBe('')
     await detail.get('#edit-battery-charge-rating').setValue('')
@@ -417,7 +417,7 @@ describe('model create form', () => {
       cRating: 45, chargeCRating: null, maxDischargeCRating: null, cycles: 0,
     }))
     expect(field('Lifetime cycles')).toContain('0')
-    expect(field('Charge (C)')).toContain('Unknown')
+    expect(field('C-ratings')).toContain('Charge: Unknown')
   })
 
   it('creates the model with its type and skips the upload when no image is chosen', async () => {
@@ -591,9 +591,7 @@ describe('battery charge form and history', () => {
       .find((item) => item.text().startsWith(label))?.text()
     expect(field('Lifetime cycles')).toContain('Unknown')
     expect(field('Recorded charge entries')).toContain('3')
-    expect(field('Continuous discharge (C)')).toContain('45')
-    expect(field('Charge (C)')).toContain('2')
-    expect(field('Maximum discharge (C)')).toContain('Unknown')
+    expect(field('C-ratings')).toContain('Continuous discharge: 45 C · Charge: 2 C · Maximum discharge: Unknown')
     await chargeTrigger(detail)?.trigger('click')
     await fillCharge(detail)
     mocks.charges.mockResolvedValue({ ...pageOf([existingCharge, recordedCharge]), totalElements: 4 })

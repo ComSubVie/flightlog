@@ -947,7 +947,7 @@ export const CAPTURE_INVENTORY = [
     scenario: "saved battery charge and retirement",
     scope: "safe",
     target: ".charge-list",
-    crop: [".detail-heading .status-chip", ".detail-grid", ".charge-list"],
+    crop: [".battery-header-meta", ".detail-grid", ".charge-list"],
     guides: ["admin"],
   },
   {
@@ -7545,6 +7545,152 @@ async function detailText(cdp, label) {
     throw new Error(`Could not uniquely read the displayed "${label}" detail value.`);
   }
   return matches[0].displayedValues[0];
+}
+
+async function readBatteryDetailSummary(cdp) {
+  return browserEvaluate(
+    cdp,
+    `(() => {
+      const header = document.querySelector(".detail-heading");
+      const meta = header?.querySelector(".battery-header-meta") ?? null;
+      const rectOf = (element) => {
+        if (!element) return null;
+        const rect = element.getBoundingClientRect();
+        return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
+      };
+      const metaRect = rectOf(meta);
+      const badges = meta
+        ? [...meta.querySelectorAll(".detail-badge")].map((badge) => ({
+            label: badge.getAttribute("aria-label"),
+            text: badge.innerText.trim(),
+            rect: rectOf(badge),
+          }))
+        : [];
+      const editRect = rectOf(header?.querySelector('button[aria-label="Edit details"]'));
+      return {
+        viewport: { width: innerWidth, height: innerHeight },
+        path: location.pathname,
+        headerTitle: header?.querySelector("h1")?.innerText.trim() ?? null,
+        subtitleAdjacent: Boolean(header?.querySelector(".detail-title h1 + p")),
+        metaPresent: Boolean(meta),
+        metaFlexWrap: meta ? getComputedStyle(meta).flexWrap : null,
+        metaRect,
+        badges,
+        editRect,
+        headerStatusChips: [...(header?.querySelectorAll(".status-chip") ?? [])].length,
+        cells: [...document.querySelectorAll(".detail-grid .detail-cell")].map((cell) => ({
+          label: cell.querySelector("span")?.textContent?.trim() ?? "",
+          value: cell.querySelector("strong")?.innerText?.trim() ?? "",
+        })),
+        badgeOverlapsEdit: Boolean(editRect) && badges.some((badge) =>
+          badge.rect.left < editRect.right && badge.rect.right > editRect.left
+          && badge.rect.top < editRect.bottom && badge.rect.bottom > editRect.top),
+        badgesWithinMeta: Boolean(metaRect) && badges.every((badge) =>
+          badge.rect.left >= metaRect.left - 1 && badge.rect.right <= metaRect.right + 1),
+        badgesWithinViewport: badges.every((badge) =>
+          badge.rect.left >= -1 && badge.rect.right <= innerWidth + 1),
+        badgeRows: new Set(badges.map((badge) => Math.round(badge.rect.top))).size,
+        overflow: document.documentElement.scrollWidth > innerWidth + 1
+          || document.body.scrollWidth > innerWidth + 1,
+      };
+    })()`,
+  );
+}
+
+async function assertBatteryDetailSummaryLayout(
+  cdp,
+  signal,
+  {
+    viewport,
+    badges,
+    cRatings,
+    cellLabels = [
+      "Manufacturer",
+      "C-ratings",
+      "Lifetime cycles",
+      "Recorded charge entries",
+      "Weight",
+      "Purchase date",
+    ],
+    editIcon = true,
+    requireWrapped = false,
+    label = "battery detail summary",
+  },
+) {
+  if (viewport) {
+    await setBrowserViewport(cdp, viewport.width, viewport.height, signal);
+    await waitForBrowser(
+      cdp,
+      `innerWidth === ${viewport.width} && innerHeight === ${viewport.height}`,
+      signal,
+      `${label} did not reach the ${viewport.width}x${viewport.height} viewport.`,
+    );
+    await browserEvaluate(
+      cdp,
+      `(async () => {
+        const elements = [
+          document.querySelector(".sidebar"),
+          document.querySelector(".page-enter"),
+        ].filter(Boolean);
+        await Promise.all(
+          elements
+            .flatMap((element) => element.getAnimations?.() ?? [])
+            .map((animation) => animation.finished.catch(() => {})),
+        );
+        await new Promise((resolve) => requestAnimationFrame(
+          () => requestAnimationFrame(() => resolve(true)),
+        ));
+        return true;
+      })()`,
+    );
+  }
+  const state = await readBatteryDetailSummary(cdp);
+  const expectedBadges = badges.map(([badgeLabel, badgeText]) => ({
+    label: badgeLabel,
+    text: badgeText,
+  }));
+  const actualBadges = state.badges.map(({ label: badgeLabel, text: badgeText }) => ({
+    label: badgeLabel,
+    text: badgeText,
+  }));
+  if (JSON.stringify(actualBadges) !== JSON.stringify(expectedBadges)) {
+    throw new Error(
+      `${label} badges did not match at ${state.viewport.width}x${state.viewport.height}: ${JSON.stringify({ actual: actualBadges, expected: expectedBadges })}.`,
+    );
+  }
+  const cRatingsCells = state.cells.filter((cell) => cell.label === "C-ratings");
+  if (cRatingsCells.length !== 1 || cRatingsCells[0].value !== cRatings) {
+    throw new Error(
+      `${label} combined C-ratings cell was wrong: ${JSON.stringify(cRatingsCells)}; expected ${JSON.stringify(cRatings)}.`,
+    );
+  }
+  const actualCellLabels = state.cells.map((cell) => cell.label);
+  if (JSON.stringify(actualCellLabels) !== JSON.stringify(cellLabels)) {
+    throw new Error(
+      `${label} detail grid labels were wrong: ${JSON.stringify(actualCellLabels)}; expected ${JSON.stringify(cellLabels)}.`,
+    );
+  }
+  const problems = [];
+  if (!state.metaPresent) problems.push("badge region missing");
+  if (!state.subtitleAdjacent) problems.push("h1 + p subtitle adjacency missing");
+  if (state.headerStatusChips !== 0) problems.push("old top-right status chip is present");
+  if (state.metaFlexWrap !== "wrap") problems.push(`badge region flex-wrap is ${state.metaFlexWrap}`);
+  if (state.badgeOverlapsEdit) problems.push("badges overlap the edit icon");
+  if (!state.badgesWithinMeta) problems.push("a badge extends outside the badge region");
+  if (!state.badgesWithinViewport) problems.push("a badge extends outside the viewport");
+  if (state.overflow) problems.push("page-level horizontal overflow");
+  if (editIcon !== null && Boolean(state.editRect) !== editIcon) {
+    problems.push(`edit icon presence was ${Boolean(state.editRect)}; expected ${editIcon}`);
+  }
+  if (requireWrapped && state.badgeRows < 2) {
+    problems.push(`badges did not wrap (rows: ${state.badgeRows})`);
+  }
+  if (problems.length > 0) {
+    throw new Error(
+      `${label} at ${state.viewport.width}x${state.viewport.height} failed: ${problems.join("; ")}: ${JSON.stringify(state)}.`,
+    );
+  }
+  return state;
 }
 
 export function assertBatteryCycleSubtitle(snapshot, batteryId, expected) {
@@ -21139,7 +21285,7 @@ async function runRealScenarios(
       await waitHeading(setup.flightBatteryName);
       await waitForElementTextIncludes(
         cdp,
-        ".detail-grid",
+        ".battery-header-meta",
         setup.pilotName,
         signal,
         "initial pilot on synthetic battery detail",
@@ -21168,14 +21314,14 @@ async function runRealScenarios(
       const batteryAssociationPath = `/api/batteries/${setup.flightBatteryId}/pilots`;
       await waitForElementTextIncludes(
         cdp,
-        ".detail-grid",
+        ".battery-header-meta",
         setup.sharedPilotName,
         signal,
         "saved shared pilot association on battery",
       );
       await waitForElementTextIncludes(
         cdp,
-        ".detail-grid",
+        ".battery-header-meta",
         setup.pilotName,
         signal,
         "preserved initial pilot association on battery",
@@ -22551,13 +22697,40 @@ async function runRealScenarios(
       );
     }
     await waitHeading(setup.guideBatteryName);
-    for (const [label, expected] of [["Continuous discharge (C)", "35"], ["Charge (C)", "2"],
-      ["Maximum discharge (C)", "Unknown"], ["Manufacturer", "Synthetic Maker"],
-      ["Battery type", "Synthetic chemistry"]]) {
-      if (await detailText(cdp, label) !== expected) {
-        throw new Error(`The battery detail did not display ${label} as ${expected}.`);
-      }
+    const pilotBatteryCRatings = "Continuous discharge: 35 C · Charge: 2 C · Maximum discharge: Unknown";
+    if (await detailText(cdp, "C-ratings") !== pilotBatteryCRatings) {
+      throw new Error("The battery detail did not display the combined C-ratings cell.");
     }
+    if (await detailText(cdp, "Manufacturer") !== "Synthetic Maker") {
+      throw new Error("The battery detail did not display Manufacturer as Synthetic Maker.");
+    }
+    const pilotBatteryBadges = [
+      [`Pilots: ${setup.pilotName}`, setup.pilotName],
+      [`Cells: ${guideBattery.cellCount}`, `${guideBattery.cellCount} cells`],
+      [`Capacity: ${guideBattery.capacity} mAh`, `${guideBattery.capacity} mAh`],
+      ["Type: Synthetic chemistry", "Synthetic chemistry"],
+      ["Status: Active", "Active"],
+    ];
+    await assertBatteryDetailSummaryLayout(cdp, signal, {
+      viewport: { width: 1280, height: 900 },
+      badges: pilotBatteryBadges,
+      cRatings: pilotBatteryCRatings,
+      label: "PILOT battery detail summary desktop",
+    });
+    await assertBatteryDetailSummaryLayout(cdp, signal, {
+      viewport: { width: 390, height: 844 },
+      badges: pilotBatteryBadges,
+      cRatings: pilotBatteryCRatings,
+      requireWrapped: true,
+      label: "PILOT battery detail summary mobile",
+    });
+    await setBrowserViewport(cdp, 1280, 900, signal);
+    await waitForBrowser(
+      cdp,
+      "innerWidth === 1280 && innerHeight === 900",
+      signal,
+      "The PILOT battery detail did not return to the desktop viewport.",
+    );
     const cyclesBeforeCharge = await detailCount(cdp, "Lifetime cycles");
     const recordedBeforeCharge = await waitForDisplayedInteger(cdp, "Recorded charge entries", 0, signal,
       "The primary battery's initial charge count did not load.");
@@ -28006,6 +28179,42 @@ async function runRealScenarios(
     await visit(cdp, detailPath("batteries", setup.flightBatteryId), signal);
     await waitHeading(setup.flightBatteryName);
     await assertNoInternalRecordIds("batteries", setup.flightBatteryId, "ADMIN battery detail");
+    const adminBatteryPilotLabel = [
+      { id: setup.pilotId, name: setup.pilotName },
+      { id: setup.sharedPilotId, name: setup.sharedPilotName },
+    ].sort((left, right) => left.id - right.id).map((pilot) => pilot.name).join(", ");
+    const adminBatteryCRatings = "Continuous discharge: 45 C · Charge: Unknown · Maximum discharge: Unknown";
+    const adminBatteryBadges = [
+      [`Pilots: ${adminBatteryPilotLabel}`, adminBatteryPilotLabel],
+      ["Cells: 3", "3 cells"],
+      ["Capacity: 2200 mAh", "2200 mAh"],
+      ["Type: Unknown", "Unknown"],
+      ["Status: Active", "Active"],
+    ];
+    await assertBatteryDetailSummaryLayout(cdp, signal, {
+      viewport: { width: 1280, height: 900 },
+      badges: adminBatteryBadges,
+      cRatings: adminBatteryCRatings,
+      label: "ADMIN battery detail summary desktop",
+    });
+    await waitForPageEntryAnimation(cdp, signal, "ADMIN battery detail summary desktop evidence");
+    await captureTicketEvidence(cdp, evidenceDir, "battery-detail-summary-desktop");
+    await assertBatteryDetailSummaryLayout(cdp, signal, {
+      viewport: { width: 390, height: 844 },
+      badges: adminBatteryBadges,
+      cRatings: adminBatteryCRatings,
+      requireWrapped: true,
+      label: "ADMIN battery detail summary mobile",
+    });
+    await waitForPageEntryAnimation(cdp, signal, "ADMIN battery detail summary mobile evidence");
+    await captureTicketEvidence(cdp, evidenceDir, "battery-detail-summary-mobile");
+    await setBrowserViewport(cdp, 1280, 900, signal);
+    await waitForBrowser(
+      cdp,
+      "innerWidth === 1280 && innerHeight === 900",
+      signal,
+      "The ADMIN battery detail did not return to the desktop viewport.",
+    );
     await clickWithBrowserInput(
       cdp,
       '.detail-heading button[aria-label="Edit details"]',
