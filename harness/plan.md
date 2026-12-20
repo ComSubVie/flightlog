@@ -91,6 +91,8 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Dev-T38](tickets/done/Dev-T38.md) | done | Validate the frontend toolchain and update vulnerable dependencies | 2026-12-13 | 6102246 |
 | [Dev-T39](tickets/done/Dev-T39.md) | done | Correct stale flight-transfer overview documentation | 2026-12-16 |  |
 | [Dev-T40](tickets/done/Dev-T40.md) | done | Base release notes on the previous published release | 2026-12-19 | 47919917 |
+| [Dev-T41](tickets/Dev-T41.md) | to-do | Align architecture views with the production PostgreSQL database |  |  |
+| [Dev-T42](tickets/Dev-T42.md) | to-do | Correct H2-only image storage wording in the backend specification |  |  |
 
 ### Features
 
@@ -198,7 +200,7 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 
 | Check | Cadence | Last run | Result | Run | Description |
 | --- | --- | --- | --- | --- | --- |
-| [Compliance-01](checks/Compliance-01.md) | Monthly and after SPEC or developer-guide changes | 2026-12-01T22:44:41+0100 | findings: 1 decision needed (ticketed Dev-T18) | Compliance-01-20261201-2244 | Specification and guideline consistency |
+| [Compliance-01](checks/Compliance-01.md) | Monthly and after SPEC or developer-guide changes | 2026-12-20T19:15:45+0100 | findings: 1 fixed, 2 ticketed (Dev-T41, Dev-T42) | Compliance-01-20261220-1915 | Specification and guideline consistency |
 | [Compliance-02](checks/Compliance-02.md) | After API changes and at least monthly | 2026-12-01T23:21:48+0100 | findings: 5 ticketed (Bug-T11, Bug-T12, Bug-T13, Bug-T14, Bug-T15), 1 decision needed (ticketed Dev-T19) | Compliance-02-20261201-2321 | OpenAPI contract and generated-type compliance |
 | [Compliance-03](checks/Compliance-03.md) | After any agent, gate, ticket-template, or plan-workflow change and at least monthly | 2026-12-15T13:34:21+0100 | findings: 3 fixed, 2 ticketed (Agent-T76, Agent-T77), 1 duplicate (Agent-T45) | Compliance-03-20261215-1334 | Agent role and harness consistency |
 | [Compliance-04](checks/Compliance-04.md) | Weekly and after documentation moves or renames | 2026-12-02T01:34:25+0100 | findings: 1 fixed, 1 ticketed (Agent-T60), 2 decision needed (ticketed Agent-T59, Agent-T61) | Compliance-04-20261202-0134 | Markdown links and formatting |
