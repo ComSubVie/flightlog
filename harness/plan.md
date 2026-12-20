@@ -45,7 +45,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Bug-T17](tickets/done/Bug-T17.md) | done | Use consistent select control sizing and styling | 2026-12-16 |  |
 | [Bug-T18](tickets/done/Bug-T18.md) | done | Align the Data transfer page with the application visual style | 2026-12-17 | 48410186 |
 | [Bug-T19](tickets/done/Bug-T19.md) | done | Move battery pilot overrides into the preview table and style import inputs | 2026-12-19 | 29025965 |
-| [Bug-T20](tickets/Bug-T20.md) | to-do | Align the battery health Reset filters button |  |  |
+| [Bug-T20](tickets/done/Bug-T20.md) | done | Align the battery health Reset filters button | 2026-12-20 |  |
 
 ### Development
 
