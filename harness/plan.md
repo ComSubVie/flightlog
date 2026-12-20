@@ -197,7 +197,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Agent-T85](tickets/done/Agent-T85.md) | done | Record explicit token-usage metadata for manual full-lane runs | 2026-12-16 | 14597407 |
 | [Agent-T86](tickets/done/Agent-T86.md) | done | Restore bounded multi-pass revision cycles in tool-managed full-lane runs | 2026-12-17 | 44238080 |
 | [Agent-T87](tickets/Agent-T87.md) | to-do | Decide who repairs relative links in completed ticket specifications |  |  |
-| [Agent-T88](tickets/Agent-T88.md) | to-do | Decide the nonexistent rubric-assessment document path in the Auditor contract |  |  |
+| [Agent-T88](tickets/done/Agent-T88.md) | done | Decide the nonexistent rubric-assessment document path in the Auditor contract | 2026-12-20 |  |
 
 Use the [Ticket Author role](roles/ticket-author.md) to create or refine one bounded ticket. Use the [Orchestrator role](roles/orchestrator.md) to run implementation and evaluation.
 
