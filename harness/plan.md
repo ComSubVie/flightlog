@@ -196,7 +196,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Agent-T84](tickets/done/Agent-T84.md) | done | Record explicit run token-usage metadata for token-usage.mjs | 2026-12-16 | 13737717 |
 | [Agent-T85](tickets/done/Agent-T85.md) | done | Record explicit token-usage metadata for manual full-lane runs | 2026-12-16 | 14597407 |
 | [Agent-T86](tickets/done/Agent-T86.md) | done | Restore bounded multi-pass revision cycles in tool-managed full-lane runs | 2026-12-17 | 44238080 |
-| [Agent-T87](tickets/done/Agent-T87.md) | done | Decide who repairs relative links in completed ticket specifications | 2026-12-20 |  |
+| [Agent-T87](tickets/done/Agent-T87.md) | done | Decide who repairs relative links in completed ticket specifications | 2026-12-20 | 20551914 |
 | [Agent-T88](tickets/done/Agent-T88.md) | done | Decide the nonexistent rubric-assessment document path in the Auditor contract | 2026-12-20 | 8030971 |
 
 Use the [Ticket Author role](roles/ticket-author.md) to create or refine one bounded ticket. Use the [Orchestrator role](roles/orchestrator.md) to run implementation and evaluation.
@@ -224,5 +224,5 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 | Development   | 11               | 239861387  |
 | Features      | 12               | 919276068  |
 | Optimizations | 0                | 0          |
-| Agents        | 17               | 251511111  |
-| Total         | 44               | 1511178715 |
+| Agents        | 18               | 272063025  |
+| Total         | 45               | 1531730629 |

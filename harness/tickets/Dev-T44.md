@@ -1,12 +1,12 @@
 # Dev-T44. Resolve broken code links in the legacy merge learning topic
 
-Draft from Compliance-04-20261220-2028: needs Ticket Author refinement before implementation
+Draft from Compliance-04-20261220-2028; refined with the owner's decision.
 
 When writing or editing human-written prose, follow the shared Simple English rule in `CLAUDE.md`.
 
 ## Intent
 
-`learnings/legacy-merge-nullable-destinations.md` links two removed backend files: `LegacyMergeComparison.java` and `LegacyBackupImportApiTest.java`. The current repository tree has no file at either path, and no tracked replacement file with either name exists. The topic still describes the historical verification correctly, but its two Markdown links do not resolve. Decide whether these links should be retargeted to a tracked replacement (none was found), converted to plain-text path references, or accepted as historical pointers.
+`learnings/legacy-merge-nullable-destinations.md` links two removed backend files: `LegacyMergeComparison.java` and `LegacyBackupImportApiTest.java`. The current repository tree has no file at either path, and no tracked replacement file with either name exists, so the two Markdown links do not resolve. The topic still describes the historical verification correctly. The owner decided to convert the two links to plain-text file references so the historical record stays readable and no broken link remains.
 
 ### Source
 
@@ -14,10 +14,12 @@ Source: Run `Compliance-04-20261220-2028`, report `## Findings` entry 2, at revi
 
 ## Scope and contract
 
-- Decision needed: state the competing statements exactly. `harness/checks/Compliance-04.md` requires relative Markdown links to resolve and treats a broken in-scope link as a finding. The Auditor fixes procedure limits a direct broken-link repair to a target that exists under a different name or location, and both targets were removed from the tracked tree by the legacy compatibility removal recorded in `harness/tickets/done/Dev-T37.md`. The history in the learning topic still needs to preserve the historical references.
-- Do not choose an answer in this ticket. The owner must decide whether to retarget these two links to a tracked replacement (none was found), convert the two path references to plain text while keeping the historical names readable, or accept the historical pointers as they are. The owner decisions in `harness/tickets/done/Agent-T59.md` and `harness/tickets/done/Agent-T50.md` remove Markdown links to ignored archive evidence while keeping plain-text context, but those decisions cover ignored evidence rather than removed code files.
-- Do not edit learning topics, code, tickets, role contracts, or `harness/archive/` content in this decision ticket until the owner answers and the Ticket Author refines the scope.
-- Prerequisites: The owner decision on how to handle learning-topic links to removed code files.
+- Owner decision recorded for this ticket: convert the two broken Markdown links to plain-text path references. Owner statement: "Convert to plain-text path references (recommended)." The selected option replaces both links with plain-text names or paths, keeps the historical sentence, the `What Happened` facts, and the `History` entry unchanged, and leaves no Markdown link to a removed file. The competing statements remain `harness/checks/Compliance-04.md`, which requires relative Markdown links to resolve and treats a broken in-scope link as a finding, and the Auditor fixes procedure, which limits a direct broken-link repair to a target that exists under a different name or location; both targets were removed from the tracked tree by the legacy compatibility removal recorded in `harness/tickets/done/Dev-T37.md`.
+- Change only `learnings/legacy-merge-nullable-destinations.md`. In the paragraph beginning "In FlightLog Dev-T13, Evaluator 1 identified that a legacy Merge comparison could call `compareTo` with a null stored battery C-rating.", replace `[LegacyMergeComparison.java](../backend/src/main/java/com/flightlog/backend/datatransfer/LegacyMergeComparison.java)` with the plain-text file name `LegacyMergeComparison.java` in inline code, and replace `[LegacyBackupImportApiTest.java](../backend/src/test/java/com/flightlog/backend/LegacyBackupImportApiTest.java)` with the plain-text file name `LegacyBackupImportApiTest.java` in inline code. Keep the rest of the sentence, the `What Happened` facts, the `Takeaway` section, and the `History` entry unchanged.
+- Use only plain text or inline code for the two references. Do not leave Markdown link syntax, an HTML link, or any clickable link to either removed path. Do not add a replacement target, restore the removed files, add a link to `harness/tickets/done/Dev-T37.md`, or edit any other learning topic.
+- This update is Orchestrator closeout work, not an Implementor deliverable. Tracked learning topics are curated and committed by the Orchestrator at closeout. Implementors and Evaluators must not edit `learnings/legacy-merge-nullable-destinations.md`; the Orchestrator applies the edit, runs the checks below, formats the file, and includes it in the standard verified closeout commit. The ticket has no implementation paths and no execution profile, so it uses the manual full workflow.
+- Do not edit application code, tests, specifications, role contracts, role procedures, check definitions, tickets, `harness/archive/` content, or any other learning topic. No open or completed ticket specification has a relative link to `Dev-T44.md`.
+- Prerequisites: None. The owner decision is recorded above.
 
 ### Lesson provenance
 
@@ -33,23 +35,28 @@ Reserved Orchestrator-closeout-only paths (not implementation deliverables; Impl
 
 Additional Orchestrator-closeout-only paths:
 
-- None.
+- `learnings/legacy-merge-nullable-destinations.md`
 
 Additional implementation paths:
 
-- None. The owner's decision determines whether later implementation is needed; if the decision changes the topic, the path is the built-in `learnings/legacy-merge-nullable-destinations.md`.
+- None.
+
+`learnings/legacy-merge-nullable-destinations.md` is a built-in permitted flat learning-topic path in `harness/gates/commit-scope.java` and is the Orchestrator's standard verified learning-topic closeout output. It is not an implementation path or an execution-profile path. No scope-gate extension is needed.
 
 ## Mechanical checks
 
-For full execution, the Evaluator reruns the applicable checks.
+For full execution, the Evaluator reruns the applicable implementation checks. This ticket has no implementation paths, so the checks below apply to the Orchestrator's closeout edit, and the Orchestrator records their exact command output in the closeout log.
 
 Durable automated tests:
 
-- None yet. This is a decision-needed ticket; the Ticket Author defines the exact checks after the owner's decision fixes the scope. A bounded link check over the learning topic must confirm the chosen outcome.
+- None; this ticket changes one learning-topic Markdown file and has no application behavior change.
+- Bounded link validation over `learnings/legacy-merge-nullable-destinations.md`: `grep -nE '\]\(' learnings/legacy-merge-nullable-destinations.md` returns no match, and `grep -n -F -e 'LegacyMergeComparison.java' -e 'LegacyBackupImportApiTest.java' learnings/legacy-merge-nullable-destinations.md` shows both names as plain text. Record the exact commands and output in the closeout log.
 
 Standard project checks:
 
-- None yet. This decision ticket changes no code or documentation before the owner's decision and Ticket Author refinement.
+- Documentation-only change to a learning topic: no backend or frontend application build or test checks apply; state that explicitly.
+- Markdown change: run `git diff --check` and inspect the changed text for malformed structure. Before committing Markdown, confirm `frontend/node_modules/.bin/prettier` is available, run `make -o install format-markdown FILES="learnings/legacy-merge-nullable-destinations.md"` from the repository root, review the exact changed file, and run `git diff --check`.
+- Inspect the changed paragraph beginning "In FlightLog Dev-T13, Evaluator 1 identified that a legacy Merge comparison could call `compareTo` with a null stored battery C-rating." against the run baseline file and confirm that only the two link references changed.
 
 ## One-time manual verification
 
@@ -57,9 +64,11 @@ None.
 
 ## Acceptance criteria
 
-- The owner records a decision on the two links to removed backend files in `learnings/legacy-merge-nullable-destinations.md`.
-- The decision states whether the topic keeps Markdown links, converts them to plain-text path references, or accepts them as historical pointers, and preserves the historical verification record.
-- If the decision changes the topic, bounded link validation confirms that no unresolved Markdown link remains in the changed path.
+- `learnings/legacy-merge-nullable-destinations.md` contains no Markdown link, HTML link, or clickable link to `LegacyMergeComparison.java` or `LegacyBackupImportApiTest.java`; the paragraph beginning "In FlightLog Dev-T13, Evaluator 1 identified that a legacy Merge comparison could call `compareTo` with a null stored battery C-rating." refers to both files as plain-text inline-code file names.
+- Compared with `learnings/legacy-merge-nullable-destinations.md` at the run baseline revision, holding the headings, the summary paragraph beginning "Legacy inputs with required values can be valid even when their matching destination fields have since become nullable.", the `Takeaway` section, and the `History` entry constant, only the two link references in the paragraph beginning "In FlightLog Dev-T13, Evaluator 1 identified that a legacy Merge comparison could call `compareTo` with a null stored battery C-rating." change; that paragraph still reports the Implementor guard on the destination comparison and the continuation Evaluator verification of the public preview/import regression, including preservation of metadata and history and rejection of null legacy input.
+- Bounded link validation over `learnings/legacy-merge-nullable-destinations.md` reports no unresolved Markdown link.
+- Markdown formatting and bounded whitespace checks pass. The closeout commit changes only the reserved closeout paths and the declared `learnings/legacy-merge-nullable-destinations.md` learning-topic closeout path; no code, test, specification, role contract, role procedure, check definition, archive content, or other learning topic changes.
+- The topic update is applied and committed by the Orchestrator in the standard verified closeout commit, and no implementation paths are declared.
 
 ## Optional: Specification changes
 
