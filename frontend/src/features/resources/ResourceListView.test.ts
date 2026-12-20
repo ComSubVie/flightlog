@@ -609,7 +609,15 @@ const batteryHealthBattery = (id: number, name: string, status: 'ACTIVE' | 'RETI
   cycles: 1,
   status,
   pilots: [{ id: 7, name: 'Synthetic pilot' }],
-  charges: [],
+  charges: [{
+    id: 700 + id,
+    batteryId: id,
+    chargedAt: '2026-01-02T10:00:00Z',
+    capacityCharged: 1100,
+    cellVoltages: [3.7, 3.8, 3.7],
+    cellResistances: [10, 12, 14],
+    healthScore: 86,
+  }],
 })
 
 function deferred<T>() {
@@ -702,7 +710,10 @@ describe('battery workspace list and health views', () => {
     pending.resolve({ batteries: [batteryHealthBattery(12, 'Health response pack')] })
     await flushPromises()
     expect(wrapper.get('.battery-health').text()).toContain('Health response pack')
-    expect(wrapper.findAll('figure.battery-chart')).toHaveLength(11)
+    expect(wrapper.findAll('figure.battery-chart')).toHaveLength(8)
+    expect(wrapper.find('#battery-health-battery').exists()).toBe(false)
+    expect(wrapper.find('.selected-battery-label').exists()).toBe(false)
+    expect(wrapper.find('.battery-health').text()).not.toContain('Selected battery')
 
     await viewButton('List').trigger('click')
     expect(wrapper.find('.battery-health').exists()).toBe(false)
@@ -751,7 +762,16 @@ describe('battery workspace list and health views', () => {
       route.fullPath = '/batteries'
       mocks.role = role
       mocks.listBatteries.mockResolvedValue(batteryPage())
-      mocks.health.mockResolvedValue({ batteries: [batteryHealthBattery(12, 'Role health pack')] })
+      const nullScoreBattery = batteryHealthBattery(13, 'Null role pack')
+      mocks.health.mockResolvedValue({
+        batteries: [
+          batteryHealthBattery(12, 'Known role pack'),
+          {
+            ...nullScoreBattery,
+            charges: nullScoreBattery.charges.map((charge) => ({ ...charge, healthScore: null })),
+          },
+        ],
+      })
       const wrapper = trackedMount()
       await flushPromises()
       const addButton = wrapper.find('.page-heading button.button-primary')
@@ -764,7 +784,22 @@ describe('battery workspace list and health views', () => {
       await viewButton('Health').trigger('click')
       await flushPromises()
       const health = wrapper.get('.battery-health')
-      expect(health.text()).toContain('Role health pack')
+      expect(health.text()).toContain('Known role pack')
+      expect(wrapper.findAll('figure.battery-chart')).toHaveLength(8)
+      const scoreFigures = wrapper.findAll('figure.battery-chart')
+        .filter((figure) => figure.attributes('data-chart-title') === 'Health score over time')
+      expect(scoreFigures).toHaveLength(1)
+      expect(scoreFigures[0].findAll('tbody tr').map((row) =>
+        row.findAll('th, td').map((cell) => cell.text()))).toEqual([
+        ['Known role pack', '2026-01-02', '86'],
+      ])
+      expect(scoreFigures[0].text()).not.toContain('Null role pack')
+      expect(wrapper.find('#battery-health-battery').exists()).toBe(false)
+      expect(wrapper.find('.selected-battery-label').exists()).toBe(false)
+      expect(wrapper.find('.battery-selector-field').exists()).toBe(false)
+      expect(health.text()).not.toContain('Selected battery')
+      expect(health.text()).not.toContain('Per-cell resistance over time')
+      expect(health.text()).not.toContain('Per-cell voltage deviation over time')
       expect(wrapper.find('.table-shell').exists()).toBe(false)
       expect(wrapper.find('.page-heading button.button-primary').exists()).toBe(false)
       expect(wrapper.find('.pager').exists()).toBe(false)
@@ -777,6 +812,16 @@ describe('battery workspace list and health views', () => {
       for (const forbidden of ['Add battery', 'Record charge', 'Edit pilot associations', 'Edit details', 'Save battery']) {
         expect(health.text()).not.toContain(forbidden)
       }
+      const healthCalls = mocks.health.mock.calls.length
+      await wrapper.get('#battery-health-name').setValue('Missing role pack')
+      expect(wrapper.text()).toContain('Showing 0 of 2 batteries')
+      expect(wrapper.findAll('figure.battery-chart')).toHaveLength(0)
+      await wrapper.get('#battery-health-name').setValue('Known role pack')
+      expect(wrapper.text()).toContain('Showing 1 of 2 batteries')
+      expect(wrapper.findAll('figure.battery-chart')).toHaveLength(8)
+      await wrapper.findAll('button').find((button) => button.text() === 'Reset filters')!.trigger('click')
+      expect(wrapper.text()).toContain('Showing 2 of 2 batteries')
+      expect(mocks.health).toHaveBeenCalledTimes(healthCalls)
 
       await viewButton('List').trigger('click')
       expect(wrapper.find('.battery-health').exists()).toBe(false)

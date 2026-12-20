@@ -646,8 +646,9 @@ describe('resource-detail-battery-summary-layout', () => {
         ])
         const cells = detailCells(wrapper)
         expect(cells.map((cell) => cell.label)).toEqual([
-          'Manufacturer', 'C-ratings', 'Lifetime cycles', 'Recorded charge entries', 'Weight', 'Purchase date',
+          'Manufacturer', 'C-ratings', 'Lifetime cycles', 'Health', 'Recorded charge entries', 'Weight', 'Purchase date',
         ])
+        expect(cells.find((cell) => cell.label === 'Health')?.value).toBe('Unknown')
         expect(cells.find((cell) => cell.label === 'Manufacturer')?.value).toBe('Maker')
         expect(cells.find((cell) => cell.label === 'Lifetime cycles')?.value).toBe('7')
         expect(cells.find((cell) => cell.label === 'Recorded charge entries')?.value).toBe('0')
@@ -767,5 +768,95 @@ describe('resource-detail-battery-summary-layout', () => {
     expect(flightWrapper.find('.battery-header-meta').exists()).toBe(false)
     expect(flightWrapper.text()).toContain('Practice flight')
     flightWrapper.unmount()
+  })
+
+  it('battery-detail-health-summary-component renders the Health cell for every role and health state', async () => {
+    const knownCases = [
+      {
+        health: { score: 86, status: 'GOOD', trend: 'STABLE' },
+        expected: { badge: 'Good', badgeClass: '', score: '86', trend: 'Trend: Stable' },
+      },
+      {
+        health: { score: 0, status: 'POOR', trend: 'IMPROVING' },
+        expected: { badge: 'Poor', badgeClass: 'status-danger', score: '0', trend: 'Trend: Improving' },
+      },
+      {
+        health: { score: 65, status: 'FAIR', trend: 'DECLINING' },
+        expected: { badge: 'Fair', badgeClass: 'status-warning', score: '65', trend: 'Trend: Declining' },
+      },
+      {
+        health: { score: 90, status: 'GOOD', trend: 'UNKNOWN' },
+        expected: { badge: 'Good', badgeClass: '', score: '90', trend: 'Trend: Unknown' },
+      },
+    ] as const
+    const unknownCases = [
+      { score: null, status: 'UNKNOWN', trend: 'UNKNOWN' },
+      { score: null, status: 'GOOD', trend: 'STABLE' },
+      { score: 50, status: 'UNKNOWN', trend: 'STABLE' },
+      undefined,
+    ] as const
+    const healthCell = (wrapper: ReturnType<typeof mount>) =>
+      wrapper.findAll('.detail-grid .detail-cell')
+        .find((cell) => cell.get('span').text().trim() === 'Health')!
+    for (const role of ['ADMIN', 'PILOT', 'VIEWER'] as const) {
+      mocks.role = role
+      for (const testCase of knownCases) {
+        mocks.getBattery.mockResolvedValue({ ...battery, health: testCase.health })
+        const wrapper = await renderDetail('batteries', 103)
+        const cell = healthCell(wrapper)
+        expect(cell.exists()).toBe(true)
+        const structured = cell.get('.health-cell')
+        const badge = structured.get('.status-chip')
+        expect(badge.text()).toBe(testCase.expected.badge)
+        if (testCase.expected.badgeClass) {
+          expect(badge.classes()).toContain(testCase.expected.badgeClass)
+        } else {
+          expect(badge.classes()).not.toContain('status-warning')
+          expect(badge.classes()).not.toContain('status-danger')
+        }
+        expect(structured.get('.health-score').text()).toBe(testCase.expected.score)
+        const trend = structured.get('.health-trend')
+        expect(trend.attributes('role')).toBe('img')
+        expect(trend.attributes('aria-label')).toBe(testCase.expected.trend)
+        expect(trend.find('svg').exists()).toBe(true)
+        expect(structured.text()).not.toContain('·')
+        expect(wrapper.find('.battery-detail-health').exists()).toBe(true)
+        expect(wrapper.find('.battery-detail-health').findAll('button').length).toBe(0)
+        wrapper.unmount()
+      }
+      for (const health of unknownCases) {
+        mocks.getBattery.mockResolvedValue({ ...battery, health })
+        const wrapper = await renderDetail('batteries', 103)
+        const cell = healthCell(wrapper)
+        expect(cell.exists()).toBe(true)
+        const structured = cell.get('.health-cell')
+        expect(structured.text()).toBe('Unknown')
+        expect(structured.find('.status-chip').exists()).toBe(false)
+        expect(structured.find('.health-score').exists()).toBe(false)
+        expect(structured.find('.health-trend').exists()).toBe(false)
+        expect(structured.find('svg').exists()).toBe(false)
+        wrapper.unmount()
+      }
+    }
+    mocks.role = 'ADMIN'
+    mocks.getBattery.mockResolvedValue({ ...battery, health: { score: 86, status: 'GOOD', trend: 'STABLE' } })
+    const adminWrapper = await renderDetail('batteries', 103)
+    expect(editButton(adminWrapper).exists()).toBe(true)
+    expect(adminWrapper.find('.retire-row').exists()).toBe(true)
+    expect(adminWrapper.text()).toContain('Record charge')
+    expect(adminWrapper.find('button[aria-label="Edit pilot associations"]').exists()).toBe(true)
+    expect(adminWrapper.find('.battery-detail-health').findAll('button').length).toBe(0)
+    adminWrapper.unmount()
+
+    mocks.role = 'VIEWER'
+    const viewerWrapper = await renderDetail('batteries', 103)
+    expect(healthCell(viewerWrapper).exists()).toBe(true)
+    expect(editButton(viewerWrapper).exists()).toBe(false)
+    expect(viewerWrapper.find('.manage-panel').exists()).toBe(false)
+    expect(viewerWrapper.find('.retire-row').exists()).toBe(false)
+    expect(viewerWrapper.find('button[aria-label="Edit pilot associations"]').exists()).toBe(false)
+    expect(viewerWrapper.text()).not.toContain('Record charge')
+    viewerWrapper.unmount()
+    mocks.role = 'ADMIN'
   })
 })

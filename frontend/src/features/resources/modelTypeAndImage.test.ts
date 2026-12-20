@@ -559,9 +559,10 @@ describe('model detail and edit form', () => {
 
 describe('battery charge form and history', () => {
   const existingCharge = { id: 20, batteryId: 12, chargedAt: '2025-12-01T10:00:00Z',
-    capacityCharged: 900, cellVoltages: [3.7, 3.8, 3.9], cellResistances: null }
+    capacityCharged: 900, cellVoltages: [3.7, 3.8, 3.9], cellResistances: null, healthScore: 86 }
   const recordedCharge = { id: 21, batteryId: 12, chargedAt: '2026-01-01T10:00:00Z',
-    capacityCharged: 1250, cellVoltages: [3.71, 3.72, 3.73], cellResistances: [8.25, 9.5, 10.75] }
+    capacityCharged: 1250, cellVoltages: [3.71, 3.72, 3.73], cellResistances: [8.25, 9.5, 10.75],
+    healthScore: 67 }
 
   async function fillCharge(detail: ReturnType<typeof mount>, resistances?: string[]): Promise<void> {
     await detail.get('#charge-capacity').setValue('1250')
@@ -606,7 +607,8 @@ describe('battery charge form and history', () => {
     const detail = await openBatteryDetail([existingCharge])
     expect(detail.get('.detail-title p').text()).toContain('1 recorded charge entry')
     const existingText = detail.find('.charge-row').text()
-    mocks.getBattery.mockResolvedValue({ ...battery, cycles: 5 })
+    mocks.getBattery.mockResolvedValue({ ...battery, cycles: 5,
+      health: { score: 65, status: 'FAIR', trend: 'DECLINING' } })
     mocks.charges.mockResolvedValue(pageOf([existingCharge, { ...recordedCharge, cellResistances: null }]))
     await chargeTrigger(detail)?.trigger('click')
     await flushPromises()
@@ -624,11 +626,24 @@ describe('battery charge form and history', () => {
       capacityCharged: 1250, cellVoltages: [3.71, 3.72, 3.73], cellResistances: null,
     }))
     expect(mocks.getBattery).toHaveBeenCalledTimes(batteryReadsBeforeSave + 1)
-    expect(mocks.charges).toHaveBeenCalledTimes(2)
+    expect(mocks.charges).toHaveBeenCalledTimes(4)
+    expect(mocks.charges).toHaveBeenLastCalledWith(12, 0)
     const cyclesField = detail.findAll('.detail-cell').find((field) => field.text().startsWith('Lifetime cycles'))
     expect(cyclesField?.text()).toContain('5')
     const recordedField = detail.findAll('.detail-cell').find((field) => field.text().startsWith('Recorded charge entries'))
     expect(recordedField?.text()).toContain('2')
+    const healthCell = detail.findAll('.detail-cell').find((field) => field.get('span').text().trim() === 'Health')!
+    expect(healthCell.get('.health-cell .status-chip').text()).toBe('Fair')
+    expect(healthCell.get('.health-cell .health-score').text()).toBe('65')
+    expect(healthCell.get('.health-cell .health-trend').attributes('aria-label')).toBe('Trend: Declining')
+    const scoreFigure = detail.get('.battery-detail-health')
+      .findAll('figure.battery-chart')
+      .find((figure) => figure.attributes('data-chart-title') === 'Health score over time')!
+    expect(scoreFigure.findAll('tbody tr').map((row) =>
+      row.findAll('th, td').map((cell) => cell.text()))).toEqual([
+      ['Active pack', '2025-12-01', '86'],
+      ['Active pack', '2026-01-01', '67'],
+    ])
     expect(detail.get('.detail-title p').text()).toContain('2 recorded charge entries')
     expect(detail.findAll('.charge-row')).toHaveLength(2)
     expect(detail.findAll('.charge-row')[0].text()).toBe(existingText)

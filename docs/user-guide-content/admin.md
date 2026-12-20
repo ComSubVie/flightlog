@@ -66,13 +66,13 @@ Create a battery for an existing pilot. A battery can belong to one or more pilo
 5. Confirm the refreshed history shows the saved charge. The recorded-entry count advances independently; a known lifetime count advances once and an unknown lifetime count stays unknown. Earlier untracked charges may already be included in the lifetime count.
 6. To retire the battery, select **Retire** and confirm the status changes to **Retired**. Retired batteries cannot be charged or selected as active flight batteries.
 
-The **Batteries** register has a **HEALTH** column after **LIFETIME CYCLES** and before **STATUS**. It shows `Unknown` when a battery has no score. Otherwise it shows an aligned status badge, the score number, and a trend icon; for example, a good battery with score 86 and a stable trend shows the **Good** badge, `86`, and a stable trend icon. The trend icon's accessible name is `Trend: Improving`, `Trend: Declining`, `Trend: Stable`, or `Trend: Unknown`; `Trend: Unknown` means there are not enough scored charges yet. Open **Health** on the Batteries page to see the read-only health charts, including **Health score over time** for the selected battery. Health scores use the recorded pre-charge voltages, capacity, and optional resistance. Recording a charge or changing capacity updates the stored scores.
+The **Batteries** register has a **HEALTH** column after **LIFETIME CYCLES** and before **STATUS**. It shows `Unknown` when a battery has no score. Otherwise it shows an aligned status badge, the score number, and a trend icon; for example, a good battery with score 86 and a stable trend shows the **Good** badge, `86`, and a stable trend icon. The trend icon's accessible name is `Trend: Improving`, `Trend: Declining`, `Trend: Stable`, or `Trend: Unknown`; `Trend: Unknown` means there are not enough scored charges yet. Open a battery record to see its matching **Health** summary cell and the read-only **Battery health** charts, including the per-battery **Health score over time** chart and data table for its complete charge history. Open **Health** on the Batteries page to compare the filtered battery set in the all-battery charts, including the all-battery **Health score over time** chart. Health scores use the recorded pre-charge voltages, capacity, and optional resistance. Recording a charge or changing capacity updates the stored scores.
 
 {{capture:admin-battery-create-form|ADMIN Batteries workspace with the Add Battery form open and synthetic battery values visible before saving.}}
 
 {{capture:admin-battery-charge-form|ADMIN battery record context with the charge form open and synthetic capacity and cell readings visible before saving.}}
 
-{{capture:admin-battery-record|ADMIN battery record context after refresh showing the saved charge, cycle count, and retired status.}}
+{{capture:admin-battery-record|ADMIN battery record context after refresh showing the saved charge, cycle count, retired status, health summary, and Battery health charts.}}
 
 ## Record or correct a flight
 

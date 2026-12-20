@@ -203,22 +203,46 @@ afterEach(() => {
 })
 
 describe('battery health view states', () => {
-  it('shows a loading state and selector before data is ready, then renders data', async () => {
+  it('shows a loading state before data is ready, then renders the all-battery charts', async () => {
     const pending = deferred<BatteryHealthResponse>()
     mocks.health.mockReturnValueOnce(pending.promise)
     const wrapper = mountView()
     expect(mocks.health).toHaveBeenCalledTimes(1)
     expect(wrapper.get('[role="status"]').text()).toContain('Loading battery health charts')
-    const selector = wrapper.get('#battery-health-battery')
-    expect(selector.attributes('disabled')).toBeDefined()
-    expect(selector.findAll('option')).toHaveLength(1)
-    expect(selector.text()).toContain('Loading batteries')
+    expect(wrapper.find('#battery-health-battery').exists()).toBe(false)
+    expect(wrapper.find('.battery-selector-field').exists()).toBe(false)
+    expect(wrapper.findAll('figure.battery-chart')).toHaveLength(0)
 
     pending.resolve({ batteries: dataset() })
     await flushPromises()
     expect(wrapper.text()).not.toContain('Loading battery health charts')
-    expect(wrapper.get('#battery-health-battery').attributes('disabled')).toBeUndefined()
-    expect(wrapper.findAll('figure.battery-chart')).toHaveLength(11)
+    expect(wrapper.find('#battery-health-battery').exists()).toBe(false)
+    expect(wrapper.findAll('figure.battery-chart')).toHaveLength(8)
+  })
+
+  it('removes the selected-battery display and keeps eight all-battery charts across filters', async () => {
+    mocks.health.mockResolvedValueOnce({ batteries: dataset() })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.find('#battery-health-battery').exists()).toBe(false)
+    expect(wrapper.find('.selected-battery-label').exists()).toBe(false)
+    expect(wrapper.findAll('h3').map((heading) => heading.text())).toEqual(['All selected batteries'])
+    expect(wrapper.text()).not.toContain('Selected battery')
+    const figures = () => wrapper.findAll('figure.battery-chart')
+    expect(figures()).toHaveLength(8)
+    expect(figures().filter((figure) => figure.attributes('data-chart-title') === 'Per-cell resistance over time'))
+      .toHaveLength(0)
+    expect(figures().filter((figure) => figure.attributes('data-chart-title') === 'Per-cell voltage deviation over time'))
+      .toHaveLength(0)
+    expect(figures().filter((figure) => figure.attributes('data-chart-title') === 'Health score over time'))
+      .toHaveLength(1)
+
+    await wrapper.get('#battery-health-cell-count').setValue('2')
+    await wrapper.get('#battery-health-name').setValue('Epsilon')
+    await wrapper.get('#battery-health-name').setValue('')
+    await wrapper.get('#battery-health-cell-count').setValue('ALL')
+    expect(figures()).toHaveLength(8)
+    expect(mocks.health).toHaveBeenCalledTimes(1)
   })
 
   it('shows the server error with retry, starts a new request, and ignores an obsolete response after a retry', async () => {
@@ -250,7 +274,7 @@ describe('battery health view states', () => {
     second.resolve({ batteries: dataset() })
     await flushPromises()
     expect(wrapper.text()).toContain('Alpha 3s Active')
-    expect(wrapper.findAll('figure.battery-chart')).toHaveLength(11)
+    expect(wrapper.findAll('figure.battery-chart')).toHaveLength(8)
   })
 
   it('ignores a response that completes after the view is closed', async () => {
@@ -352,54 +376,23 @@ describe('battery health view filters and charts', () => {
     expect((wrapper.get('#battery-health-name').element as HTMLInputElement).value).toBe('')
     expect(wrapper.find('#battery-health-min-capacity-error').exists()).toBe(false)
     expect(wrapper.text()).toContain('Showing 8 of 9 batteries')
-    expect(wrapper.findAll('figure.battery-chart')).toHaveLength(11)
+    expect(wrapper.findAll('figure.battery-chart')).toHaveLength(8)
+    expect(mocks.health).toHaveBeenCalledTimes(1)
   })
 
-  it('shows the no-matching state with reset action and disables the selector', async () => {
+  it('shows the no-matching state with reset action', async () => {
     const wrapper = await loadedView()
     await wrapper.get('#battery-health-name').setValue('No such battery')
     expect(wrapper.text()).toContain('Showing 0 of 9 batteries')
     expect(wrapper.text()).toContain('No batteries match the current filters')
-    expect(wrapper.get('#battery-health-battery').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('#battery-health-battery').exists()).toBe(false)
     expect(wrapper.findAll('figure.battery-chart')).toHaveLength(0)
     await wrapper.findAll('button').filter((button) => button.text() === 'Reset filters')[1].trigger('click')
     expect(wrapper.text()).toContain('Showing 8 of 9 batteries')
-    expect(wrapper.findAll('figure.battery-chart')).toHaveLength(11)
+    expect(wrapper.findAll('figure.battery-chart')).toHaveLength(8)
   })
 
-  it('renders selector context labels without internal ids, disables ambiguous labels, and updates selection', async () => {
-    const wrapper = await loadedView()
-    const selector = wrapper.get('#battery-health-battery')
-    const options = selector.findAll('option')
-    expect(options).toHaveLength(8)
-    expect(options.map((option) => option.attributes('value'))).toEqual([
-      '901', '902', '904', '905', '906', '907', '908', '909',
-    ])
-    for (const option of options) {
-      const label = option.text()
-      expect(label).toMatch(/ · \d+s · \d+ mAh · (Active|Retired) · /)
-      expect(label).not.toMatch(/\b(901|902|904|905|906|907|908|909)\b/)
-    }
-    expect(options[0].text()).toBe('Alpha 3s Active · 3s · 2200 mAh · Active · Pilot One')
-    const twins = options.filter((option) => option.text().startsWith('Twin Pack'))
-    expect(twins).toHaveLength(2)
-    expect(twins.every((option) => option.attributes('disabled') !== undefined)).toBe(true)
-    const contexts = options.filter((option) => option.text().startsWith('Context Pack'))
-    expect(contexts).toHaveLength(2)
-    expect(contexts[0].text()).not.toBe(contexts[1].text())
-    expect(contexts.every((option) => option.attributes('disabled') === undefined)).toBe(true)
-
-    await selector.setValue('902')
-    expect((wrapper.get('#battery-health-battery').element as HTMLSelectElement).value).toBe('902')
-    await wrapper.get('#battery-health-cell-count').setValue('2')
-    expect((wrapper.get('#battery-health-battery').element as HTMLSelectElement).value).toBe('902')
-    await wrapper.get('#battery-health-name').setValue('Epsilon')
-    expect((wrapper.get('#battery-health-battery').element as HTMLSelectElement).value).toBe('905')
-    expect(chart(wrapper, BATTERY_HEALTH_CHART_TITLES.perCellResistanceOverTime).text())
-      .toContain('No values are available')
-  })
-
-  it('renders every all-battery and single-battery chart with accessible names, legends, and data tables', async () => {
+  it('renders every all-battery chart with accessible names, legends, and data tables', async () => {
     const wrapper = await loadedView()
     const titles = wrapper.findAll('figure.battery-chart')
       .map((figure) => figure.attributes('data-chart-title'))
@@ -411,9 +404,6 @@ describe('battery health view filters and charts', () => {
       BATTERY_HEALTH_CHART_TITLES.cellVoltageDifferenceOverTime,
       BATTERY_HEALTH_CHART_TITLES.cellVoltageDifferenceDistribution,
       BATTERY_HEALTH_CHART_TITLES.resistanceImbalanceOverTime,
-      BATTERY_HEALTH_CHART_TITLES.healthScoreOverTime,
-      BATTERY_HEALTH_CHART_TITLES.perCellResistanceOverTime,
-      BATTERY_HEALTH_CHART_TITLES.perCellVoltageDeviationOverTime,
       BATTERY_HEALTH_CHART_TITLES.healthScoreOverTime,
     ])
     for (const figure of wrapper.findAll('figure.battery-chart')) {
@@ -446,19 +436,13 @@ describe('battery health view filters and charts', () => {
     expect(resistanceOverTime.get('table').text()).toContain('2026-01-02')
     expect(resistanceOverTime.get('table').text()).toContain('26.4')
     expect(resistanceOverTime.get('table').text()).toContain('31.5')
-    const perCell = chart(wrapper, BATTERY_HEALTH_CHART_TITLES.perCellResistanceOverTime)
-    expect(perCell.get('table').text()).toContain('Cell 1')
-    expect(perCell.get('table').text()).toContain('10')
-    const deviation = chart(wrapper, BATTERY_HEALTH_CHART_TITLES.perCellVoltageDeviationOverTime)
-    expect(deviation.get('table').text()).toContain('Cell 3')
-    expect(deviation.get('table').text()).toContain('-0.1')
   })
 
   it('plots health scores over time, skips null scores, and updates with filters', async () => {
     const wrapper = await loadedView()
     const healthFigures = () => wrapper.findAll('figure.battery-chart')
       .filter((figure) => figure.attributes('data-chart-title') === BATTERY_HEALTH_CHART_TITLES.healthScoreOverTime)
-    expect(healthFigures()).toHaveLength(2)
+    expect(healthFigures()).toHaveLength(1)
     const chartRows = (figure: ReturnType<typeof healthFigures>[number]) => figure.findAll('tbody tr')
       .map((row) => row.findAll('th, td').map((cell) => cell.text()))
     expect(chartRows(healthFigures()[0])).toEqual([
@@ -470,11 +454,6 @@ describe('battery health view filters and charts', () => {
     ])
     expect(chartRows(healthFigures()[0]).some((row) => row[2] === '0')).toBe(false)
     expect(healthFigures()[0].find('.chart-trendline').exists()).toBe(true)
-    expect(chartRows(healthFigures()[1])).toEqual([
-      ['Alpha 3s Active', '2026-01-01', '78'],
-      ['Alpha 3s Active', '2026-01-02', '84'],
-    ])
-    expect(healthFigures()[1].find('.chart-trendline').exists()).toBe(true)
     expect(healthFigures().every((figure) => !figure.html().match(/NaN|Infinity/))).toBe(true)
 
     await wrapper.get('#battery-health-cell-count').setValue('2')
@@ -483,10 +462,8 @@ describe('battery health view filters and charts', () => {
       ['Epsilon 2s Active', '2026-01-04', '65'],
       ['Epsilon 2s Active', '2026-01-04', '72'],
     ])
-    expect(chartRows(healthFigures()[1])).toEqual([
-      ['Beta 2s Active', '2026-01-03', '70'],
-    ])
-    expect(healthFigures()[1].find('.chart-trendline').exists()).toBe(false)
+    expect(healthFigures()[0].find('.chart-trendline').exists()).toBe(false)
+    expect(mocks.health).toHaveBeenCalledTimes(1)
 
     await wrapper.get('#battery-health-cell-count').setValue('ALL')
     await wrapper.get('#battery-health-name').setValue('Epsilon')
@@ -494,10 +471,7 @@ describe('battery health view filters and charts', () => {
       ['Epsilon 2s Active', '2026-01-04', '65'],
       ['Epsilon 2s Active', '2026-01-04', '72'],
     ])
-    expect(chartRows(healthFigures()[1])).toEqual([
-      ['Epsilon 2s Active', '2026-01-04', '65'],
-      ['Epsilon 2s Active', '2026-01-04', '72'],
-    ])
+    expect(mocks.health).toHaveBeenCalledTimes(1)
   })
 
   it('draws known scatter and trendline geometry and omits trendlines without two distinct x values', async () => {
@@ -549,7 +523,6 @@ describe('battery health view filters and charts', () => {
       BATTERY_HEALTH_CHART_TITLES.normalizedResistanceOverTime,
       BATTERY_HEALTH_CHART_TITLES.normalizedResistanceDistribution,
       BATTERY_HEALTH_CHART_TITLES.resistanceImbalanceOverTime,
-      BATTERY_HEALTH_CHART_TITLES.perCellResistanceOverTime,
     ]) {
       const figure = chart(wrapper, title)
       expect(figure.get('.chart-empty').text()).toContain('No values are available')
@@ -561,7 +534,6 @@ describe('battery health view filters and charts', () => {
       BATTERY_HEALTH_CHART_TITLES.preChargeVoltageByChargeLevel,
       BATTERY_HEALTH_CHART_TITLES.cellVoltageDifferenceOverTime,
       BATTERY_HEALTH_CHART_TITLES.cellVoltageDifferenceDistribution,
-      BATTERY_HEALTH_CHART_TITLES.perCellVoltageDeviationOverTime,
     ]) {
       expect(chart(wrapper, title).find('.chart-empty').exists()).toBe(false)
     }

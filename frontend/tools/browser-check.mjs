@@ -947,7 +947,7 @@ export const CAPTURE_INVENTORY = [
     scenario: "saved battery charge and retirement",
     scope: "safe",
     target: ".charge-list",
-    crop: [".battery-header-meta", ".detail-grid", ".charge-list"],
+    crop: [".battery-header-meta", ".detail-grid", ".battery-detail-health", ".charge-list"],
     guides: ["admin"],
   },
   {
@@ -1216,7 +1216,7 @@ export const CAPTURE_INVENTORY = [
     scenario: "battery charge and retirement",
     scope: "safe",
     target: ".charge-list",
-    crop: [".detail-heading", ".detail-grid", ".charge-list"],
+    crop: [".detail-heading", ".detail-grid", ".battery-detail-health", ".charge-list"],
     guides: ["pilot"],
   },
   {
@@ -1397,7 +1397,7 @@ export const CAPTURE_INVENTORY = [
     scenario: "permitted charged battery record",
     scope: "safe",
     target: ".charge-list",
-    crop: [".detail-heading", ".detail-grid", ".charge-list"],
+    crop: [".detail-heading", ".detail-grid", ".battery-detail-health", ".charge-list"],
     guides: ["viewer"],
   },
 ];
@@ -7578,10 +7578,25 @@ async function readBatteryDetailSummary(cdp) {
         badges,
         editRect,
         headerStatusChips: [...(header?.querySelectorAll(".status-chip") ?? [])].length,
-        cells: [...document.querySelectorAll(".detail-grid .detail-cell")].map((cell) => ({
-          label: cell.querySelector("span")?.textContent?.trim() ?? "",
-          value: cell.querySelector("strong")?.innerText?.trim() ?? "",
-        })),
+        cells: [...document.querySelectorAll(".detail-grid .detail-cell")].map((cell) => {
+          const structured = cell.querySelector(".health-cell");
+          const badge = structured?.querySelector(".status-chip") ?? null;
+          const trend = structured?.querySelector(".health-trend") ?? null;
+          return {
+            label: cell.querySelector("span")?.textContent?.trim() ?? "",
+            value: cell.querySelector("strong")?.innerText?.trim() ?? "",
+            health: structured ? {
+              text: structured.innerText.trim(),
+              badge: badge?.innerText.trim() ?? null,
+              badgeClass: badge?.className ?? null,
+              score: structured.querySelector(".health-score")?.innerText.trim() ?? null,
+              trend: trend?.getAttribute("aria-label") ?? null,
+              trendRole: trend?.getAttribute("role") ?? null,
+              trendIcons: trend ? trend.querySelectorAll("svg").length : 0,
+              unknown: structured.querySelector(".health-unknown")?.innerText.trim() ?? null,
+            } : null,
+          };
+        }),
         badgeOverlapsEdit: Boolean(editRect) && badges.some((badge) =>
           badge.rect.left < editRect.right && badge.rect.right > editRect.left
           && badge.rect.top < editRect.bottom && badge.rect.bottom > editRect.top),
@@ -7597,6 +7612,38 @@ async function readBatteryDetailSummary(cdp) {
   );
 }
 
+function assertBatteryDetailHealthCell(role, summary, expected = null) {
+  const cells = summary.cells.filter((cell) => cell.label === "Health");
+  if (cells.length !== 1 || !cells[0].health) {
+    throw new Error(
+      `The ${role} battery detail did not render exactly one structured Health summary cell: ${JSON.stringify(summary.cells)}.`,
+    );
+  }
+  const health = cells[0].health;
+  if (expected) {
+    assertBatteryHealthCell(role, "battery detail Health cell", health, expected);
+    return;
+  }
+  if (health.text === "Unknown") {
+    assertBatteryHealthCell(role, "battery detail Health cell", health, { unknown: true });
+    return;
+  }
+  if (
+    !["Good", "Fair", "Poor"].includes(String(health.badge ?? "")) ||
+    !/^\d+$/u.test(String(health.score ?? "")) ||
+    health.trendRole !== "img" ||
+    !["Trend: Improving", "Trend: Declining", "Trend: Stable", "Trend: Unknown"].includes(
+      String(health.trend ?? ""),
+    ) ||
+    health.trendIcons !== 1 ||
+    health.text.includes("·")
+  ) {
+    throw new Error(
+      `The ${role} battery detail Health summary cell was not a structured known or unknown health display: ${JSON.stringify(health)}.`,
+    );
+  }
+}
+
 async function assertBatteryDetailSummaryLayout(
   cdp,
   signal,
@@ -7608,10 +7655,12 @@ async function assertBatteryDetailSummaryLayout(
       "Manufacturer",
       "C-ratings",
       "Lifetime cycles",
+      "Health",
       "Recorded charge entries",
       "Weight",
       "Purchase date",
     ],
+    health: healthExpectation = null,
     editIcon = true,
     requireWrapped = false,
     label = "battery detail summary",
@@ -7670,6 +7719,7 @@ async function assertBatteryDetailSummaryLayout(
       `${label} detail grid labels were wrong: ${JSON.stringify(actualCellLabels)}; expected ${JSON.stringify(cellLabels)}.`,
     );
   }
+  assertBatteryDetailHealthCell(label, state, healthExpectation);
   const problems = [];
   if (!state.metaPresent) problems.push("badge region missing");
   if (!state.subtitleAdjacent) problems.push("h1 + p subtitle adjacency missing");
@@ -11161,6 +11211,10 @@ async function createBatteryHealthFixture(setup) {
     nameRetired,
     nameEmpty,
     nameNoResistance,
+    alphaId,
+    betaId,
+    retiredId,
+    noResistanceId,
     alphaLabel: `${nameAlpha} · 3s · 2200 mAh · Active · ${setup.pilotName}`,
     betaLabel: `${nameBeta} · 2s · 1500 mAh · Active · ${setup.pilotName}`,
     retiredLabel: `${nameRetired} · 4s · 3000 mAh · Retired · ${setup.pilotName}`,
@@ -11168,67 +11222,304 @@ async function createBatteryHealthFixture(setup) {
   };
 }
 
-async function waitForBatteryHealthSelectorOption(
-  cdp,
-  signal,
-  expectedLabel,
-  token,
-  fixtureName,
-) {
-  const deadline = Date.now() + 15_000;
-  let lastState = null;
-  while (Date.now() < deadline) {
-    checkAborted(signal);
-    lastState = await browserEvaluate(
-      cdp,
-      `(() => {
-      const select = document.querySelector("#battery-health-battery");
-      if (!select) return { present: false };
-      const options = [...select.options].map((option) => ({
-        text: option.textContent.trim(),
-        value: option.value,
-        disabled: option.disabled,
-      }));
+function batteryHealthChartNumber(value) {
+  if (!Number.isFinite(value)) return "—";
+  return Number.parseFloat(value.toFixed(6)).toString();
+}
+
+function batteryHealthUtcDate(instant) {
+  const milliseconds = Date.parse(instant);
+  return Number.isNaN(milliseconds) ? instant : new Date(milliseconds).toISOString().slice(0, 10);
+}
+
+async function readBatteryHealthBattery(token, name) {
+  const response = await authenticatedRequest("/api/battery-health", { token });
+  const batteries = Array.isArray(response?.batteries) ? response.batteries : [];
+  const matches = batteries.filter((battery) => battery?.name === name);
+  if (matches.length !== 1) {
+    throw new Error(
+      `Expected exactly one /api/battery-health battery named ${JSON.stringify(name)}, found ${matches.length}.`,
+    );
+  }
+  return matches[0];
+}
+
+function batteryHealthCellExpectation(health) {
+  if (!health || health.score == null || health.status == null || health.status === "UNKNOWN") {
+    return { unknown: true };
+  }
+  const badge = health.status === "GOOD" ? "Good" : health.status === "FAIR" ? "Fair" : health.status === "POOR" ? "Poor" : "Unknown";
+  const badgeClass = health.status === "FAIR" ? "status-warning" : health.status === "POOR" ? "status-danger" : null;
+  const trend = health.trend === "IMPROVING" ? "Trend: Improving"
+    : health.trend === "DECLINING" ? "Trend: Declining"
+      : health.trend === "STABLE" ? "Trend: Stable" : "Trend: Unknown";
+  return { badge, badgeClass, score: String(health.score), trend };
+}
+
+function expectedBatteryDetailHealthRows(battery) {
+  const charges = [...(battery.charges ?? [])]
+    .sort((left, right) => Date.parse(left.chargedAt) - Date.parse(right.chargedAt) || left.id - right.id);
+  const cellCount = Math.max(0, Number(battery.cellCount) || 0);
+  const resistanceRows = [];
+  const deviationRows = [];
+  for (let cell = 0; cell < cellCount; cell += 1) {
+    for (const charge of charges) {
+      const resistances = charge.cellResistances;
+      if (resistances && resistances.length > cell && Number.isFinite(resistances[cell])) {
+        resistanceRows.push([
+          `Cell ${cell + 1}`, batteryHealthUtcDate(charge.chargedAt), batteryHealthChartNumber(resistances[cell]),
+        ]);
+      }
+      const voltages = charge.cellVoltages ?? [];
+      if (voltages.length > cell) {
+        const average = voltages.reduce((total, value) => total + value, 0) / voltages.length;
+        const deviation = voltages[cell] - average;
+        if (Number.isFinite(deviation)) {
+          deviationRows.push([
+            `Cell ${cell + 1}`, batteryHealthUtcDate(charge.chargedAt), batteryHealthChartNumber(deviation),
+          ]);
+        }
+      }
+    }
+  }
+  const scoreRows = [];
+  for (const charge of charges) {
+    if (!Number.isInteger(charge.healthScore) || !Number.isFinite(charge.healthScore)) continue;
+    if (!Number.isFinite(Date.parse(charge.chargedAt))) continue;
+    scoreRows.push([
+      battery.name, batteryHealthUtcDate(charge.chargedAt), String(Math.round(charge.healthScore)),
+    ]);
+  }
+  return {
+    "Per-cell resistance over time": resistanceRows,
+    "Per-cell voltage deviation over time": deviationRows,
+    "Health score over time": scoreRows,
+  };
+}
+
+async function readBatteryDetailHealth(cdp) {
+  return browserEvaluate(
+    cdp,
+    `(() => {
+      const section = document.querySelector(".battery-detail-health");
+      if (!section) return { present: false };
+      const figures = [...section.querySelectorAll("figure.battery-chart")];
       return {
         present: true,
-        disabled: select.disabled,
-        options,
-        matches: options.filter((option) => option.text === ${JSON.stringify(expectedLabel)}).length,
+        viewport: { width: innerWidth, height: innerHeight },
+        overflow: document.documentElement.scrollWidth > innerWidth + 1
+          || document.body.scrollWidth > innerWidth + 1,
+        heading: section.querySelector("h2")?.innerText.trim() ?? "",
+        loading: Boolean(section.querySelector(".battery-detail-health-loading")),
+        loadingText: section.querySelector(".battery-detail-health-loading")?.innerText.trim() ?? "",
+        error: section.querySelector('[role="alert"]')?.innerText.trim() ?? null,
+        buttons: [...section.querySelectorAll("button")].map((button) => button.innerText.trim()),
+        figures: figures.map((figure) => {
+          const svg = figure.querySelector("svg");
+          const svgRect = svg?.getBoundingClientRect();
+          const caption = figure.querySelector("figcaption");
+          const captionId = figure.getAttribute("aria-labelledby");
+          const labelledBy = svg?.getAttribute("aria-labelledby") ?? "";
+          const labelIds = labelledBy.split(/\\s+/u).filter(Boolean);
+          const table = figure.querySelector("table");
+          const legend = figure.querySelector(".chart-legend");
+          const html = figure.innerHTML;
+          const rows = table
+            ? [...table.querySelectorAll("tbody tr")].map((row) =>
+              [...row.querySelectorAll("th, td")].map((cell) => cell.textContent.trim()))
+            : [];
+          return {
+            title: figure.getAttribute("data-chart-title"),
+            captionText: caption?.innerText.trim() ?? "",
+            captionId,
+            captionExists: Boolean(captionId && document.getElementById(captionId)),
+            hasSvg: Boolean(svg),
+            svgRole: svg?.getAttribute("role"),
+            svgTitle: svg?.querySelector("title")?.textContent?.trim() ?? "",
+            svgDescription: svg?.querySelector("desc")?.textContent?.trim() ?? "",
+            svgLabelIds: labelIds,
+            svgLabelExists: labelIds.length === 2 && labelIds.every((id) => {
+              const element = document.getElementById(id);
+              return Boolean(element && element.textContent.trim().length > 0);
+            }),
+            svgWidth: svgRect?.width ?? 0,
+            svgHeight: svgRect?.height ?? 0,
+            legendItems: legend?.querySelectorAll(".chart-legend-item").length ?? 0,
+            legendText: legend?.textContent?.trim() ?? "",
+            hasTable: Boolean(table),
+            tableRowCount: rows.length,
+            rows,
+            emptyText: figure.querySelector(".chart-empty")?.innerText.trim() ?? null,
+            points: figure.querySelectorAll(".chart-point").length,
+            trendlines: figure.querySelectorAll(".chart-trendline").length,
+            invalidGeometry: /NaN|Infinity/u.test(html),
+          };
+        }),
       };
     })()`,
-    );
-    if (lastState?.present && !lastState.disabled && lastState.matches === 1) {
-      return lastState;
-    }
-    await delay(100, signal);
-  }
-  let diagnosis = null;
-  if (token) {
-    try {
-      const response = await authenticatedRequest("/api/battery-health", { token });
-      const batteries = Array.isArray(response?.batteries) ? response.batteries : [];
-      diagnosis = {
-        batteryCount: batteries.length,
-        matchingBatteries: batteries
-          .filter((battery) => battery?.name === fixtureName)
-          .map((battery) => ({
-            name: battery.name,
-            cellCount: battery.cellCount,
-            capacity: battery.capacity,
-            status: battery.status,
-            pilots: battery.pilots,
-          })),
-        sampleBatteryNames: batteries.slice(0, 5).map((battery) => battery?.name),
-      };
-    } catch (error) {
-      diagnosis = {
-        error: error instanceof Error ? error.message : String(error),
-      };
-    }
-  }
-  throw new Error(
-    `The enabled battery health selector did not contain exactly one option with the complete visible label ${JSON.stringify(expectedLabel)}. Selector state: ${JSON.stringify(lastState)}. Actual /api/battery-health response diagnosis: ${JSON.stringify(diagnosis)}.`,
   );
+}
+
+async function waitForBatteryDetailHealthReady(cdp, signal, label) {
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const section = document.querySelector(".battery-detail-health");
+      if (
+        !section
+        || section.querySelector(".battery-detail-health-loading")
+        || section.querySelector(".state-error")
+      ) {
+        return false;
+      }
+      const figures = [...section.querySelectorAll("figure.battery-chart")];
+      return figures.length === 3
+        && figures.every((figure) => {
+          const svg = figure.querySelector("svg");
+          const rect = svg?.getBoundingClientRect();
+          return Boolean(rect && rect.width > 0 && rect.height > 0);
+        });
+    })()`,
+    signal,
+    `${label} did not render the three Battery health chart figures.`,
+  );
+}
+
+async function scrollBatteryDetailHealthIntoView(cdp) {
+  const state = await browserEvaluate(
+    cdp,
+    `(async () => {
+      const cell = [...document.querySelectorAll(".detail-grid .detail-cell")]
+        .find((item) => item.querySelector("span")?.textContent?.trim() === "Health");
+      const section = document.querySelector(".battery-detail-health");
+      if (!cell || !section) return null;
+      const topbar = document.querySelector(".topbar");
+      const headerBottom = topbar?.getBoundingClientRect().bottom ?? 0;
+      const top = cell.getBoundingClientRect().top + window.scrollY;
+      window.scrollTo(0, Math.max(0, top - headerBottom - 8));
+      await new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))));
+      const cellRect = cell.getBoundingClientRect();
+      const heading = section.querySelector("h2");
+      const headingRect = heading?.getBoundingClientRect() ?? null;
+      const firstChart = section.querySelector("figure.battery-chart");
+      const chartRect = firstChart?.getBoundingClientRect() ?? null;
+      return {
+        viewport: { width: innerWidth, height: innerHeight },
+        healthCellVisible: cellRect.top >= 0 && cellRect.bottom <= innerHeight
+          && cellRect.left >= -1 && cellRect.right <= innerWidth + 1,
+        headingVisible: Boolean(headingRect && headingRect.top >= 0 && headingRect.top < innerHeight
+          && headingRect.left >= -1 && headingRect.right <= innerWidth + 1),
+        firstChartVisible: Boolean(chartRect && chartRect.top >= 0 && chartRect.top < innerHeight
+          && chartRect.left >= -1 && chartRect.right <= innerWidth + 1),
+        firstChartWidth: chartRect?.width ?? 0,
+      };
+    })()`,
+  );
+  if (
+    !state ||
+    !state.healthCellVisible ||
+    !state.headingVisible ||
+    !state.firstChartVisible ||
+    state.firstChartWidth < 200
+  ) {
+    throw new Error(
+      `The battery detail Health summary cell and first Battery health chart could not be shown together in the viewport: ${JSON.stringify(state)}.`,
+    );
+  }
+  return state;
+}
+
+function assertBatteryDetailHealthState(
+  state,
+  { label, viewport = null, expectedRows = null, empty = false },
+) {
+  if (!state.present) {
+    throw new Error(`${label} did not render the Battery health section.`);
+  }
+  if (
+    viewport &&
+    (state.viewport.width !== viewport.width || state.viewport.height !== viewport.height)
+  ) {
+    throw new Error(
+      `${label} rendered at ${state.viewport.width}x${state.viewport.height} instead of ${viewport.width}x${viewport.height}.`,
+    );
+  }
+  if (state.overflow) {
+    throw new Error(
+      `${label} had page-level horizontal overflow at ${state.viewport.width}x${state.viewport.height}.`,
+    );
+  }
+  if (state.heading !== "Battery health") {
+    throw new Error(`${label} heading was ${JSON.stringify(state.heading)}.`);
+  }
+  if (state.loading || state.error) {
+    throw new Error(
+      `${label} did not settle: ${JSON.stringify({ loadingText: state.loadingText, error: state.error })}.`,
+    );
+  }
+  if (state.buttons.length > 0) {
+    throw new Error(`${label} added unexpected controls: ${JSON.stringify(state.buttons)}.`);
+  }
+  const expectedTitles = [
+    "Per-cell resistance over time",
+    "Per-cell voltage deviation over time",
+    "Health score over time",
+  ];
+  const titles = state.figures.map((figure) => figure.title);
+  if (JSON.stringify(titles) !== JSON.stringify(expectedTitles)) {
+    throw new Error(
+      `${label} Battery health chart titles were ${JSON.stringify(titles)}; expected ${JSON.stringify(expectedTitles)}.`,
+    );
+  }
+  for (const figure of state.figures) {
+    if (
+      !figure.title ||
+      figure.captionText !== figure.title ||
+      !figure.captionExists ||
+      !figure.hasSvg ||
+      figure.svgRole !== "img" ||
+      figure.svgTitle !== figure.title ||
+      figure.svgDescription.length <= 10 ||
+      !figure.svgLabelExists ||
+      figure.svgWidth < 200 ||
+      figure.svgHeight <= 0 ||
+      figure.invalidGeometry
+    ) {
+      throw new Error(`${label} Battery health chart was incomplete: ${JSON.stringify(figure)}.`);
+    }
+    if (empty) {
+      if (
+        !String(figure.emptyText ?? "").includes("No values are available") ||
+        figure.points !== 0 ||
+        figure.tableRowCount !== 0
+      ) {
+        throw new Error(
+          `${label} Battery health empty chart did not show its empty state: ${JSON.stringify(figure)}.`,
+        );
+      }
+      continue;
+    }
+    if (
+      figure.emptyText !== null ||
+      figure.legendItems < 1 ||
+      figure.legendText.length < 1 ||
+      !figure.hasTable ||
+      figure.tableRowCount < 1 ||
+      figure.rows.length !== figure.tableRowCount ||
+      figure.points === 0
+    ) {
+      throw new Error(`${label} Battery health chart lacked table, legend, or data: ${JSON.stringify(figure)}.`);
+    }
+    if (expectedRows) {
+      const expected = expectedRows[figure.title];
+      if (!expected || JSON.stringify(figure.rows) !== JSON.stringify(expected)) {
+        throw new Error(
+          `${label} ${figure.title} data table did not match the authoritative charges: ${JSON.stringify({ actual: figure.rows, expected })}.`,
+        );
+      }
+    }
+  }
 }
 
 async function verifyBatteryHealthRole({
@@ -11744,7 +12035,7 @@ async function verifyBatteryHealthRole({
   }
   await waitForBrowser(
     cdp,
-    `document.querySelectorAll("figure.battery-chart").length === 11
+    `document.querySelectorAll(".battery-health figure.battery-chart").length === 8
       && !document.querySelector(".battery-health-loading")
       && Boolean(document.querySelector(".battery-health-summary")?.innerText.includes("Showing "))`,
     signal,
@@ -11756,18 +12047,22 @@ async function verifyBatteryHealthRole({
     `(() => {
     const health = document.querySelector('.battery-health');
     const legendAndTableText = ${chartTextExpression};
-    const options = [...document.querySelectorAll('#battery-health-battery option')].map((option) => ({
-      text: option.textContent.trim(),
-      disabled: option.disabled,
-    }));
+    const figures = [...document.querySelectorAll('.battery-health figure.battery-chart')];
     return {
       present: Boolean(health),
       tableShell: Boolean(document.querySelector('.table-shell')),
       pager: Boolean(document.querySelector('.pager')),
       addBattery: Boolean(document.querySelector('.page-heading button.button-primary')),
-      figures: document.querySelectorAll('figure.battery-chart').length,
+      figures: figures.length,
+      figureTitles: figures.map((figure) => figure.getAttribute('data-chart-title')),
+      healthScoreFigures: figures
+        .filter((figure) => figure.getAttribute('data-chart-title') === 'Health score over time').length,
+      selector: Boolean(document.querySelector('#battery-health-battery')),
+      selectorField: Boolean(document.querySelector('.battery-selector-field')),
+      selectedLabel: Boolean(document.querySelector('.selected-battery-label')),
+      selectedHeading: [...document.querySelectorAll('.battery-health h3')]
+        .some((heading) => heading.innerText.trim() === 'Selected battery'),
       buttons: health ? [...health.querySelectorAll('button')].map((button) => button.innerText.trim()) : [],
-      options,
       healthText: health?.innerText ?? '',
       chartText: legendAndTableText,
       summary: document.querySelector('.battery-health-summary')?.innerText.trim() ?? '',
@@ -11776,15 +12071,40 @@ async function verifyBatteryHealthRole({
     };
   })()`,
   );
+  const healthViewFigureTitles = [
+    "Pre-charge voltage by charge level",
+    "Overall pre-charge voltage trend",
+    "Normalized resistance over time",
+    "Normalized resistance distribution",
+    "Cell voltage difference over time",
+    "Cell voltage difference distribution",
+    "Resistance imbalance over time",
+    "Health score over time",
+  ];
   if (
     !healthState.present ||
     healthState.tableShell ||
     healthState.pager ||
     healthState.addBattery ||
-    healthState.figures !== 11 ||
+    healthState.figures !== 8 ||
+    healthState.healthScoreFigures !== 1 ||
+    JSON.stringify(healthState.figureTitles) !== JSON.stringify(healthViewFigureTitles) ||
+    healthState.selector ||
+    healthState.selectorField ||
+    healthState.selectedLabel ||
+    healthState.selectedHeading ||
     !healthState.filters
   ) {
-    fail(`The ${role} battery Health view did not replace the List controls: ${JSON.stringify(healthState)}.`);
+    fail(`The ${role} battery Health view did not replace the List controls with the all-battery charts: ${JSON.stringify(healthState)}.`);
+  }
+  for (const forbidden of [
+    "Selected battery",
+    "Per-cell resistance over time",
+    "Per-cell voltage deviation over time",
+  ]) {
+    if (healthState.healthText.includes(forbidden)) {
+      fail(`The ${role} battery Health view kept the removed selected-battery display: ${forbidden}.`);
+    }
   }
   const forbiddenButtons = [
     "Add battery",
@@ -11804,19 +12124,14 @@ async function verifyBatteryHealthRole({
       fail(`The ${role} battery Health view showed a mutation control: ${forbidden}.`);
     }
   }
-  if (
-    healthState.healthText.includes(fixture.nameRetired) ||
-    healthState.options.some((option) => option.text.includes(fixture.nameRetired))
-  ) {
+  if (healthState.healthText.includes(fixture.nameRetired)) {
     fail(`The ${role} default Active filter showed the retired synthetic battery.`);
   }
   if (
     !healthState.chartText.includes(fixture.nameAlpha) ||
-    !healthState.chartText.includes(fixture.nameBeta) ||
-    !healthState.options.some((option) => option.text === fixture.alphaLabel) ||
-    !healthState.options.some((option) => option.text === fixture.betaLabel)
+    !healthState.chartText.includes(fixture.nameBeta)
   ) {
-    fail(`The ${role} Health view did not show the expected active synthetic batteries and context labels.`);
+    fail(`The ${role} Health view did not show the expected active synthetic batteries in its all-battery charts.`);
   }
   const summaryMatch = /^Showing (\d+) of (\d+) batteries$/u.exec(healthState.summary);
   if (!summaryMatch) {
@@ -11889,7 +12204,7 @@ async function verifyBatteryHealthRole({
       && document.querySelector('#battery-health-name')?.value === ''
       && !document.querySelector('#battery-health-min-capacity-error')
       && !document.querySelector('.battery-health .inline-error')
-      && document.querySelectorAll('figure.battery-chart').length === 11`,
+      && document.querySelectorAll('.battery-health figure.battery-chart').length === 8`,
     signal,
     `The ${role} Reset filters action did not restore the defaults and charts.`,
   );
@@ -11923,97 +12238,12 @@ async function verifyBatteryHealthRole({
     `The ${role} battery health filters must apply without new requests.`,
   );
   if (apiEvents.some((event) => event.type === "request" && event.sequence > filterStart)) {
-    fail(`The ${role} battery health filter or selector interaction started an API request.`);
-  }
-
-  await waitForBatteryHealthSelectorOption(
-    cdp,
-    signal,
-    fixture.alphaLabel,
-    sessionToken,
-    fixture.nameAlpha,
-  );
-  await selectOption(cdp, "#battery-health-battery", fixture.alphaLabel, signal, { exact: true });
-  await waitForBrowser(
-    cdp,
-    `document.querySelector('.selected-battery-label')?.innerText.trim() === ${JSON.stringify(fixture.alphaLabel)}
-      && [...document.querySelectorAll('figure.battery-chart')]
-        .find((figure) => figure.getAttribute('data-chart-title') === 'Per-cell resistance over time')
-        ?.innerText.includes('Cell 3')`,
-    signal,
-    `The ${role} single-battery selection did not update the per-cell resistance chart.`,
-  );
-  const alphaPerCell = await browserEvaluate(
-    cdp,
-    `(() => {
-    const figure = [...document.querySelectorAll('figure.battery-chart')]
-      .find((item) => item.getAttribute('data-chart-title') === 'Per-cell resistance over time');
-    return {
-      label: document.querySelector('.selected-battery-label')?.innerText.trim() ?? '',
-      text: figure?.innerText ?? '',
-      table: figure?.querySelector('table')?.textContent ?? '',
-    };
-  })()`,
-  );
-  if (
-    alphaPerCell.label !== fixture.alphaLabel ||
-    !alphaPerCell.text.includes("Cell 1") ||
-    !alphaPerCell.text.includes("Cell 2") ||
-    !alphaPerCell.text.includes("Cell 3") ||
-    !alphaPerCell.table.includes("10")
-  ) {
-    fail(`The ${role} selected three-cell battery did not render its per-cell resistance values.`);
-  }
-
-  await waitForBatteryHealthSelectorOption(
-    cdp,
-    signal,
-    fixture.betaLabel,
-    sessionToken,
-    fixture.nameBeta,
-  );
-  await selectOption(cdp, "#battery-health-battery", fixture.betaLabel, signal, { exact: true });
-  await waitForBrowser(
-    cdp,
-    `document.querySelector('.selected-battery-label')?.innerText.trim() === ${JSON.stringify(fixture.betaLabel)}
-      && [...document.querySelectorAll('figure.battery-chart')]
-        .find((figure) => figure.getAttribute('data-chart-title') === 'Per-cell resistance over time')
-        ?.innerText.includes('Cell 2')
-      && ![...document.querySelectorAll('figure.battery-chart')]
-        .find((figure) => figure.getAttribute('data-chart-title') === 'Per-cell resistance over time')
-        ?.innerText.includes('Cell 3')`,
-    signal,
-    `The ${role} second single-battery selection did not update the per-cell resistance chart.`,
-  );
-  const betaPerCell = await browserEvaluate(
-    cdp,
-    `(() => {
-    const figure = [...document.querySelectorAll('figure.battery-chart')]
-      .find((item) => item.getAttribute('data-chart-title') === 'Per-cell resistance over time');
-    const deviation = [...document.querySelectorAll('figure.battery-chart')]
-      .find((item) => item.getAttribute('data-chart-title') === 'Per-cell voltage deviation over time');
-    return {
-      label: document.querySelector('.selected-battery-label')?.innerText.trim() ?? '',
-      text: figure?.innerText ?? '',
-      table: figure?.querySelector('table')?.textContent ?? '',
-      deviationText: deviation?.innerText ?? '',
-    };
-  })()`,
-  );
-  if (
-    betaPerCell.label !== fixture.betaLabel ||
-    !betaPerCell.text.includes("Cell 1") ||
-    !betaPerCell.text.includes("Cell 2") ||
-    betaPerCell.text.includes("Cell 3") ||
-    !betaPerCell.table.includes("20") ||
-    !betaPerCell.deviationText.includes("Cell 2")
-  ) {
-    fail(`The ${role} selected two-cell battery did not update its per-cell charts.`);
+    fail(`The ${role} battery health filter interaction started an API request.`);
   }
 
   await setBrowserViewport(cdp, 1280, 900, signal);
-  const chartsReadyExpression = `[...document.querySelectorAll("figure.battery-chart")].length === 11
-    && [...document.querySelectorAll("figure.battery-chart svg")].every((svg) => {
+  const chartsReadyExpression = `[...document.querySelectorAll(".battery-health figure.battery-chart")].length === 8
+    && [...document.querySelectorAll(".battery-health figure.battery-chart svg")].every((svg) => {
       const rect = svg.getBoundingClientRect();
       return rect.width > 0 && rect.height > 0;
     })`;
@@ -12024,7 +12254,7 @@ async function verifyBatteryHealthRole({
     `The ${role} battery health charts did not have non-zero rendered size at desktop width.`,
   );
   const chartStateExpression = `(() => {
-    const figures = [...document.querySelectorAll("figure.battery-chart")];
+    const figures = [...document.querySelectorAll(".battery-health figure.battery-chart")];
     return {
       viewport: { width: innerWidth, height: innerHeight },
       overflow: document.documentElement.scrollWidth > innerWidth
@@ -12054,6 +12284,7 @@ async function verifyBatteryHealthRole({
           }),
           svgWidth: svgRect?.width ?? 0,
           svgHeight: svgRect?.height ?? 0,
+          legendItems: figure.querySelectorAll(".chart-legend-item").length,
           hasTable: Boolean(table),
           tableRows: table?.querySelectorAll("tbody tr").length ?? 0,
           points: figure.querySelectorAll(".chart-point").length,
@@ -12069,8 +12300,8 @@ async function verifyBatteryHealthRole({
     if (state.overflow) {
       fail(`The ${role} battery health view had page-level horizontal overflow at ${label}: ${JSON.stringify(state.viewport)}.`);
     }
-    if (state.figures.length !== 11) {
-      fail(`The ${role} battery health view rendered ${state.figures.length} charts at ${label} instead of 11.`);
+    if (state.figures.length !== 8) {
+      fail(`The ${role} battery health view rendered ${state.figures.length} charts at ${label} instead of 8.`);
     }
     for (const figure of state.figures) {
       if (
@@ -12084,6 +12315,7 @@ async function verifyBatteryHealthRole({
         !figure.svgLabelExists ||
         figure.svgWidth <= 0 ||
         figure.svgHeight <= 0 ||
+        figure.legendItems < 1 ||
         !figure.hasTable ||
         figure.tableRows < 1 ||
         figure.invalidGeometry ||
@@ -12100,8 +12332,6 @@ async function verifyBatteryHealthRole({
     const voltageDifferenceTime = byTitle.get("Cell voltage difference over time");
     const voltageDifferenceDistribution = byTitle.get("Cell voltage difference distribution");
     const imbalance = byTitle.get("Resistance imbalance over time");
-    const perCellResistance = byTitle.get("Per-cell resistance over time");
-    const perCellDeviation = byTitle.get("Per-cell voltage deviation over time");
     const healthScoreCharts = state.figures.filter((figure) => figure.title === "Health score over time");
     if (
       !preCharge?.points ||
@@ -12113,16 +12343,21 @@ async function verifyBatteryHealthRole({
       !voltageDifferenceTime?.trendlines ||
       voltageDifferenceDistribution?.boxes !== 3 ||
       !imbalance?.trendlines ||
-      perCellResistance?.points !== 4 ||
-      !perCellDeviation?.trendlines ||
-      healthScoreCharts.length !== 2 ||
-      healthScoreCharts.some((figure) => !figure.points || !figure.tableRows)
+      healthScoreCharts.length !== 1 ||
+      healthScoreCharts.some((figure) => !figure.points || !figure.tableRows) ||
+      byTitle.has("Per-cell resistance over time") ||
+      byTitle.has("Per-cell voltage deviation over time")
     ) {
       fail(`The ${role} battery health chart geometry was incomplete at ${label}: ${JSON.stringify(state.figures)}.`);
     }
   };
   const desktopCharts = await browserEvaluate(cdp, chartStateExpression);
   assertChartState(desktopCharts, "desktop width");
+  if (role === "ADMIN") {
+    await browserEvaluate(cdp, "window.scrollTo(0, 0); true");
+    await waitForPageEntryAnimation(cdp, signal, "ADMIN battery health view evidence");
+    await captureTicketEvidence(cdp, evidenceDir, "battery-health-view-no-selected-battery");
+  }
   await setBrowserViewport(cdp, 390, 844, signal);
   await waitForBrowser(
     cdp,
@@ -12133,6 +12368,12 @@ async function verifyBatteryHealthRole({
   const mobileCharts = await browserEvaluate(cdp, chartStateExpression);
   assertChartState(mobileCharts, "mobile width");
   await setBrowserViewport(cdp, 1280, 900, signal);
+  await waitForBrowser(
+    cdp,
+    chartsReadyExpression,
+    signal,
+    `The ${role} battery health charts did not return to desktop size.`,
+  );
 
   await setValue(cdp, "#battery-health-name", scoreBattery.name);
   await waitForBrowser(
@@ -12141,14 +12382,6 @@ async function verifyBatteryHealthRole({
     signal,
     `The ${role} battery health name filter did not select the synthetic score battery.`,
   );
-  await waitForBatteryHealthSelectorOption(
-    cdp,
-    signal,
-    scoreBattery.label,
-    sessionToken,
-    scoreBattery.name,
-  );
-  await selectOption(cdp, "#battery-health-battery", scoreBattery.label, signal, { exact: true });
   const expectedScoreRows = JSON.stringify([
     [scoreBattery.name, "2026-01-02", "67"],
     [scoreBattery.name, "2026-01-03", "87"],
@@ -12157,28 +12390,22 @@ async function verifyBatteryHealthRole({
     await waitForBrowser(
       cdp,
       `(() => {
-        if (document.querySelector('.selected-battery-label')?.innerText.trim() !== ${JSON.stringify(scoreBattery.label)}) return false;
-        const figures = [...document.querySelectorAll('figure.battery-chart')]
+        const figures = [...document.querySelectorAll('.battery-health figure.battery-chart')]
           .filter((figure) => figure.getAttribute('data-chart-title') === 'Health score over time');
-        if (figures.length !== 2) return false;
-        return figures.every((figure) => {
-          const rows = [...figure.querySelectorAll('tbody tr')].map((row) =>
-            [...row.querySelectorAll('th, td')].map((cell) => cell.textContent.trim()));
-          return JSON.stringify(rows) === ${JSON.stringify(expectedScoreRows)}
-            && figure.querySelectorAll('.chart-point').length === 2
-            && figure.querySelectorAll('.chart-trendline').length === 1
-            && !/NaN|Infinity/u.test(figure.innerHTML);
-        });
+        if (figures.length !== 1) return false;
+        const rows = [...figures[0].querySelectorAll('tbody tr')].map((row) =>
+          [...row.querySelectorAll('th, td')].map((cell) => cell.textContent.trim()));
+        return JSON.stringify(rows) === ${JSON.stringify(expectedScoreRows)}
+          && figures[0].querySelectorAll('.chart-point').length === 2
+          && figures[0].querySelectorAll('.chart-trendline').length === 1
+          && !/NaN|Infinity/u.test(figures[0].innerHTML);
       })()`,
       signal,
-      `The ${role} Health view did not render the Health score over time chart and data table for the selected synthetic battery.`,
+      `The ${role} Health view did not render the all-battery Health score over time chart and data table for the synthetic score battery.`,
     );
   } catch (error) {
     const actual = await browserEvaluate(cdp, `(() => ({
-      selected: document.querySelector('.selected-battery-label')?.innerText.trim() ?? null,
-      selectedOk: document.querySelector('.selected-battery-label')?.innerText.trim() === ${JSON.stringify(scoreBattery.label)},
-      expectedLabel: ${JSON.stringify(scoreBattery.label)},
-      figures: [...document.querySelectorAll('figure.battery-chart')]
+      figures: [...document.querySelectorAll('.battery-health figure.battery-chart')]
         .filter((figure) => figure.getAttribute('data-chart-title') === 'Health score over time')
         .map((figure) => {
           const rows = [...figure.querySelectorAll('tbody tr')].map((row) =>
@@ -12255,6 +12482,54 @@ async function verifyBatteryHealthRole({
       `The ${role} battery Health view made unexpected API requests: ${JSON.stringify(requestsAfterHealth)}.`,
     );
   }
+
+  const detailBattery = await readBatteryHealthBattery(sessionToken, fixture.nameAlpha);
+  const detailRecord = await authenticatedRequest(`/api/batteries/${fixture.alphaId}`, {
+    token: sessionToken,
+  });
+  const expectedDetailRows = expectedBatteryDetailHealthRows(detailBattery);
+  const expectedHealth = batteryHealthCellExpectation(detailRecord.health);
+  await setBrowserViewport(cdp, 1280, 900, signal);
+  await visit(cdp, `${FRONTEND_URL}/batteries/${fixture.alphaId}`, signal);
+  await waitForElementTextIncludes(cdp, ".page-heading h1", fixture.nameAlpha, signal,
+    `${role} battery detail heading`);
+  await waitForBatteryDetailHealthReady(cdp, signal, `The ${role} battery detail health`);
+  assertBatteryDetailHealthCell(role, await readBatteryDetailSummary(cdp), expectedHealth);
+  await scrollBatteryDetailHealthIntoView(cdp);
+  const desktopHealth = await readBatteryDetailHealth(cdp);
+  assertBatteryDetailHealthState(desktopHealth, {
+    label: `The ${role} battery detail Battery health section at desktop width`,
+    viewport: { width: 1280, height: 900 },
+    expectedRows: expectedDetailRows,
+  });
+  if (role === "ADMIN") {
+    await waitForPageEntryAnimation(cdp, signal, "ADMIN battery detail health desktop evidence");
+    await captureTicketEvidence(cdp, evidenceDir, "battery-detail-health-desktop");
+  }
+  await setBrowserViewport(cdp, 390, 844, signal);
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const sidebar = document.querySelector(".sidebar");
+      return !sidebar || (sidebar.getBoundingClientRect().right <= 0
+        && sidebar.getAnimations().every((animation) => animation.playState === "finished"));
+    })()`,
+    signal,
+    `The ${role} battery detail did not hide the sidebar at mobile width.`,
+  );
+  await waitForBatteryDetailHealthReady(cdp, signal, `The ${role} battery detail health at mobile width`);
+  await scrollBatteryDetailHealthIntoView(cdp);
+  const mobileHealth = await readBatteryDetailHealth(cdp);
+  assertBatteryDetailHealthState(mobileHealth, {
+    label: `The ${role} battery detail Battery health section at mobile width`,
+    viewport: { width: 390, height: 844 },
+    expectedRows: expectedDetailRows,
+  });
+  if (role === "ADMIN") {
+    await waitForPageEntryAnimation(cdp, signal, "ADMIN battery detail health mobile evidence");
+    await captureTicketEvidence(cdp, evidenceDir, "battery-detail-health-mobile");
+  }
+  await setBrowserViewport(cdp, 1280, 900, signal);
 }
 
 async function runRealScenarios(
@@ -22715,12 +22990,14 @@ async function runRealScenarios(
       viewport: { width: 1280, height: 900 },
       badges: pilotBatteryBadges,
       cRatings: pilotBatteryCRatings,
+      health: { unknown: true },
       label: "PILOT battery detail summary desktop",
     });
     await assertBatteryDetailSummaryLayout(cdp, signal, {
       viewport: { width: 390, height: 844 },
       badges: pilotBatteryBadges,
       cRatings: pilotBatteryCRatings,
+      health: { unknown: true },
       requireWrapped: true,
       label: "PILOT battery detail summary mobile",
     });
@@ -22731,6 +23008,11 @@ async function runRealScenarios(
       signal,
       "The PILOT battery detail did not return to the desktop viewport.",
     );
+    await waitForBatteryDetailHealthReady(cdp, signal, "PILOT uncharged battery detail health");
+    assertBatteryDetailHealthState(await readBatteryDetailHealth(cdp), {
+      label: "PILOT uncharged battery detail Battery health section",
+      empty: true,
+    });
     const cyclesBeforeCharge = await detailCount(cdp, "Lifetime cycles");
     const recordedBeforeCharge = await waitForDisplayedInteger(cdp, "Recorded charge entries", 0, signal,
       "The primary battery's initial charge count did not load.");
@@ -22957,6 +23239,21 @@ async function runRealScenarios(
         setup.guideBatteryId,
         recordedAfterCharge,
       );
+      await waitForBatteryDetailHealthReady(cdp, signal, "PILOT charged battery detail health");
+      assertBatteryDetailHealthCell("PILOT", await readBatteryDetailSummary(cdp));
+      const pilotChargedHealth = await readBatteryDetailHealth(cdp);
+      assertBatteryDetailHealthState(pilotChargedHealth, {
+        label: "PILOT charged battery detail Battery health section",
+      });
+      const pilotChargedResistance = pilotChargedHealth.figures
+        .find((figure) => figure.title === "Per-cell resistance over time");
+      for (const resistance of ["8.25", "9.5", "10.75"]) {
+        if (!JSON.stringify(pilotChargedResistance?.rows ?? []).includes(resistance)) {
+          throw new Error(
+            `The refreshed PILOT battery health resistance chart did not include ${resistance}: ${JSON.stringify(pilotChargedResistance)}.`,
+          );
+        }
+      }
       if (uiBatteryResponse.cycles !== persistedCyclesAfterCharge) {
         throw new Error(
           `For battery ${setup.guideBatteryId}, the completed UI GET returned cycles ${uiBatteryResponse.cycles} but the authenticated persisted read returned ${persistedCyclesAfterCharge}.`,
@@ -22997,6 +23294,21 @@ async function runRealScenarios(
         );
       }
       await waitHeading(setup.guideBatteryName);
+      await waitForBatteryDetailHealthReady(cdp, signal, "PILOT reloaded charged battery detail health");
+      assertBatteryDetailHealthCell("PILOT", await readBatteryDetailSummary(cdp));
+      const pilotReloadedHealth = await readBatteryDetailHealth(cdp);
+      assertBatteryDetailHealthState(pilotReloadedHealth, {
+        label: "PILOT reloaded charged battery detail Battery health section",
+      });
+      const pilotReloadedResistance = pilotReloadedHealth.figures
+        .find((figure) => figure.title === "Per-cell resistance over time");
+      for (const resistance of ["8.25", "9.5", "10.75"]) {
+        if (!JSON.stringify(pilotReloadedResistance?.rows ?? []).includes(resistance)) {
+          throw new Error(
+            `The reloaded PILOT battery health resistance chart did not retain ${resistance}: ${JSON.stringify(pilotReloadedResistance)}.`,
+          );
+        }
+      }
       await waitForBrowser(
         cdp,
         'Boolean(document.querySelector(".charge-row"))',
@@ -23441,6 +23753,11 @@ async function runRealScenarios(
       "Record charge",
       "retired PILOT battery charge control",
     );
+    await waitForBatteryDetailHealthReady(cdp, signal, "PILOT retired battery detail health");
+    assertBatteryDetailHealthCell("PILOT", await readBatteryDetailSummary(cdp));
+    assertBatteryDetailHealthState(await readBatteryDetailHealth(cdp), {
+      label: "PILOT retired battery detail Battery health section",
+    });
     await capture("pilot-battery-record-desktop", setup.guideBatteryName);
     await visit(cdp, `${FRONTEND_URL}/flights`, signal);
     await waitHeading("Flights");
@@ -24618,6 +24935,11 @@ async function runRealScenarios(
         );
       await assertAuditEntries();
       await assertViewerReadOnly();
+      await waitForBatteryDetailHealthReady(cdp, signal, "VIEWER charged battery detail health");
+      assertBatteryDetailHealthCell("VIEWER", await readBatteryDetailSummary(cdp));
+      assertBatteryDetailHealthState(await readBatteryDetailHealth(cdp), {
+        label: "VIEWER charged battery detail Battery health section",
+      });
       await capture("viewer-battery-record-desktop", setup.guideBatteryName);
       await clickText(cdp, "Back to batteries", { exact: false });
       await waitForBrowser(
@@ -28195,7 +28517,13 @@ async function runRealScenarios(
       viewport: { width: 1280, height: 900 },
       badges: adminBatteryBadges,
       cRatings: adminBatteryCRatings,
+      health: { unknown: true },
       label: "ADMIN battery detail summary desktop",
+    });
+    await waitForBatteryDetailHealthReady(cdp, signal, "ADMIN uncharged battery detail health");
+    assertBatteryDetailHealthState(await readBatteryDetailHealth(cdp), {
+      label: "ADMIN uncharged battery detail Battery health section",
+      empty: true,
     });
     await waitForPageEntryAnimation(cdp, signal, "ADMIN battery detail summary desktop evidence");
     await captureTicketEvidence(cdp, evidenceDir, "battery-detail-summary-desktop");
@@ -28203,6 +28531,7 @@ async function runRealScenarios(
       viewport: { width: 390, height: 844 },
       badges: adminBatteryBadges,
       cRatings: adminBatteryCRatings,
+      health: { unknown: true },
       requireWrapped: true,
       label: "ADMIN battery detail summary mobile",
     });
@@ -28302,6 +28631,21 @@ async function runRealScenarios(
       signal,
       "The charged ADMIN battery record did not refresh.",
     );
+    await waitForBatteryDetailHealthReady(cdp, signal, "ADMIN charged battery detail health");
+    assertBatteryDetailHealthCell("ADMIN", await readBatteryDetailSummary(cdp));
+    const adminChargedHealth = await readBatteryDetailHealth(cdp);
+    assertBatteryDetailHealthState(adminChargedHealth, {
+      label: "ADMIN charged battery detail Battery health section",
+    });
+    const adminChargedResistance = adminChargedHealth.figures
+      .find((figure) => figure.title === "Per-cell resistance over time");
+    for (const resistance of ["8.25", "9.25", "10.25"]) {
+      if (!JSON.stringify(adminChargedResistance?.rows ?? []).includes(resistance)) {
+        throw new Error(
+          `The refreshed ADMIN battery health resistance chart did not include ${resistance}: ${JSON.stringify(adminChargedResistance)}.`,
+        );
+      }
+    }
     await visit(cdp, detailPath("batteries", setup.flightBatteryId), signal);
     const chargedBatteryRead = await waitForApiEvent(
       browser,
@@ -28332,6 +28676,21 @@ async function runRealScenarios(
       signal,
       "reloaded ADMIN battery charge entry",
     );
+    await waitForBatteryDetailHealthReady(cdp, signal, "ADMIN reloaded battery detail health");
+    assertBatteryDetailHealthCell("ADMIN", await readBatteryDetailSummary(cdp));
+    const adminReloadedHealth = await readBatteryDetailHealth(cdp);
+    assertBatteryDetailHealthState(adminReloadedHealth, {
+      label: "ADMIN reloaded battery detail Battery health section",
+    });
+    if (
+      !JSON.stringify(adminReloadedHealth.figures
+        .find((figure) => figure.title === "Per-cell resistance over time")?.rows ?? [])
+        .includes("8.25")
+    ) {
+      throw new Error(
+        `The reloaded ADMIN battery health resistance chart did not retain the saved resistance: ${JSON.stringify(adminReloadedHealth)}.`,
+      );
+    }
   });
 
   await scenario("ADMIN", "record a flight", async () => {
@@ -36717,12 +37076,15 @@ async function runRealScenarios(
     );
     await assertBatteryHealthCellAlignment("ADMIN", cdp);
     let fulfilled = false;
+    let chargesFulfilled = false;
     let fulfillError = null;
     const pending = new Set();
+    const chargesPathname = `/api/batteries/${scoreBattery.id}/charges`;
     const listener = (event) => {
       const task = (async () => {
         try {
-          if (!fulfilled && new URL(event.request.url).pathname === "/api/battery-health") {
+          const pathname = new URL(event.request.url).pathname;
+          if (!fulfilled && pathname === "/api/battery-health") {
             fulfilled = true;
             const live = await authenticatedRequest("/api/battery-health", { token: batteryHealthFixture.token });
             const target = live.batteries.find((battery) => battery.name === scoreBattery.name);
@@ -36738,6 +37100,27 @@ async function runRealScenarios(
               responseCode: 200,
               responseHeaders: [{ name: "Content-Type", value: "application/json" }],
               body: Buffer.from(JSON.stringify(live), "utf8").toString("base64"),
+            });
+          } else if (pathname === chargesPathname) {
+            const livePage = await authenticatedRequest(chargesPathname, {
+              token: batteryHealthFixture.token,
+            });
+            const content = Array.isArray(livePage?.content) ? livePage.content : [];
+            const earlierScored = content.find((charge) =>
+              charge?.healthScore !== null && charge?.healthScore !== undefined
+              && String(charge.chargedAt ?? "").startsWith("2026-01-02"));
+            if (!earlierScored) {
+              throw new Error(
+                "The synthetic score battery charge page did not contain its earlier scored charge for the null-score detail check.",
+              );
+            }
+            earlierScored.healthScore = null;
+            chargesFulfilled = true;
+            await cdp.send("Fetch.fulfillRequest", {
+              requestId: event.requestId,
+              responseCode: 200,
+              responseHeaders: [{ name: "Content-Type", value: "application/json" }],
+              body: Buffer.from(JSON.stringify(livePage), "utf8").toString("base64"),
             });
           } else {
             await cdp.send("Fetch.continueRequest", { requestId: event.requestId });
@@ -36761,13 +37144,17 @@ async function runRealScenarios(
           urlPattern: "*://127.0.0.1:5173/api/battery-health*",
           requestStage: "Request",
         },
+        {
+          urlPattern: `*://127.0.0.1:5173${chargesPathname}*`,
+          requestStage: "Request",
+        },
       ],
     });
     try {
       await clickText(cdp, "Health", { selector: ".battery-view-controls button", exact: true });
       await waitForBrowser(
         cdp,
-        `document.querySelectorAll("figure.battery-chart").length === 11
+        `document.querySelectorAll(".battery-health figure.battery-chart").length === 8
           && !document.querySelector(".battery-health-loading")
           && Boolean(document.querySelector(".battery-health-summary")?.innerText.includes("Showing "))`,
         signal,
@@ -36781,33 +37168,58 @@ async function runRealScenarios(
         signal,
         "The battery health name filter did not select the null-score synthetic battery.",
       );
-      await waitForBatteryHealthSelectorOption(
-        cdp,
-        signal,
-        scoreBattery.label,
-        batteryHealthFixture.token,
-        scoreBattery.name,
-      );
-      await selectOption(cdp, "#battery-health-battery", scoreBattery.label, signal, { exact: true });
       await waitForBrowser(
         cdp,
         `(() => {
-          if (document.querySelector('.selected-battery-label')?.innerText.trim() !== ${JSON.stringify(scoreBattery.label)}) return false;
-          const figures = [...document.querySelectorAll('figure.battery-chart')]
+          const figures = [...document.querySelectorAll('.battery-health figure.battery-chart')]
             .filter((figure) => figure.getAttribute('data-chart-title') === 'Health score over time');
-          if (figures.length !== 2) return false;
-          return figures.every((figure) => {
-            const rows = [...figure.querySelectorAll('tbody tr')].map((row) =>
-              [...row.querySelectorAll('th, td')].map((cell) => cell.textContent.trim()));
-            return JSON.stringify(rows) === ${JSON.stringify(JSON.stringify([[scoreBattery.name, "2026-01-03", "87"]]))}
-              && figure.querySelectorAll('.chart-point').length === 1
-              && figure.querySelectorAll('.chart-trendline').length === 0
-              && !/NaN|Infinity/u.test(figure.innerHTML);
-          });
+          if (figures.length !== 1) return false;
+          const rows = [...figures[0].querySelectorAll('tbody tr')].map((row) =>
+            [...row.querySelectorAll('th, td')].map((cell) => cell.textContent.trim()));
+          return JSON.stringify(rows) === ${JSON.stringify(JSON.stringify([[scoreBattery.name, "2026-01-03", "87"]]))}
+            && figures[0].querySelectorAll('.chart-point').length === 1
+            && figures[0].querySelectorAll('.chart-trendline').length === 0
+            && !/NaN|Infinity/u.test(figures[0].innerHTML);
         })()`,
         signal,
-        "The Health score over time chart did not skip the synthetic null score.",
+        "The Health view all-battery Health score over time chart did not skip the synthetic null score.",
       );
+      if (fulfillError) throw fulfillError;
+      await visit(cdp, `${FRONTEND_URL}/batteries/${scoreBattery.id}`, signal);
+      await waitHeading(scoreBattery.name);
+      const detailRecord = await authenticatedRequest(`/api/batteries/${scoreBattery.id}`, {
+        token: batteryHealthFixture.token,
+      });
+      await waitForBatteryDetailHealthReady(cdp, signal, "ADMIN null-score battery detail health");
+      assertBatteryDetailHealthCell(
+        "ADMIN",
+        await readBatteryDetailSummary(cdp),
+        batteryHealthCellExpectation(detailRecord.health),
+      );
+      await waitForBrowser(
+        cdp,
+        `(() => {
+          const section = document.querySelector(".battery-detail-health");
+          if (!section || section.querySelector(".battery-detail-health-loading") || section.querySelector(".state-error")) return false;
+          const figures = [...section.querySelectorAll("figure.battery-chart")];
+          if (figures.length !== 3) return false;
+          const score = figures.find((figure) => figure.getAttribute("data-chart-title") === "Health score over time");
+          const resistance = figures.find((figure) => figure.getAttribute("data-chart-title") === "Per-cell resistance over time");
+          if (!score || !resistance) return false;
+          const rows = [...score.querySelectorAll("tbody tr")].map((row) =>
+            [...row.querySelectorAll("th, td")].map((cell) => cell.textContent.trim()));
+          return JSON.stringify(rows) === ${JSON.stringify(JSON.stringify([[scoreBattery.name, "2026-01-03", "87"]]))}
+            && score.querySelectorAll(".chart-point").length === 1
+            && score.querySelectorAll(".chart-trendline").length === 0
+            && !/NaN|Infinity/u.test(score.innerHTML)
+            && Boolean(resistance.querySelector(".chart-empty")?.innerText.includes("No values are available"));
+        })()`,
+        signal,
+        "The battery detail Health score over time chart did not skip the synthetic null score.",
+      );
+      if (!chargesFulfilled) {
+        throw new Error("The null-score scenario did not intercept a battery charge page for the detail chart.");
+      }
       if (fulfillError) throw fulfillError;
     } finally {
       removeListener();

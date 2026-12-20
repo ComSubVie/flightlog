@@ -115,51 +115,54 @@ export function batteryHealthCellCountOptions(batteries: BatteryHealthBattery[])
   return [...counts].sort((left, right) => left - right)
 }
 
-function statusLabel(status: string): string {
-  if (status === 'ACTIVE') return 'Active'
-  if (status === 'RETIRED') return 'Retired'
-  return status
+export interface BatteryHealthSummaryData {
+  score?: unknown
+  status?: unknown
+  trend?: unknown
 }
 
-export function batteryHealthBatteryLabel(battery: BatteryHealthBattery): string {
-  const pilots = battery.pilots.map((pilot) => pilot.name).join(', ')
-  return `${battery.name} · ${battery.cellCount}s · ${battery.capacity} mAh · ${statusLabel(battery.status)} · ${pilots}`
+export function batteryHealthSummary(value: unknown): BatteryHealthSummaryData | null {
+  return value != null && typeof value === 'object' ? value as BatteryHealthSummaryData : null
 }
 
-export interface BatterySelectorOption {
-  value: string
-  label: string
-  disabled: boolean
-  battery: BatteryHealthBattery
+export function isBatteryHealthKnown(value: unknown): boolean {
+  const health = batteryHealthSummary(value)
+  return health != null && health.status != null && health.status !== 'UNKNOWN' && health.score != null
 }
 
-export function batteryHealthSelectorOptions(batteries: BatteryHealthBattery[]): BatterySelectorOption[] {
-  const sorted = [...batteries].sort((left, right) => left.id - right.id)
-  const labels = new Map<number, string>()
-  const labelCounts = new Map<string, number>()
-  for (const battery of sorted) {
-    const label = batteryHealthBatteryLabel(battery)
-    labels.set(battery.id, label)
-    labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1)
-  }
-  return sorted.map((battery) => {
-    const label = labels.get(battery.id) ?? ''
-    return {
-      value: String(battery.id),
-      label,
-      disabled: (labelCounts.get(label) ?? 0) > 1,
-      battery,
-    }
-  })
+export function batteryHealthStatusClass(value: unknown): string {
+  const status = batteryHealthSummary(value)?.status
+  if (status === 'FAIR') return 'status-warning'
+  if (status === 'POOR') return 'status-danger'
+  return ''
 }
 
-export function resolveSelectedBattery(
-  matching: BatteryHealthBattery[],
-  selectedId: number | null,
-): BatteryHealthBattery | null {
-  if (matching.length === 0) return null
-  const sorted = [...matching].sort((left, right) => left.id - right.id)
-  return sorted.find((battery) => battery.id === selectedId) ?? sorted[0]
+export function batteryHealthStatusText(value: unknown): string {
+  const status = batteryHealthSummary(value)?.status
+  if (status === 'GOOD') return 'Good'
+  if (status === 'FAIR') return 'Fair'
+  if (status === 'POOR') return 'Poor'
+  return 'Unknown'
+}
+
+export function batteryHealthScoreText(value: unknown): string {
+  const score = batteryHealthSummary(value)?.score
+  return score == null ? '' : String(score)
+}
+
+export type BatteryHealthTrendKey = 'IMPROVING' | 'DECLINING' | 'STABLE' | 'UNKNOWN'
+
+export function batteryHealthTrendKey(value: unknown): BatteryHealthTrendKey {
+  const trend = batteryHealthSummary(value)?.trend
+  return trend === 'IMPROVING' || trend === 'DECLINING' || trend === 'STABLE' ? trend : 'UNKNOWN'
+}
+
+export function batteryHealthTrendLabel(value: unknown): string {
+  const key = batteryHealthTrendKey(value)
+  if (key === 'IMPROVING') return 'Trend: Improving'
+  if (key === 'DECLINING') return 'Trend: Declining'
+  if (key === 'STABLE') return 'Trend: Stable'
+  return 'Trend: Unknown'
 }
 
 function sum(values: number[]): number {

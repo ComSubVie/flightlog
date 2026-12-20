@@ -42,13 +42,13 @@ On the battery record, select **Record charge**. Enter the charged-at time, capa
 
 The refreshed battery record shows all associated pilot names, the saved charge, and separate counts. A retired battery remains visible in history but cannot be charged or selected for a flight; the example record below shows its saved charge after retirement. Pilot managers see shared batteries for every managed pilot but have no pilot-association controls.
 
-After you record charges, the **Batteries** register shows a **HEALTH** column after **LIFETIME CYCLES**. It shows `Unknown` before the first scored charge. After one scored charge it shows the status badge and score with the trend icon named `Trend: Unknown`; after more scored charges it also shows the improving, declining, or stable trend icon. Open **Health** on the Batteries page to see the read-only **Health score over time** chart and data table for the selected battery.
+After you record charges, the **Batteries** register shows a **HEALTH** column after **LIFETIME CYCLES**. It shows `Unknown` before the first scored charge. After one scored charge it shows the status badge and score with the trend icon named `Trend: Unknown`; after more scored charges it also shows the improving, declining, or stable trend icon. Open the battery record to see its **Health** summary cell and the read-only **Battery health** charts, including the per-battery **Health score over time** chart and data table for its complete charge history. Open **Health** on the Batteries page to compare the filtered battery set in the all-battery charts.
 
 Administrators can back up batteries with complete version-1 JSON, including a sorted `pilotKeys` array for every associated pilot. Older version-1 records with only `pilotKey` load as one association; a record with both or neither property is rejected. Older version-1 files that omit the new metadata preserve it on matched Merge records and default it to unknown for unmatched Merge and Replace records; explicit null clears it. Restoring charges does not recalculate lifetime cycles.
 
 {{capture:pilot-batteries-register-desktop|PILOT Batteries workspace showing the retired synthetic battery, its status, and cycle count.}}
 
-{{capture:pilot-battery-record-desktop|PILOT battery workspace showing its saved charge history and retired state without a charge action.}}
+{{capture:pilot-battery-record-desktop|PILOT battery workspace showing its health summary and charts, saved charge history, and retired state without a charge action.}}
 
 ## Record and correct a flight
 
