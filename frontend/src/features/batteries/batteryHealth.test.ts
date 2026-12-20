@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import type { BatteryHealthBatteryResponse, ChargeResponse } from '../../api/types'
 import {
-  batteryHealthBatteryLabel,
   batteryHealthBoxSeries,
   batteryHealthCellCountOptions,
   batteryHealthChargeMetrics,
   batteryHealthScoreSeries,
-  batteryHealthSelectorOptions,
+  batteryHealthScoreText,
   batteryHealthSeries,
+  batteryHealthStatusClass,
+  batteryHealthStatusText,
+  batteryHealthTrendKey,
+  batteryHealthTrendLabel,
   boxStatistics,
   chartDomain,
   computeBatteryChargeMetrics,
@@ -15,11 +18,11 @@ import {
   defaultBatteryHealthFilters,
   filterBatteryHealthBatteries,
   hasBatteryHealthFilterErrors,
+  isBatteryHealthKnown,
   linearTrendline,
   overallLinearTrendline,
   perCellResistanceSeries,
   perCellVoltageDeviationSeries,
-  resolveSelectedBattery,
   scaleChartValue,
   utcDateLabel,
   validateBatteryHealthFilters,
@@ -313,7 +316,43 @@ describe('battery health chart scales', () => {
   })
 })
 
-describe('battery health filters and battery selection', () => {
+describe('battery health summary presentation', () => {
+  it('matches the register health cell text, badge tone, and accessible trend names', () => {
+    expect(isBatteryHealthKnown({ score: 86, status: 'GOOD', trend: 'STABLE' })).toBe(true)
+    expect(isBatteryHealthKnown({ score: 0, status: 'POOR', trend: 'IMPROVING' })).toBe(true)
+    expect(isBatteryHealthKnown({ score: 65, status: 'FAIR', trend: 'DECLINING' })).toBe(true)
+    expect(isBatteryHealthKnown({ score: 90, status: 'GOOD', trend: 'UNKNOWN' })).toBe(true)
+    expect(isBatteryHealthKnown({ score: null, status: 'UNKNOWN', trend: 'UNKNOWN' })).toBe(false)
+    expect(isBatteryHealthKnown({ score: null, status: 'GOOD', trend: 'STABLE' })).toBe(false)
+    expect(isBatteryHealthKnown({ score: 50, status: 'UNKNOWN', trend: 'STABLE' })).toBe(false)
+    expect(isBatteryHealthKnown({ score: 50, status: null, trend: 'STABLE' })).toBe(false)
+    expect(isBatteryHealthKnown(undefined)).toBe(false)
+    expect(isBatteryHealthKnown(null)).toBe(false)
+
+    expect(batteryHealthStatusText({ score: 86, status: 'GOOD', trend: 'STABLE' })).toBe('Good')
+    expect(batteryHealthStatusText({ score: 65, status: 'FAIR', trend: 'DECLINING' })).toBe('Fair')
+    expect(batteryHealthStatusText({ score: 0, status: 'POOR', trend: 'IMPROVING' })).toBe('Poor')
+    expect(batteryHealthStatusText({ score: null, status: 'UNKNOWN', trend: 'UNKNOWN' })).toBe('Unknown')
+    expect(batteryHealthStatusClass({ score: 86, status: 'GOOD', trend: 'STABLE' })).toBe('')
+    expect(batteryHealthStatusClass({ score: 65, status: 'FAIR', trend: 'DECLINING' })).toBe('status-warning')
+    expect(batteryHealthStatusClass({ score: 0, status: 'POOR', trend: 'IMPROVING' })).toBe('status-danger')
+    expect(batteryHealthStatusClass({ score: null, status: 'UNKNOWN', trend: 'UNKNOWN' })).toBe('')
+    expect(batteryHealthScoreText({ score: 86, status: 'GOOD', trend: 'STABLE' })).toBe('86')
+    expect(batteryHealthScoreText({ score: 0, status: 'POOR', trend: 'IMPROVING' })).toBe('0')
+    expect(batteryHealthScoreText({ score: null, status: 'UNKNOWN', trend: 'UNKNOWN' })).toBe('')
+    expect(batteryHealthTrendKey({ score: 86, status: 'GOOD', trend: 'STABLE' })).toBe('STABLE')
+    expect(batteryHealthTrendKey({ score: 86, status: 'GOOD', trend: 'IMPROVING' })).toBe('IMPROVING')
+    expect(batteryHealthTrendKey({ score: 86, status: 'GOOD', trend: 'DECLINING' })).toBe('DECLINING')
+    expect(batteryHealthTrendKey({ score: 86, status: 'GOOD', trend: 'UNKNOWN' })).toBe('UNKNOWN')
+    expect(batteryHealthTrendKey({ score: 86, status: 'GOOD', trend: 'SIDEWAYS' })).toBe('UNKNOWN')
+    expect(batteryHealthTrendLabel({ score: 86, status: 'GOOD', trend: 'STABLE' })).toBe('Trend: Stable')
+    expect(batteryHealthTrendLabel({ score: 86, status: 'GOOD', trend: 'IMPROVING' })).toBe('Trend: Improving')
+    expect(batteryHealthTrendLabel({ score: 86, status: 'GOOD', trend: 'DECLINING' })).toBe('Trend: Declining')
+    expect(batteryHealthTrendLabel({ score: 90, status: 'GOOD', trend: 'UNKNOWN' })).toBe('Trend: Unknown')
+  })
+})
+
+describe('battery health filters', () => {
   const packs = [
     battery(5, { name: 'Trail Pack', cellCount: 2, capacity: 1500, status: 'ACTIVE' }),
     battery(2, { name: 'Race Pack', cellCount: 3, capacity: 2200, status: 'ACTIVE' }),
@@ -396,36 +435,5 @@ describe('battery health filters and battery selection', () => {
     const reset = { ...filters, ...defaultBatteryHealthFilters() }
     expect(reset).toEqual(defaultBatteryHealthFilters())
     expect(hasBatteryHealthFilterErrors(validateBatteryHealthFilters(reset))).toBe(false)
-  })
-
-  it('builds ascending selector labels with context, disables duplicate labels, and resolves selection fallback', () => {
-    const pilotA = { id: 1, name: 'Pilot One' }
-    const pilotB = { id: 2, name: 'Pilot Two' }
-    const options = batteryHealthSelectorOptions([
-      battery(30, { name: 'Same label', cellCount: 3, capacity: 2200, status: 'ACTIVE', pilots: [pilotA, pilotB] }),
-      battery(10, { name: 'Same label', cellCount: 3, capacity: 2200, status: 'ACTIVE', pilots: [pilotA, pilotB] }),
-      battery(20, { name: 'Same name', cellCount: 3, capacity: 2200, status: 'ACTIVE', pilots: [pilotA] }),
-      battery(21, { name: 'Same name', cellCount: 3, capacity: 2500, status: 'ACTIVE', pilots: [pilotA] }),
-    ])
-    expect(options.map((option) => option.value)).toEqual(['10', '20', '21', '30'])
-    const duplicate = options.find((option) => option.value === '10')!
-    expect(duplicate.disabled).toBe(true)
-    expect(options.find((option) => option.value === '30')!.disabled).toBe(true)
-    expect(options.find((option) => option.value === '20')!.disabled).toBe(false)
-    expect(options.find((option) => option.value === '21')!.disabled).toBe(false)
-    const label = batteryHealthBatteryLabel(battery(9841, {
-      name: 'Context pack',
-      cellCount: 4,
-      capacity: 2600,
-      status: 'RETIRED',
-      pilots: [pilotA, pilotB],
-    }))
-    expect(label).toBe('Context pack · 4s · 2600 mAh · Retired · Pilot One, Pilot Two')
-    expect(label).not.toContain('9841')
-
-    const matching = [packs[0], packs[1]]
-    expect(resolveSelectedBattery(matching, 5)?.id).toBe(5)
-    expect(resolveSelectedBattery(matching, 999)?.id).toBe(2)
-    expect(resolveSelectedBattery([], 5)).toBeNull()
   })
 })

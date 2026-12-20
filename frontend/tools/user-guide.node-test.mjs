@@ -1299,7 +1299,7 @@ test("capture inventory is deterministic and role-specific Airfields views stay 
       },
       {
         name: "admin-battery-record",
-        crop: [".battery-header-meta", ".detail-grid", ".charge-list"],
+        crop: [".battery-header-meta", ".detail-grid", ".battery-detail-health", ".charge-list"],
       },
       { name: "admin-flight-record", crop: [".detail-grid"] },
       { name: "admin-comment-form", crop: [".comment-form"] },
@@ -1314,7 +1314,7 @@ test("capture inventory is deterministic and role-specific Airfields views stay 
       { name: "pilot-battery-charge-form", crop: [".charge-panel"] },
       {
         name: "pilot-battery-record-desktop",
-        crop: [".detail-heading", ".detail-grid", ".charge-list"],
+        crop: [".detail-heading", ".detail-grid", ".battery-detail-health", ".charge-list"],
       },
       { name: "pilot-comment-form", crop: [".comment-form"] },
       {
@@ -1339,7 +1339,7 @@ test("capture inventory is deterministic and role-specific Airfields views stay 
       { name: "viewer-comment-form", crop: [".comment-form"] },
       {
         name: "viewer-battery-record-desktop",
-        crop: [".detail-heading", ".detail-grid", ".charge-list"],
+        crop: [".detail-heading", ".detail-grid", ".battery-detail-health", ".charge-list"],
       },
     ],
   );
@@ -2695,6 +2695,21 @@ test("role guidance and browser checks document battery health columns, trends, 
       `${role} explains known trend icons`,
     );
     assert.match(sources[role], /\*\*Health score over time\*\*/u, `${role} names the score chart`);
+    assert.match(
+      sources[role],
+      /battery record to (?:see|read) (?:its matching |its )?\*\*Health\*\* summary cell and the read-only \*\*Battery health\*\* charts, including the per-battery \*\*Health score over time\*\* chart/u,
+      `${role} directs readers to the battery detail health summary and per-battery charts`,
+    );
+    assert.match(
+      sources[role],
+      /compare the filtered battery set in the all-battery charts/u,
+      `${role} directs readers to the Health view for the filtered all-battery comparison`,
+    );
+    assert.doesNotMatch(
+      sources[role],
+      /\bselected battery\b|single-battery/iu,
+      `${role} must not describe a selected-battery selector or single-battery Health view charts`,
+    );
     assert.doesNotMatch(
       sources[role],
       /Good · 86 · Stable|Trend unknown/u,
@@ -2725,6 +2740,10 @@ test("role guidance and browser checks document battery health columns, trends, 
   assert.match(browserRunner, /Health score over time/u);
   assert.match(browserRunner, /"Trend: Unknown"/u);
   assert.match(browserRunner, /"Trend: Improving"/u);
+  assert.match(browserRunner, /\.battery-detail-health/u);
+  assert.match(browserRunner, /"Battery health"/u);
+  assert.match(browserRunner, /"Per-cell resistance over time"/u);
+  assert.match(browserRunner, /"Per-cell voltage deviation over time"/u);
   assert.doesNotMatch(
     browserRunner,
     /Good · 87 · Improving|Fair · 67 · Trend unknown/u,

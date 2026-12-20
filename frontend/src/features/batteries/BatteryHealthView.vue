@@ -4,7 +4,7 @@
       <div>
         <span class="eyebrow">READ-ONLY HEALTH VIEW</span>
         <h2 id="battery-health-title">Battery health</h2>
-        <p>Charts compare the selected batteries over time and by charge level. This view does not change battery records.</p>
+        <p>Charts compare the matching batteries over time and by charge level. This view does not change battery records.</p>
       </div>
     </header>
 
@@ -17,12 +17,6 @@
       <div v-if="busy" class="inline-state battery-health-loading" role="status">
         <p>Loading battery health charts…</p>
         <button class="button button-secondary" type="button" @click="retry">Retry</button>
-        <div class="battery-selector-field">
-          <label class="field-label" for="battery-health-battery">Battery</label>
-          <select id="battery-health-battery" class="filter-select" aria-label="Selected battery" disabled>
-            <option value="">Loading batteries…</option>
-          </select>
-        </div>
       </div>
 
       <div v-else-if="batteries.length === 0" class="inline-state" role="status">
@@ -81,15 +75,6 @@
         </div>
 
         <template v-else>
-          <div class="battery-selector-field">
-            <label class="field-label" for="battery-health-battery">Battery</label>
-            <select id="battery-health-battery" class="filter-select" aria-label="Selected battery"
-              :disabled="matching.length === 0" :value="selectedBatteryValue" @change="selectBattery">
-              <option v-for="option in selectorOptions" :key="option.value" :value="option.value"
-                :disabled="option.disabled">{{ option.label }}</option>
-            </select>
-          </div>
-
           <div v-if="matching.length === 0" class="inline-state" role="status">
             <p>No batteries match the current filters.</p>
             <button class="button button-secondary" type="button" @click="resetFilters">Reset filters</button>
@@ -142,28 +127,6 @@
                   x-time y-integer :series="healthScoreCharts" />
               </div>
             </section>
-
-            <section v-if="selectedBattery" class="battery-health-group" aria-labelledby="battery-health-single-charts">
-              <h3 id="battery-health-single-charts">Selected battery</h3>
-              <p class="selected-battery-label">{{ selectedBatteryLabel }}</p>
-              <div class="battery-health-chart-grid">
-                <BatteryHealthChart
-                  :title="TITLES.perCellResistanceOverTime"
-                  description="Scatter plot of each cell's recorded resistance over time for the selected battery, with a per-cell linear trendline. Charges without recorded resistance are skipped."
-                  kind="scatter" x-label="Charge date (UTC)" y-label="Cell resistance (mΩ)"
-                  x-time :series="perCellResistanceCharts" />
-                <BatteryHealthChart
-                  :title="TITLES.perCellVoltageDeviationOverTime"
-                  description="Scatter plot of each cell's voltage deviation from the pack average over time for the selected battery, with a per-cell linear trendline."
-                  kind="scatter" x-label="Charge date (UTC)" y-label="Cell voltage deviation (V)"
-                  x-time :series="perCellVoltageDeviationCharts" />
-                <BatteryHealthChart
-                  :title="TITLES.healthScoreOverTime"
-                  description="Scatter plot of the selected battery's calculated health scores over time, with a linear trendline. Charges without a calculated score are skipped."
-                  kind="scatter" x-label="Charge date (UTC)" y-label="Health score"
-                  x-time y-integer :series="selectedHealthScoreCharts" />
-              </div>
-            </section>
           </template>
         </template>
       </template>
@@ -172,7 +135,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ApiError } from '../../api/client'
 import type { BatteryHealthBattery } from './batteryHealth'
 import {
@@ -181,15 +144,10 @@ import {
   batteryHealthCellCountOptions,
   batteryHealthScoreSeries as buildHealthScoreSeries,
   batteryHealthSeries,
-  batteryHealthSelectorOptions,
-  batteryHealthBatteryLabel,
   defaultBatteryHealthFilters,
   filterBatteryHealthBatteries,
   hasBatteryHealthFilterErrors,
   overallLinearTrendline,
-  perCellResistanceSeries as buildPerCellResistanceSeries,
-  perCellVoltageDeviationSeries as buildPerCellVoltageDeviationSeries,
-  resolveSelectedBattery,
   type BatteryHealthFilters,
 } from './batteryHealth'
 import { flightlogApi } from '../../services/flightlogApi'
@@ -199,7 +157,6 @@ const batteries = ref<BatteryHealthBattery[]>([])
 const busy = ref(true)
 const error = ref('')
 const filters = reactive<BatteryHealthFilters>(defaultBatteryHealthFilters())
-const selectedBatteryId = ref<number | null>(null)
 let active = true
 let loadGeneration = 0
 
@@ -208,10 +165,6 @@ const filterErrors = computed(() => filterResult.value.errors)
 const hasFilterErrors = computed(() => hasBatteryHealthFilterErrors(filterErrors.value))
 const matching = computed(() => filterResult.value.matching)
 const cellCountOptions = computed(() => batteryHealthCellCountOptions(batteries.value))
-const selectorOptions = computed(() => batteryHealthSelectorOptions(matching.value))
-const selectedBattery = computed(() => resolveSelectedBattery(matching.value, selectedBatteryId.value))
-const selectedBatteryValue = computed(() => (selectedBattery.value ? String(selectedBattery.value.id) : ''))
-const selectedBatteryLabel = computed(() => (selectedBattery.value ? batteryHealthBatteryLabel(selectedBattery.value) : ''))
 
 const chargeLevelSeries = computed(() => batteryHealthSeries(matching.value, {
   x: 'chargeLevel',
@@ -233,30 +186,6 @@ const resistanceImbalanceSeries = computed(() => batteryHealthSeries(matching.va
   y: 'resistanceImbalancePercent',
 }))
 const healthScoreCharts = computed(() => buildHealthScoreSeries(matching.value))
-const selectedHealthScoreCharts = computed(() => (selectedBattery.value
-  ? buildHealthScoreSeries([selectedBattery.value])
-  : []))
-const perCellResistanceCharts = computed(() => (selectedBattery.value
-  ? buildPerCellResistanceSeries(selectedBattery.value)
-  : []))
-const perCellVoltageDeviationCharts = computed(() => (selectedBattery.value
-  ? buildPerCellVoltageDeviationSeries(selectedBattery.value)
-  : []))
-
-watch(() => matching.value.map((battery) => battery.id).join(','), () => {
-  if (matching.value.length === 0) {
-    selectedBatteryId.value = null
-    return
-  }
-  if (!matching.value.some((battery) => battery.id === selectedBatteryId.value)) {
-    selectedBatteryId.value = matching.value[0].id
-  }
-}, { immediate: true })
-
-function selectBattery(event: Event): void {
-  const value = Number((event.target as HTMLSelectElement).value)
-  if (Number.isFinite(value)) selectedBatteryId.value = value
-}
 
 function resetFilters(): void {
   Object.assign(filters, defaultBatteryHealthFilters())
@@ -301,11 +230,9 @@ onBeforeUnmount(() => {
 .battery-health-loading p { margin: 0; }
 .battery-health-filters { display: grid; min-width: 0; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 11px; align-items: start; }
 .filter-field { display: grid; min-width: 0; gap: 5px; }
-.filter-field .filter-input, .filter-field .filter-select, .battery-selector-field .filter-select { width: 100%; min-width: 0; box-sizing: border-box; }
+.filter-field .filter-input, .filter-field .filter-select { width: 100%; min-width: 0; box-sizing: border-box; }
 .filter-actions { display: flex; align-items: flex-end; }
 .battery-health-summary { margin: 0; color: #637168; font-size: 11px; }
-.battery-selector-field { display: grid; min-width: 0; gap: 5px; }
-.selected-battery-label { margin: 0 0 9px; color: #637168; font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
 .battery-health-group { display: grid; min-width: 0; gap: 9px; }
 .battery-health-group h3 { margin: 6px 0 0; color: #35443a; font-family: 'Barlow Condensed', sans-serif; font-size: 21px; font-weight: 600; }
 .battery-health-chart-grid { display: grid; min-width: 0; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 13px; }

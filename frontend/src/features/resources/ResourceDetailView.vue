@@ -104,9 +104,53 @@
 
         <div class="detail-grid">
           <div v-for="item in detailFields" :key="item.label" class="detail-cell">
-            <span>{{ item.label }}</span><strong>{{ item.value }}</strong>
+            <span>{{ item.label }}</span>
+            <strong v-if="'health' in item" class="health-cell">
+              <template v-if="isBatteryHealthKnown(item.health)">
+                <span class="status-chip" :class="batteryHealthStatusClass(item.health)">{{ batteryHealthStatusText(item.health) }}</span>
+                <span class="health-score">{{ batteryHealthScoreText(item.health) }}</span>
+                <span class="health-trend" role="img" :aria-label="batteryHealthTrendLabel(item.health)">
+                  <TrendingUp v-if="batteryHealthTrendKey(item.health) === 'IMPROVING'" :size="14" aria-hidden="true" />
+                  <TrendingDown v-else-if="batteryHealthTrendKey(item.health) === 'DECLINING'" :size="14" aria-hidden="true" />
+                  <Minus v-else-if="batteryHealthTrendKey(item.health) === 'STABLE'" :size="14" aria-hidden="true" />
+                  <CircleHelp v-else :size="14" aria-hidden="true" />
+                </span>
+              </template>
+              <span v-else class="cell-text health-unknown">Unknown</span>
+            </strong>
+            <strong v-else>{{ item.value }}</strong>
           </div>
         </div>
+        <section v-if="kind === 'batteries'" class="detail-section battery-detail-health"
+          aria-labelledby="battery-detail-health-title">
+          <div class="section-band"><div><span>READ-ONLY HEALTH CHARTS</span><h2 id="battery-detail-health-title">Battery health</h2></div></div>
+          <div class="detail-panel battery-detail-health-panel">
+            <div v-if="batteryHealthBusy" class="inline-state battery-detail-health-loading" role="status">
+              <p>Loading battery health charts…</p>
+            </div>
+            <div v-else-if="batteryHealthError" class="inline-state state-error" role="alert">
+              <p>{{ batteryHealthError }}</p>
+              <button class="button button-secondary" type="button" @click="retryBatteryHealth">Retry</button>
+            </div>
+            <div v-else class="battery-detail-health-grid">
+              <BatteryHealthChart
+                :title="BATTERY_HEALTH_TITLES.perCellResistanceOverTime"
+                description="Scatter plot of each cell's recorded resistance over time for the current battery, with a per-cell linear trendline. Charges without recorded resistance are skipped."
+                kind="scatter" x-label="Charge date (UTC)" y-label="Cell resistance (mΩ)"
+                x-time :series="perCellResistanceCharts" />
+              <BatteryHealthChart
+                :title="BATTERY_HEALTH_TITLES.perCellVoltageDeviationOverTime"
+                description="Scatter plot of each cell's voltage deviation from the pack average over time for the current battery, with a per-cell linear trendline."
+                kind="scatter" x-label="Charge date (UTC)" y-label="Cell voltage deviation (V)"
+                x-time :series="perCellVoltageDeviationCharts" />
+              <BatteryHealthChart
+                :title="BATTERY_HEALTH_TITLES.healthScoreOverTime"
+                description="Scatter plot of the current battery's calculated health scores over time, with a linear trendline. Charges without a calculated score are skipped."
+                kind="scatter" x-label="Charge date (UTC)" y-label="Health score"
+                x-time y-integer :series="batteryHealthScoreCharts" />
+            </div>
+          </div>
+        </section>
         <section v-if="kind === 'airfields' && (madbHref || (!safeWebsiteUrl && !madbHref))"
           class="detail-panel airfield-metadata" aria-label="Airfield links">
           <div v-if="madbHref" class="detail-cell">
@@ -526,8 +570,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import {
-  Archive, ArrowLeft, ArrowUpRight, BatteryCharging, CircleAlert, ExternalLink, Info, LoaderCircle,
-  MessageSquare, Pencil, Plus, Save, UserPlus, X,
+  Archive, ArrowLeft, ArrowUpRight, BatteryCharging, CircleAlert, CircleHelp, ExternalLink, Info,
+  LoaderCircle, MessageSquare, Minus, Pencil, Plus, Save, TrendingDown, TrendingUp, UserPlus, X,
 } from '@lucide/vue'
 import AsyncState from '../../components/AsyncState.vue'
 import FormField from '../../components/FormField.vue'
@@ -548,6 +592,20 @@ import {
   cellResistanceValues, createCellResistanceDraft, createCellVoltageDraft, validateCellResistances,
   validateCellVoltages,
 } from '../batteries/chargeDraft'
+import BatteryHealthChart from '../batteries/BatteryHealthChart.vue'
+import {
+  BATTERY_HEALTH_CHART_TITLES as BATTERY_HEALTH_TITLES,
+  batteryHealthScoreSeries,
+  batteryHealthScoreText,
+  batteryHealthStatusClass,
+  batteryHealthStatusText,
+  batteryHealthTrendKey,
+  batteryHealthTrendLabel,
+  isBatteryHealthKnown,
+  perCellResistanceSeries,
+  perCellVoltageDeviationSeries,
+  type BatteryHealthBattery,
+} from '../batteries/batteryHealth'
 import MaintenanceHistoryItem from '../maintenance/MaintenanceHistoryItem.vue'
 import ModelImageField from './ModelImageField.vue'
 import { resourceLabels, type ResourceKind } from './resourceTypes'
@@ -597,6 +655,9 @@ const maintenancePage = ref(0)
 const charges = ref<ChargeResponse[]>([])
 const chargeBusy = ref(false)
 const chargePageData = ref<PageResponse<ChargeResponse> | null>(null)
+const batteryHealthCharges = ref<ChargeResponse[]>([])
+const batteryHealthBusy = ref(false)
+const batteryHealthError = ref('')
 const comments = ref<PageResponse<CommentResponse> | null>(null)
 const audit = ref<PageResponse<AuditResponse> | null>(null)
 const pilots = ref<PilotResponse[]>([])
@@ -645,6 +706,7 @@ let associationOperation = 0
 let saveOperation = 0
 let loadOperation = 0
 let visitGeneration = 0
+let batteryHealthLoadGeneration = 0
 const duplicatePilotNames = computed(() => {
   const names = pilots.value.map((pilot) => pilot.name ?? '')
   return new Set(names).size !== names.length
@@ -820,10 +882,38 @@ const batteryCRatingsValue = computed(() => {
     `Maximum discharge: ${batteryCRatingLabel(item?.maxDischargeCRating)}`,
   ].join(' · ')
 })
-const detailFields = computed(() => {
+const batteryHealthBattery = computed<BatteryHealthBattery | null>(() => {
+  const item = record.value as BatteryResponse | null
+  if (kind.value !== 'batteries' || !item) return null
+  return {
+    id: item.id,
+    name: item.name,
+    cellCount: item.cellCount,
+    capacity: item.capacity,
+    cycles: item.cycles,
+    status: item.status,
+    pilots: item.pilots,
+    charges: batteryHealthCharges.value,
+  }
+})
+const perCellResistanceCharts = computed(() => (batteryHealthBattery.value
+  ? perCellResistanceSeries(batteryHealthBattery.value)
+  : []))
+const perCellVoltageDeviationCharts = computed(() => (batteryHealthBattery.value
+  ? perCellVoltageDeviationSeries(batteryHealthBattery.value)
+  : []))
+const batteryHealthScoreCharts = computed(() => (batteryHealthBattery.value
+  ? batteryHealthScoreSeries([batteryHealthBattery.value])
+  : []))
+interface DetailField {
+  label: string
+  value: string
+  health?: unknown
+}
+const detailFields = computed<DetailField[]>(() => {
   const item = record.value as Record<string, unknown> | null
   if (!item) return []
-  const values: Record<ResourceKind, Array<[string, unknown]>> = {
+  const values: Record<Exclude<ResourceKind, 'batteries'>, Array<[string, unknown]>> = {
     pilots: [['Registration', item.registration || 'Not registered'], ['Assigned managers', pilotManagers.value.length]],
     models: [['Pilots', ((item as ModelResponse).pilots ?? []).map((pilot) => pilot.name).join(', ')],
       ['Type', humanize(String(item.type ?? 'OTHER'))], ['Build date', item.buildDate || 'Not recorded'],
@@ -832,14 +922,21 @@ const detailFields = computed(() => {
       ['Elevation', item.elevationMeters == null ? 'Not recorded' : `${item.elevationMeters} m above sea level`],
       ['Flying types', ((item as AirfieldResponse).types ?? []).map(humanize).join(', ') || 'Not recorded']],
     flights: [['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? 'Unnamed pilot'], ['Model', modelNames.value.get(Number(item.modelId)) ?? 'Unnamed model'], ['Airfield', item.airfieldId == null ? 'Hidden airfield' : airfieldNames.value.get(Number(item.airfieldId)) ?? 'Unnamed airfield'], ['Takeoff', formatDate(item.takeoffAt as string)], ['Duration', formatDuration(item.durationSeconds as number)], ['Takeoffs and landings', `${item.takeoffLandingCount} each`], ['Batteries', Array.isArray(item.batteryIds) ? `${item.batteryIds.length} packs` : '—'], ['Connection mode', (item as FlightResponse).batteryConnectionMode ?? 'Unspecified (legacy)'], ['Event', item.event || 'None']],
-    batteries: [['Manufacturer', item.manufacturer ?? 'Unknown'],
-      ['C-ratings', batteryCRatingsValue.value],
-      ['Lifetime cycles', item.cycles ?? 'Unknown'],
-      ['Recorded charge entries', chargePageData.value?.totalElements ?? 'Unknown'],
-      ['Weight', item.weightGrams == null ? 'Unknown' : `${item.weightGrams} g`],
-      ['Purchase date', item.purchaseDate ?? 'Unknown']],
   }
-  return values[kind.value].map(([label, value]) => ({ label, value: String(value ?? '—') }))
+  if (kind.value === 'batteries') {
+    const batteryItem = record.value as BatteryResponse
+    return [
+      { label: 'Manufacturer', value: String(batteryItem.manufacturer ?? 'Unknown') },
+      { label: 'C-ratings', value: batteryCRatingsValue.value },
+      { label: 'Lifetime cycles', value: String(batteryItem.cycles ?? 'Unknown') },
+      { label: 'Health', value: '', health: batteryItem.health ?? null },
+      { label: 'Recorded charge entries', value: String(chargePageData.value?.totalElements ?? 'Unknown') },
+      { label: 'Weight', value: batteryItem.weightGrams == null ? 'Unknown' : `${batteryItem.weightGrams} g` },
+      { label: 'Purchase date', value: String(batteryItem.purchaseDate ?? 'Unknown') },
+    ]
+  }
+  return values[kind.value as Exclude<ResourceKind, 'batteries'>]
+    .map(([label, value]) => ({ label, value: String(value ?? '—') }))
 })
 const airfieldMadbId = computed(() => (record.value as AirfieldResponse | null)?.madbId ?? '')
 const aeroclub = computed(() => (record.value as AirfieldResponse | null)?.aeroclub ?? null)
@@ -1128,7 +1225,8 @@ async function load(): Promise<void> {
     await Promise.all([loadRelated(relatedPage.value, isCurrentLoad),
       kind.value === 'models' ? loadMaintenance(maintenancePage.value, isCurrentLoad) : Promise.resolve(),
       loadComments(commentPage.value, isCurrentLoad), loadAudit(auditPage.value, isCurrentLoad),
-      kind.value === 'batteries' ? loadCharges(chargePage.value, isCurrentLoad) : Promise.resolve()])
+      kind.value === 'batteries' ? loadCharges(chargePage.value, isCurrentLoad) : Promise.resolve(),
+      kind.value === 'batteries' ? loadBatteryHealthCharges(isCurrentLoad) : Promise.resolve()])
   } catch (cause) {
     if (isCurrentLoad()) {
       error.value = cause instanceof ApiError ? cause.message : 'Unable to load this record.'
@@ -1595,6 +1693,45 @@ async function loadCharges(page = chargePage.value, isCurrentVisit?: () => boole
   }
 }
 
+async function loadBatteryHealthCharges(isCurrentVisit?: () => boolean): Promise<void> {
+  if (kind.value !== 'batteries' || !record.value) return
+  const recordId = id.value
+  const resourceKind = kind.value
+  const operation = loadOperation
+  const generation = ++batteryHealthLoadGeneration
+  const isCurrent = () => generation === batteryHealthLoadGeneration
+    && isCurrentRecord(recordId, resourceKind, operation)
+    && (isCurrentVisit?.() ?? true)
+  batteryHealthBusy.value = true
+  batteryHealthError.value = ''
+  batteryHealthCharges.value = []
+  try {
+    const all: ChargeResponse[] = []
+    let page = 0
+    let totalPages = 1
+    do {
+      const result = await flightlogApi.batteries.charges(recordId, page)
+      if (!isCurrent()) return
+      all.push(...result.content)
+      totalPages = Number.isFinite(result.totalPages) ? Math.max(0, result.totalPages) : 0
+      page += 1
+    } while (page < totalPages)
+    if (!isCurrent()) return
+    batteryHealthCharges.value = all
+  } catch (cause) {
+    if (!isCurrent()) return
+    batteryHealthError.value = cause instanceof ApiError
+      ? cause.message
+      : 'Unable to load battery health charts.'
+  } finally {
+    if (isCurrent()) batteryHealthBusy.value = false
+  }
+}
+
+function retryBatteryHealth(): void {
+  void loadBatteryHealthCharges()
+}
+
 async function loadComments(page = commentPage.value, isCurrentVisit?: () => boolean): Promise<void> {
   const recordId = id.value
   const resourceKind = kind.value
@@ -1781,6 +1918,10 @@ watch(() => [kind.value, id.value], () => {
   chargePageData.value = null
   charges.value = []
   chargeBusy.value = false
+  batteryHealthLoadGeneration++
+  batteryHealthCharges.value = []
+  batteryHealthBusy.value = false
+  batteryHealthError.value = ''
   relatedFlights.value = null
   comments.value = null
   audit.value = null
@@ -1805,6 +1946,8 @@ onBeforeUnmount(() => {
   document.removeEventListener('keydown', handleAirfieldEditDocumentKeydown)
   document.removeEventListener('keydown', handleEditDocumentKeydown)
   visitGeneration++
+  batteryHealthLoadGeneration++
+  batteryHealthBusy.value = false
   if (kind.value !== 'airfields') return
   loadOperation++
   saveOperation++
@@ -1827,6 +1970,18 @@ onBeforeUnmount(() => {
 .detail-header-link { color: #516d58; }
 .airfield-header-meta, .battery-header-meta { position: relative; display: flex; flex-wrap: wrap; min-width: 0; align-items: center; gap: 8px; margin-top: 10px; }
 .detail-badge { display: inline-flex; max-width: 100%; min-height: 23px; align-items: center; padding: 2px 8px; color: #516d58; background: #e8eee6; border: 1px solid #d4e0d2; border-radius: 3px; font-family: 'DM Mono', monospace; font-size: 10px; overflow-wrap: anywhere; }
+.detail-grid .detail-cell .health-cell { display: grid; grid-template-columns: 74px 24px 16px; align-items: center; column-gap: 6px; min-height: 23px; overflow-wrap: normal; color: #314036; font-size: 12px; }
+.detail-grid .detail-cell .health-cell .status-chip { justify-content: center; color: #516d58; font-family: 'DM Mono', monospace; font-size: 10px; text-transform: none; }
+.detail-grid .detail-cell .health-cell .status-chip.status-warning { color: #a56532; }
+.detail-grid .detail-cell .health-cell .status-chip.status-danger { color: #b34f3c; }
+.detail-grid .detail-cell .health-cell .health-score { display: block; color: #2b382f; font-family: 'DM Mono', monospace; font-size: 11px; font-variant-numeric: tabular-nums; text-align: right; text-transform: none; }
+.detail-grid .detail-cell .health-cell .health-trend { display: inline-grid; width: 16px; height: 16px; place-items: center; color: #536158; }
+.detail-grid .detail-cell .health-cell .health-unknown { grid-column: 1 / -1; color: #637168; font-family: inherit; font-size: 12px; text-transform: none; }
+.battery-detail-health-panel .inline-state { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 0; color: #637168; font-size: 11px; }
+.battery-detail-health-panel .inline-state p { margin: 0; }
+.battery-detail-health-panel .state-error { color: #a34938; }
+.battery-detail-health-grid { display: grid; min-width: 0; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 13px; }
+@media (max-width: 680px) { .battery-detail-health-grid { grid-template-columns: minmax(0, 1fr); } }
 .detail-icon-wrap { position: relative; display: inline-flex; flex: 0 0 auto; }
 .detail-icon-wrap.aeroclub-control { position: static; }
 .detail-icon-wrap.detail-edit-slot { position: absolute; top: 17px; right: 0; }
