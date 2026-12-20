@@ -33,6 +33,7 @@ Project documentation can become stale, orphaned, contradictory, or detached fro
 ## Commands and verification
 
 - Use bounded reads and searches over the in-scope paths. Use file-specific `git log` queries when comparing document and source history; state the exact paths, commands, and cutoff date used.
+- To check whether a path cited in an inspected document exists in the tracked tree or history, query only the exact cited path: `git ls-files -- '<exact path>'`, `git log --all -- '<exact path>'`, and `test -e '<exact path>'`. Do not pipe an unfiltered `git ls-files` to `grep`, and do not use a name pattern in `git log --all`.
 - Do not use unbounded content, inventory, diff, or filesystem commands that can traverse `docs/user-guide/` or archived run evidence. Record any excluded or unverified scope explicitly.
 - Verify every reported feature, command, status, or link against its owning source. Documentation inspection alone does not establish runtime behavior.
 - Do not run a user-guide generation command.

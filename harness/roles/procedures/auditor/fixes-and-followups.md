@@ -16,6 +16,8 @@ Trivial documentation defects include:
 
 The Auditor may also repair broken relative links and anchors, Markdown formatting (heading, list, table, and fence syntax, trailing whitespace, and final newlines), and verified stale paths or command names in files under `harness/tickets/`, `harness/tickets/done/`, and `harness/roles/`.
 
+A stale path inside a role contract's protected-file, no-edit, permission, or authority sentence is not a trivial stale-path repair, because removing it changes role permission wording; report it as a finding, and classify it `decision needed` when the approved documents do not settle whether the path or the sentence is wrong.
+
 Make all fixes in one commit, staged by explicit path. Keep unrelated pre-existing changes out of it.
 
 ## Follow-up tickets
