@@ -4860,6 +4860,247 @@ const isRelativeTarget = (t) =>
   t !== "" && !/^([a-zA-Z][a-zA-Z0-9+.-]*:|\/|#)/.test(t);
 const deeper = (t) => (t.startsWith("./") ? `../${t.slice(2)}` : `../${t}`);
 
+const linkTargetParts = (raw) => {
+  const hash = raw.indexOf("#");
+  return hash < 0
+    ? { pathPart: raw, suffix: "" }
+    : { pathPart: raw.slice(0, hash), suffix: raw.slice(hash) };
+};
+
+function relativeLinkMatches(referrerRel, raw, targetRel) {
+  if (!isRelativeTarget(raw)) {
+    return false;
+  }
+  const { pathPart } = linkTargetParts(raw);
+  if (pathPart === "") {
+    return false;
+  }
+  const resolved = path.posix.normalize(
+    path.posix.join(path.posix.dirname(referrerRel), pathPart),
+  );
+  return resolved === targetRel;
+}
+
+const HTML_LINK_RE =
+  /\b(?:href|src)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+))/gi;
+const MD_LINK_RE = /(\]\(\s*<?)([^)\s>]*)/g;
+
+// Finds relative links in one referring ticket specification that resolve to oldTargetRel.
+function referringLinkState(text, referrerRel, oldTargetRel) {
+  const lines = text.split(/\r?\n/);
+  const { fences } = scanMarkdown(lines);
+  const inFence = new Set();
+  fences.forEach((f) => {
+    for (let i = f.start; i <= (f.end ?? lines.length - 1); i += 1) {
+      inFence.add(i);
+    }
+  });
+  let found = false;
+  let unrepairable = false;
+  lines.forEach((line, i) => {
+    if (inFence.has(i)) {
+      return;
+    }
+    const definition = /^( {0,3}\[[^\]]+\]:\s*<?)([^\s>]+)/.exec(line);
+    if (definition) {
+      if (relativeLinkMatches(referrerRel, definition[2], oldTargetRel)) {
+        found = true;
+        if (/^( {4,}|\t)/.test(line)) {
+          unrepairable = true;
+        }
+      }
+      return;
+    }
+    let lineFound = false;
+    mapOutsideCode(line, (segment) => {
+      for (const match of segment.matchAll(HTML_LINK_RE)) {
+        const raw = match[1] ?? match[2] ?? match[3] ?? "";
+        if (relativeLinkMatches(referrerRel, raw, oldTargetRel)) {
+          found = true;
+          unrepairable = true;
+        }
+      }
+      for (const match of segment.matchAll(MD_LINK_RE)) {
+        if (relativeLinkMatches(referrerRel, match[2], oldTargetRel)) {
+          lineFound = true;
+        }
+      }
+      return segment;
+    });
+    if (lineFound) {
+      found = true;
+      if (/^( {4,}|\t)/.test(line)) {
+        unrepairable = true;
+      }
+    }
+  });
+  return { found, unrepairable };
+}
+
+// Rewrites only relative Markdown destinations that resolve to oldTargetRel. Fenced blocks,
+// code spans, other links and unrelated content stay unchanged; unsafe constructs are refused.
+function repairReferringLinks(
+  text,
+  label,
+  referrerRel,
+  oldTargetRel,
+  newTargetRel,
+) {
+  const lines = text.split("\n");
+  const { fences } = scanMarkdown(lines.map((l) => l.replace(/\r$/, "")));
+  const inFence = new Set();
+  fences.forEach((f) => {
+    for (let i = f.start; i <= (f.end ?? lines.length - 1); i += 1) {
+      inFence.add(i);
+    }
+  });
+  const destination = path.posix.relative(
+    path.posix.dirname(referrerRel),
+    newTargetRel,
+  );
+  const rewrite = (raw) => {
+    if (!relativeLinkMatches(referrerRel, raw, oldTargetRel)) {
+      return raw;
+    }
+    return destination + linkTargetParts(raw).suffix;
+  };
+  const repaired = lines.map((line, i) => {
+    if (inFence.has(i)) {
+      return line;
+    }
+    const definition = /^( {0,3}\[[^\]]+\]:\s*<?)([^\s>]+)/.exec(line);
+    let next;
+    let htmlRelative = false;
+    if (definition) {
+      const updated = rewrite(definition[2]);
+      next =
+        updated === definition[2]
+          ? line
+          : line.replace(definition[0], definition[1] + updated);
+    } else {
+      next = mapOutsideCode(line, (segment) => {
+        for (const match of segment.matchAll(HTML_LINK_RE)) {
+          const raw = match[1] ?? match[2] ?? match[3] ?? "";
+          if (relativeLinkMatches(referrerRel, raw, oldTargetRel)) {
+            htmlRelative = true;
+          }
+        }
+        return segment.replace(MD_LINK_RE, (m, pre, raw) => {
+          const updated = rewrite(raw);
+          return updated === raw ? m : pre + updated;
+        });
+      });
+    }
+    if (htmlRelative) {
+      die(
+        `${label} contains a relative HTML href/src that cannot be repaired automatically; use the manual full lane`,
+      );
+    }
+    if (next !== line && /^( {4,}|\t)/.test(line)) {
+      die(
+        `${label} has a relative link in an indented block that cannot be repaired reliably; use the manual full lane`,
+      );
+    }
+    return next;
+  });
+  return repaired.join("\n");
+}
+
+// Reads exact paths from the ticket's Additional Orchestrator-closeout-only paths list.
+function closeoutOnlyDeclarations(text) {
+  const lines = text.split(/\r?\n/);
+  const { fences } = scanMarkdown(lines);
+  const inFence = new Set();
+  fences.forEach((f) => {
+    for (let i = f.start; i <= (f.end ?? lines.length - 1); i += 1) {
+      inFence.add(i);
+    }
+  });
+  const matches = [];
+  lines.forEach((line, i) => {
+    if (inFence.has(i)) {
+      return;
+    }
+    const match =
+      /^Additional Orchestrator-closeout-only paths:[ \t]*(.*)$/.exec(line);
+    if (match) {
+      matches.push({ i, rest: match[1].trim() });
+    }
+  });
+  if (matches.length > 1) {
+    die("ambiguous Additional Orchestrator-closeout-only paths declaration");
+  }
+  const entries = new Set();
+  if (matches.length === 0) {
+    return entries;
+  }
+  const [{ i, rest }] = matches;
+  if (rest !== "") {
+    if (/^None\.?$/i.test(rest)) {
+      return entries;
+    }
+    for (const match of rest.matchAll(/`([^`]+)`/g)) {
+      entries.add(match[1]);
+    }
+    return entries;
+  }
+  for (let j = i + 1; j < lines.length; j += 1) {
+    if (inFence.has(j)) {
+      continue;
+    }
+    const trimmed = lines[j].trim();
+    if (trimmed === "") {
+      continue;
+    }
+    if (trimmed.startsWith("- ")) {
+      if (/^- None\.?$/.test(trimmed)) {
+        continue;
+      }
+      const match = /^- `([^`]+)`/.exec(trimmed);
+      if (match) {
+        entries.add(match[1]);
+      }
+      continue;
+    }
+    break;
+  }
+  return entries;
+}
+
+// Scans open and completed ticket specifications for relative links to the moving ticket.
+function scanReferringTickets(id, oldTicketRel) {
+  const referrers = [];
+  const directories = [
+    ["harness/tickets", "harness/tickets/"],
+    ["harness/tickets/done", "harness/tickets/done/"],
+  ];
+  for (const [dirRel, prefix] of directories) {
+    const abs = path.join(ROOT, dirRel);
+    const stat = fs.lstatSync(abs, { throwIfNoEntry: false });
+    if (!stat) {
+      continue;
+    }
+    if (!stat.isDirectory() || stat.isSymbolicLink()) {
+      die(`${dirRel} must be a directory`);
+    }
+    for (const entry of fs.readdirSync(abs, { withFileTypes: true })) {
+      if (!entry.isFile() || !entry.name.endsWith(".md")) {
+        continue;
+      }
+      if (entry.name === `${id}.md`) {
+        continue;
+      }
+      const rel = `${prefix}${entry.name}`;
+      const text = readRegular(rel).toString("utf8");
+      const state = referringLinkState(text, rel, oldTicketRel);
+      if (state.found) {
+        referrers.push({ path: rel, unrepairable: state.unrepairable });
+      }
+    }
+  }
+  return referrers.sort((a, b) => a.path.localeCompare(b.path));
+}
+
 // Rewrites relative Markdown links for a file moved one directory deeper. Fenced blocks and
 // code spans are untouched; constructs it cannot rewrite reliably are refused.
 function repairLinks(text, id) {
@@ -5116,26 +5357,32 @@ function closeout(runArg, ...rest) {
 
     const open = ticketPath(id);
     const done = ticketPath(id, true);
-    for (const entry of fs.readdirSync(path.join(ROOT, "harness", "tickets"), {
-      withFileTypes: true,
-    })) {
-      if (
-        entry.isFile() &&
-        entry.name !== `${id}.md` &&
-        entry.name.endsWith(".md") &&
-        fs
-          .readFileSync(
-            path.join(ROOT, "harness", "tickets", entry.name),
-            "utf8",
-          )
-          .includes(`${id}.md`)
-      ) {
+    const ticketText = readRegular(open).toString("utf8");
+    const declaredCloseoutOnly = closeoutOnlyDeclarations(ticketText);
+    const referring = scanReferringTickets(id, open);
+    for (const entry of referring) {
+      if (!declaredCloseoutOnly.has(entry.path)) {
+        const kind = entry.path.startsWith("harness/tickets/done/")
+          ? "completed ticket"
+          : "open ticket";
         die(
-          `open ticket ${entry.name} links to ${id}; its link repair is not automated. Use the manual full lane.`,
+          `${kind} ${entry.path} links to ${id}; declare ${entry.path} under Additional Orchestrator-closeout-only paths to repair its relative link at closeout. Use the manual full lane.`,
         );
       }
     }
-    const ticketText = readRegular(open).toString("utf8");
+    const repairedReferrers = referring.map((entry) => {
+      const content = readRegular(entry.path).toString("utf8");
+      const updated = formatViaPrettier(
+        entry.path,
+        repairReferringLinks(content, entry.path, entry.path, open, done),
+      );
+      if (updated === content) {
+        die(
+          `${entry.path} links to ${id} but the repaired content is unchanged; use the manual full lane`,
+        );
+      }
+      return { path: entry.path, content: updated };
+    });
     const title = ticketTitle(ticketText, id);
     const plan = readRegular(PLAN).toString("utf8");
     const planCells = cellsOf(ownRow(plan, id).text);
@@ -5173,7 +5420,14 @@ function closeout(runArg, ...rest) {
         `closeout would change plan bytes outside the ${id} row; run make format-markdown FILES="${PLAN}" and retry, or recover the stopped run through owner-authorized manual recovery (see harness/roles/procedures/orchestrator/recovery.md)`,
       );
     }
-    const closeoutPaths = [PLAN, open, done, ...topics.map((topic) => topic.path)].sort();
+    const repairedPaths = repairedReferrers.map((entry) => entry.path);
+    const closeoutPaths = [
+      PLAN,
+      open,
+      done,
+      ...topics.map((topic) => topic.path),
+      ...repairedPaths,
+    ].sort();
     gateScope(closeoutPaths);
     requireTrailers(`${s.baselineSha}..HEAD`);
     if (gitList(["diff", "--cached", "--name-only", "-z"]).length > 0) {
@@ -5204,7 +5458,18 @@ function closeout(runArg, ...rest) {
     gitOk(["mv", open, done]);
     fs.writeFileSync(path.join(ROOT, done), newTicket);
     fs.writeFileSync(path.join(ROOT, PLAN), newPlan);
-    gitOk(["add", "-A", "--", PLAN, done, ...topics.map((t) => t.path)]);
+    for (const entry of repairedReferrers) {
+      fs.writeFileSync(path.join(ROOT, entry.path), entry.content);
+    }
+    gitOk([
+      "add",
+      "-A",
+      "--",
+      PLAN,
+      done,
+      ...topics.map((t) => t.path),
+      ...repairedPaths,
+    ]);
     if (
       !sameSet(
         gitList(["diff", "--cached", "--name-only", "--no-renames", "-z"]),

@@ -226,7 +226,7 @@ After a tool-managed run stops before closeout, owner-authorized manual recovery
 
 The bounded learning closeout above does not support other learning paths or file operations. Keep required topics within its limits; otherwise stop for manual full-workflow disposition. Do not omit a required learning write to obtain an automated closeout.
 
-The tool stops when it cannot safely maintain links during the ticket move. Do not widen scope or ignore a broken link to complete closeout. Historical run and lesson records remain unchanged.
+The tool repairs relative Markdown links to the moved ticket in open and completed ticket specifications that are listed exactly under the ticket's `Additional Orchestrator-closeout-only paths`, and includes those repaired files in the closeout commit. It stops before mutation when a referring ticket specification is not listed there or when a declared referring file has a relative link it cannot repair safely, such as a relative HTML `href` or `src` or a link in an indented block. Do not widen scope or ignore a broken link to complete closeout. Historical run and lesson records remain unchanged.
 
 ## Manual workflow bookkeeping
 
