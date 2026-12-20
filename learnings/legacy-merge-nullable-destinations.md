@@ -4,7 +4,7 @@ Legacy inputs with required values can be valid even when their matching destina
 
 ## What Happened
 
-In FlightLog Dev-T13, Evaluator 1 identified that a legacy Merge comparison could call `compareTo` with a null stored battery C-rating. The Implementor guarded the destination comparison in [LegacyMergeComparison.java](../backend/src/main/java/com/flightlog/backend/datatransfer/LegacyMergeComparison.java), and the continuation Evaluator verified the public preview/import regression in [LegacyBackupImportApiTest.java](../backend/src/test/java/com/flightlog/backend/LegacyBackupImportApiTest.java), including preservation of metadata and history and rejection of null legacy input.
+In FlightLog Dev-T13, Evaluator 1 identified that a legacy Merge comparison could call `compareTo` with a null stored battery C-rating. The Implementor guarded the destination comparison in `LegacyMergeComparison.java`, and the continuation Evaluator verified the public preview/import regression in `LegacyBackupImportApiTest.java`, including preservation of metadata and history and rejection of null legacy input.
 
 ## Takeaway
 
