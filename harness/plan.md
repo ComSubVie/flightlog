@@ -94,7 +94,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Dev-T38](tickets/done/Dev-T38.md) | done | Validate the frontend toolchain and update vulnerable dependencies | 2026-12-13 | 6102246 |
 | [Dev-T39](tickets/done/Dev-T39.md) | done | Correct stale flight-transfer overview documentation | 2026-12-16 |  |
 | [Dev-T40](tickets/done/Dev-T40.md) | done | Base release notes on the previous published release | 2026-12-19 | 47919917 |
-| [Dev-T41](tickets/Dev-T41.md) | to-do | Align architecture views with the production PostgreSQL database |  |  |
+| [Dev-T41](tickets/done/Dev-T41.md) | done | Align architecture views with the production PostgreSQL database | 2026-12-20 |  |
 | [Dev-T42](tickets/Dev-T42.md) | to-do | Correct H2-only image storage wording in the backend specification |  |  |
 | [Dev-T43](tickets/Dev-T43.md) | to-do | Repair stale relative links in completed ticket specifications |  |  |
 | [Dev-T44](tickets/done/Dev-T44.md) | done | Resolve broken code links in the legacy merge learning topic | 2026-12-20 | 13909554 |
