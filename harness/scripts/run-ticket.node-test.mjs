@@ -2049,6 +2049,149 @@ test("closeout refuses before mutation when another open ticket links to this on
   assert.ok(fs.existsSync(path.join(fx, "harness/tickets/Dev-T1.md")));
 });
 
+test("closeout repairs declared open and completed referring ticket links", () => {
+  const extra =
+    "### Scope-gate allowances\n\nAdditional Orchestrator-closeout-only paths:\n\n- `harness/tickets/Dev-T2.md`\n- `harness/tickets/done/Dev-T3.md`\n\n";
+  const fx = fixture({
+    ticket: ticketText("Dev-T1", "First", FULL, extra),
+    other:
+      "See [first link](Dev-T1.md), [plan](../plan.md), [web](https://x.test/a.md), `[code](Dev-T1.md)`.\n\n```md\n[fenced](Dev-T1.md)\n```\n\n",
+  });
+  write(
+    fx,
+    "harness/tickets/done/Dev-T3.md",
+    "# Dev-T3. Completed\n\nSee [moved](../Dev-T1.md), [plan](../../plan.md), `[code](../Dev-T1.md)`.\n\n```md\n[fenced](../Dev-T1.md)\n```\n",
+  );
+  g(fx, "add", "--", "harness/tickets/done/Dev-T3.md");
+  g(fx, "commit", "-q", "-m", "Seed completed ticket");
+  const run = begin(fx);
+  write(fx, "README.md", "# Fixture\n\nFull.\n");
+  ok(cli(fx, "check", run));
+  ok(cli(fx, "commit", run, "Edit README in full lane"));
+  const implementation = g(fx, "rev-parse", "HEAD");
+  write(fx, `${run}/handoff-1.md`, HANDOFF);
+  write(fx, `${run}/evaluation-1.md`, "Pass\n");
+  recordToolPassEvents(fx, run, 1, implementation, "pass");
+  ok(cli(fx, "closeout", run, approvalFor(fx, run, implementation)));
+  const openText = fs.readFileSync(
+    path.join(fx, "harness/tickets/Dev-T2.md"),
+    "utf8",
+  );
+  assert.match(
+    openText,
+    /See \[first link\]\(done\/Dev-T1\.md\), \[plan\]\(\.\.\/plan\.md\), \[web\]\(https:\/\/x\.test\/a\.md\), `\[code\]\(Dev-T1\.md\)`\./,
+  );
+  assert.match(openText, /\[fenced\]\(Dev-T1\.md\)/);
+  const closedText = fs.readFileSync(
+    path.join(fx, "harness/tickets/done/Dev-T3.md"),
+    "utf8",
+  );
+  assert.match(
+    closedText,
+    /See \[moved\]\(Dev-T1\.md\), \[plan\]\(\.\.\/\.\.\/plan\.md\), `\[code\]\(\.\.\/Dev-T1\.md\)`\./,
+  );
+  assert.match(closedText, /\[fenced\]\(\.\.\/Dev-T1\.md\)/);
+  const closeout = g(fx, "rev-parse", "Dev-T1");
+  const closeoutPaths = g(
+    fx,
+    "diff",
+    "--name-only",
+    "--no-renames",
+    implementation,
+    closeout,
+  )
+    .split("\n")
+    .filter(Boolean)
+    .sort();
+  assert.deepEqual(
+    closeoutPaths,
+    [
+      "harness/plan.md",
+      "harness/tickets/Dev-T1.md",
+      "harness/tickets/Dev-T2.md",
+      "harness/tickets/done/Dev-T1.md",
+      "harness/tickets/done/Dev-T3.md",
+    ].sort(),
+  );
+  const manifest = JSON.parse(
+    fs.readFileSync(path.join(fx, run, "closeout-manifest.json"), "utf8"),
+  );
+  assert.deepEqual(manifest.closeoutPaths, closeoutPaths);
+  assert.equal(state(fx, run).outcome, "done");
+});
+
+test("closeout refuses undeclared completed ticket links before mutation", () => {
+  const fx = fixture({
+    ticket: ticketText("Dev-T1", "First", FULL),
+  });
+  write(
+    fx,
+    "harness/tickets/done/Dev-T3.md",
+    "# Dev-T3. Completed\n\nSee [moved](../Dev-T1.md).\n",
+  );
+  g(fx, "add", "--", "harness/tickets/done/Dev-T3.md");
+  g(fx, "commit", "-q", "-m", "Seed completed ticket");
+  const run = begin(fx);
+  write(fx, "README.md", "# Fixture\n\nFull.\n");
+  ok(cli(fx, "check", run));
+  ok(cli(fx, "commit", run, "Edit README in full lane"));
+  const implementation = g(fx, "rev-parse", "HEAD");
+  write(fx, `${run}/handoff-1.md`, HANDOFF);
+  write(fx, `${run}/evaluation-1.md`, "Pass\n");
+  recordToolPassEvents(fx, run, 1, implementation, "pass");
+  const approval = approvalFor(fx, run, implementation);
+  const before = fs.readFileSync(
+    path.join(fx, "harness/tickets/done/Dev-T3.md"),
+    "utf8",
+  );
+  const result = cli(fx, "closeout", run, approval);
+  fails(result, /harness\/tickets\/done\/Dev-T3\.md/);
+  fails(result, /links to Dev-T1/);
+  assert.equal(g(fx, "rev-parse", "HEAD"), implementation);
+  const current = state(fx, run);
+  assert.equal(current.status, "committed");
+  assert.notEqual(current.outcome, "done");
+  assert.ok(fs.existsSync(path.join(fx, "harness/tickets/Dev-T1.md")));
+  assert.ok(!fs.existsSync(path.join(fx, "harness/tickets/done/Dev-T1.md")));
+  assert.equal(
+    fs.readFileSync(path.join(fx, "harness/tickets/done/Dev-T3.md"), "utf8"),
+    before,
+  );
+});
+
+test("closeout refuses unrepairable declared referring links before mutation", () => {
+  const extra =
+    "### Scope-gate allowances\n\nAdditional Orchestrator-closeout-only paths:\n\n- `harness/tickets/Dev-T2.md`\n\n";
+  const fx = fixture({
+    ticket: ticketText("Dev-T1", "First", FULL, extra),
+    other: 'See <a href="Dev-T1.md">first</a>.\n\n',
+  });
+  const run = begin(fx);
+  write(fx, "README.md", "# Fixture\n\nFull.\n");
+  ok(cli(fx, "check", run));
+  ok(cli(fx, "commit", run, "Edit README in full lane"));
+  const implementation = g(fx, "rev-parse", "HEAD");
+  write(fx, `${run}/handoff-1.md`, HANDOFF);
+  write(fx, `${run}/evaluation-1.md`, "Pass\n");
+  recordToolPassEvents(fx, run, 1, implementation, "pass");
+  const approval = approvalFor(fx, run, implementation);
+  const before = fs.readFileSync(
+    path.join(fx, "harness/tickets/Dev-T2.md"),
+    "utf8",
+  );
+  const result = cli(fx, "closeout", run, approval);
+  fails(result, /manual full lane/);
+  fails(result, /harness\/tickets\/Dev-T2\.md/);
+  assert.equal(g(fx, "rev-parse", "HEAD"), implementation);
+  assert.equal(state(fx, run).status, "committed");
+  assert.ok(fs.existsSync(path.join(fx, "harness/tickets/Dev-T1.md")));
+  assert.ok(!fs.existsSync(path.join(fx, "harness/tickets/done/Dev-T1.md")));
+  assert.equal(
+    fs.readFileSync(path.join(fx, "harness/tickets/Dev-T2.md"), "utf8"),
+    before,
+  );
+});
+
 test("commit hooks cannot substitute unchecked implementation bytes", () => {
   const fx = fixture();
   const run = begin(fx);
