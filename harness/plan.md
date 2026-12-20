@@ -46,6 +46,9 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Bug-T18](tickets/done/Bug-T18.md) | done | Align the Data transfer page with the application visual style | 2026-12-17 | 48410186 |
 | [Bug-T19](tickets/done/Bug-T19.md) | done | Move battery pilot overrides into the preview table and style import inputs | 2026-12-19 | 29025965 |
 | [Bug-T20](tickets/done/Bug-T20.md) | done | Align the battery health Reset filters button | 2026-12-20 | 11740503 |
+| [Bug-T21](tickets/Bug-T21.md) | to-do | Anchor generated username and email schema patterns |  |  |
+| [Bug-T22](tickets/Bug-T22.md) | to-do | Constrain the flight-import preview mode to merge or replace |  |  |
+| [Bug-T23](tickets/Bug-T23.md) | to-do | Include the battery-import pilot-ID bounds in OpenAPI |  |  |
 
 ### Development
 
@@ -201,7 +204,7 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 | Check | Cadence | Last run | Result | Run | Description |
 | --- | --- | --- | --- | --- | --- |
 | [Compliance-01](checks/Compliance-01.md) | Monthly and after SPEC or developer-guide changes | 2026-12-20T19:15:45+0100 | findings: 1 fixed, 2 ticketed (Dev-T41, Dev-T42) | Compliance-01-20261220-1915 | Specification and guideline consistency |
-| [Compliance-02](checks/Compliance-02.md) | After API changes and at least monthly | 2026-12-01T23:21:48+0100 | findings: 5 ticketed (Bug-T11, Bug-T12, Bug-T13, Bug-T14, Bug-T15), 1 decision needed (ticketed Dev-T19) | Compliance-02-20261201-2321 | OpenAPI contract and generated-type compliance |
+| [Compliance-02](checks/Compliance-02.md) | After API changes and at least monthly | 2026-12-20T19:33:52+0100 | findings: 3 ticketed (Bug-T21, Bug-T22, Bug-T23) | Compliance-02-20261220-1933 | OpenAPI contract and generated-type compliance |
 | [Compliance-03](checks/Compliance-03.md) | After any agent, gate, ticket-template, or plan-workflow change and at least monthly | 2026-12-15T13:34:21+0100 | findings: 3 fixed, 2 ticketed (Agent-T76, Agent-T77), 1 duplicate (Agent-T45) | Compliance-03-20261215-1334 | Agent role and harness consistency |
 | [Compliance-04](checks/Compliance-04.md) | Weekly and after documentation moves or renames | 2026-12-02T01:34:25+0100 | findings: 1 fixed, 1 ticketed (Agent-T60), 2 decision needed (ticketed Agent-T59, Agent-T61) | Compliance-04-20261202-0134 | Markdown links and formatting |
 | [Compliance-05](checks/Compliance-05.md) | Quarterly and before each planning session | 2026-12-02T02:55:41+0100 | findings: 2 ticketed (Dev-T20, Agent-T62), 2 duplicate (Dev-T18, Dev-T19) | Compliance-05-20261202-0255 | Authored documentation health and staleness |
