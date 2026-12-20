@@ -29,7 +29,7 @@ flowchart LR
 
 ## Containers
 
-In Docker Compose, Nginx serves the built Vue 3 frontend and proxies `/api` requests to the Spring Boot backend. In local development, Vite serves the Vue app and proxies `/api` requests to the backend. H2 is an in-memory database inside each backend runtime, not a separate Compose service. In both modes, the browser requests map tiles and font files directly. These parts match [compose.yaml](../compose.yaml), the [frontend Dockerfile](../frontend/Dockerfile), the [backend Dockerfile](../backend/Dockerfile), [nginx.conf](../frontend/nginx.conf), [vite.config.ts](../frontend/vite.config.ts), [application.yml](../backend/src/main/resources/application.yml), and the [backend dependencies](../backend/build.gradle).
+In Docker Compose, Nginx serves the built Vue 3 frontend and proxies `/api` requests to the Spring Boot backend. The backend container runs the `production` profile and connects to a separate `database` service that runs PostgreSQL from the `postgres:19-alpine` image and stores data in the `postgres19-data` volume. In local development, Vite serves the Vue app and proxies `/api` requests to the Spring Boot backend, which uses an in-memory H2 database. In both modes, the browser requests map tiles and font files directly. These parts match [compose.yaml](../compose.yaml), the [frontend Dockerfile](../frontend/Dockerfile), the [backend Dockerfile](../backend/Dockerfile), [nginx.conf](../frontend/nginx.conf), [vite.config.ts](../frontend/vite.config.ts), [application.yml](../backend/src/main/resources/application.yml), [application-production.yml](../backend/src/main/resources/application-production.yml), and the [backend dependencies](../backend/build.gradle).
 
 ```mermaid
 flowchart LR
@@ -39,11 +39,11 @@ flowchart LR
 
   subgraph Compose["Docker Compose"]
     Nginx["Frontend container<br/>Nginx serves the built Vue 3 app"]
-    subgraph BackendContainer["Backend container: Spring Boot REST API"]
+    subgraph BackendContainer["Backend container: Spring Boot REST API<br/>production profile"]
       API["REST API"]
-      H2[("H2 in-memory database")]
-      API -->|JPA reads and writes| H2
     end
+    Postgres[("Database service: PostgreSQL<br/>postgres:19-alpine<br/>postgres19-data volume")]
+    API -->|JPA reads and writes| Postgres
   end
 
   subgraph Local["Local development"]
@@ -121,11 +121,12 @@ flowchart LR
 
 ## Backend components
 
-The Spring Boot backend handles REST requests. Its security filter checks bearer tokens before protected requests reach feature controllers. Controllers handle HTTP, services hold business rules and access checks, and repositories read and write data, as set out in the [backend guidelines](../backend/DEV-GUIDELINES.md). The authentication controller and service handle login and registration. Feature controllers and services handle the flight-log records. H2 runs inside the backend, as shown by [application.yml](../backend/src/main/resources/application.yml) and the [H2 runtime dependency](../backend/build.gradle). The security flow is implemented in [SecurityConfiguration](../backend/src/main/java/com/flightlog/backend/security/SecurityConfiguration.java), [JwtAuthenticationFilter](../backend/src/main/java/com/flightlog/backend/security/JwtAuthenticationFilter.java), [JwtService](../backend/src/main/java/com/flightlog/backend/security/JwtService.java), and [AccessPolicy](../backend/src/main/java/com/flightlog/backend/security/AccessPolicy.java). Examples of the controller, service, and repository layers are [AuthController](../backend/src/main/java/com/flightlog/backend/auth/AuthController.java), [AuthService](../backend/src/main/java/com/flightlog/backend/auth/AuthService.java), [AirfieldController](../backend/src/main/java/com/flightlog/backend/airfield/AirfieldController.java), [AirfieldService](../backend/src/main/java/com/flightlog/backend/airfield/AirfieldService.java), [AirfieldRepository](../backend/src/main/java/com/flightlog/backend/airfield/AirfieldRepository.java), [FlightController](../backend/src/main/java/com/flightlog/backend/flight/FlightController.java), and [FlightService](../backend/src/main/java/com/flightlog/backend/flight/FlightService.java).
+The Spring Boot backend handles REST requests. Its security filter checks bearer tokens before protected requests reach feature controllers. Controllers handle HTTP, services hold business rules and access checks, and repositories read and write data, as set out in the [backend guidelines](../backend/DEV-GUIDELINES.md). The authentication controller and service handle login and registration. Feature controllers and services handle the flight-log records. The configured application database is PostgreSQL for the Docker Compose `production` profile and in-memory H2 for local development and tests. [application.yml](../backend/src/main/resources/application.yml) and [application-production.yml](../backend/src/main/resources/application-production.yml) configure these settings, and the [backend dependencies](../backend/build.gradle) include both database drivers. The security flow is implemented in [SecurityConfiguration](../backend/src/main/java/com/flightlog/backend/security/SecurityConfiguration.java), [JwtAuthenticationFilter](../backend/src/main/java/com/flightlog/backend/security/JwtAuthenticationFilter.java), [JwtService](../backend/src/main/java/com/flightlog/backend/security/JwtService.java), and [AccessPolicy](../backend/src/main/java/com/flightlog/backend/security/AccessPolicy.java). Examples of the controller, service, and repository layers are [AuthController](../backend/src/main/java/com/flightlog/backend/auth/AuthController.java), [AuthService](../backend/src/main/java/com/flightlog/backend/auth/AuthService.java), [AirfieldController](../backend/src/main/java/com/flightlog/backend/airfield/AirfieldController.java), [AirfieldService](../backend/src/main/java/com/flightlog/backend/airfield/AirfieldService.java), [AirfieldRepository](../backend/src/main/java/com/flightlog/backend/airfield/AirfieldRepository.java), [FlightController](../backend/src/main/java/com/flightlog/backend/flight/FlightController.java), and [FlightService](../backend/src/main/java/com/flightlog/backend/flight/FlightService.java).
 
 ```mermaid
 flowchart LR
   Browser["Browser API calls"]
+  Database[("Application database<br/>PostgreSQL for the Compose production profile<br/>in-memory H2 for local development and tests")]
   subgraph Backend["Spring Boot backend"]
     Security["Security filter chain<br/>security config and JWT filter"]
     JWT["JWT service"]
@@ -134,7 +135,6 @@ flowchart LR
     AuthService["Authentication service"]
     FeatureServices["Feature services and AccessPolicy<br/>business rules and access checks"]
     Repositories["Spring Data JPA repositories<br/>user and feature data"]
-    H2[("H2 in-memory database")]
 
     Browser -->|sends REST request| Security
     Security -->|checks bearer token when present| JWT
@@ -147,7 +147,7 @@ flowchart LR
     FeatureControllers -->|calls feature logic| FeatureServices
     FeatureServices -->|reads and writes records| Repositories
     Security -->|checks user account and session| Repositories
-    Repositories -->|runs JPA queries| H2
+    Repositories -->|runs JPA queries| Database
     AuthController -->|returns login or registration data| Security
     FeatureControllers -->|returns API data| Security
     Security -->|sends API response| Browser
