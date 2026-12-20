@@ -36,6 +36,7 @@ const ALLOWED_USAGE_PARENT_TYPES = new Set([
   "assistant.turn_start",
   "session.compaction_start",
   "session.compaction_complete",
+  "session.permissions_changed",
   "session.usage_checkpoint",
   "instruction.update",
   "hook.end",

@@ -452,6 +452,11 @@ test("usage-record-parent-types", () => {
     id: autoId("cp"),
     data: { totalNanoAiu: 0 },
   };
+  const permissionsChanged = {
+    type: "session.permissions_changed",
+    id: autoId("pc"),
+    data: { previousAllowAllPermissions: false, allowAllPermissions: true },
+  };
   const log = writeEvents(dir, "parents.jsonl", [
     sessionStart(),
     start,
@@ -459,14 +464,16 @@ test("usage-record-parent-types", () => {
     usageEvent({ parentId: toolComplete.id, input: 1, output: 2 }),
     checkpoint,
     usageEvent({ parentId: checkpoint.id, input: 3, output: 4 }),
+    permissionsChanged,
+    usageEvent({ parentId: permissionsChanged.id, input: 5, output: 6 }),
     assistantMessage({ turnId: 0, toolRequests: [] }),
     turnEnd({ turnId: 0 }),
   ]);
   const report = assertSuccess(
     run(["report", "--session", log, "--interaction", "int-1"]),
   );
-  assert.equal(report.requestCount, 2);
-  assert.equal(report.totalTokens, 10);
+  assert.equal(report.requestCount, 3);
+  assert.equal(report.totalTokens, 21);
 });
 
 test("interaction-subagent-attribution", () => {
