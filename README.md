@@ -4,6 +4,15 @@
 
 Use [the harness command reference](harness/README.md) to select lightweight or full ticket execution. Low-risk documentation and mechanical changes use one agent. Other changes keep independent evaluation. Shared commands automate preflight, run records, checks, scope limits, commits, and closeout. [Deferred token-usage improvements](harness/token-usage-backlog.md) record later work.
 
+## Documentation
+
+Use these documents to learn about the system and its role guides:
+
+- [Architecture](docs/architecture.md)
+- [Administrator guide](docs/user-guide-content/admin.md)
+- [Pilot guide](docs/user-guide-content/pilot.md)
+- [Viewer guide](docs/user-guide-content/viewer.md)
+
 ## Build, test and run
 
 Requires Docker with Compose. Compose starts PostgreSQL 19 with a fresh `postgres19-data` named volume and stores its data there. The database port is not published to the host. The backend runs the `production` profile and applies database migrations on startup.
