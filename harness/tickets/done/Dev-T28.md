@@ -23,7 +23,7 @@ The backend groups classes by feature and follows a three-layer design. Controll
 - Keep these test classes out of production analysis. Import them only in tests that exercise the rules.
 - The project uses feature-based packages, not one package per layer. Do not copy sample rules that require a different package layout or unrelated naming and visibility rules.
 - Use the [TNG JUnit 6 examples](https://github.com/TNG/ArchUnit-Examples/tree/main/example-junit6/src/test/java/com/tngtech/archunit/exampletest/junit6) as a reference for test integration only. Apply only rules that match the documented FlightLog architecture.
-- Update the [backend development guide](../../backend/DEV-GUIDELINES.md) to describe the ArchUnit boundaries and how to run the focused test.
+- Update the [backend development guide](../../../backend/DEV-GUIDELINES.md) to describe the ArchUnit boundaries and how to run the focused test.
 - Do not change application source, API behavior, generated contracts, the frontend, or unrelated dependencies.
 - Complete [Dev-T27](./Dev-T27.md) first. It changes `backend/build.gradle` and can change Spring Boot's managed JUnit version. Select a compatible ArchUnit version after that upgrade.
 

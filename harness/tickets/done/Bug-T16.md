@@ -25,7 +25,7 @@ When writing or editing human-written prose, follow the shared Simple English ru
 
 The browser check `ADMIN: preview JSON Merge and Replace` fails because of a bug in the check script. It does not show a product defect. The script saves the ADMIN JSON export early. Later, another scenario renames the synthetic ADMIN. Then the preview scenario compares the old saved export with the new ADMIN name and rejects it as "not the complete synthetic ADMIN backup".
 
-This stops `make browser-check-container` from passing. It affects any ticket that must run the browser check, today the parent ticket [Feature-T23](../Feature-T23.md).
+This stops `make browser-check-container` from passing. It affects any ticket that must run the browser check, today the parent ticket [Feature-T23](Feature-T23.md).
 
 A second failure appeared once, in a different scenario: `Chrome did not stop`. It is a separate runtime issue with a separate cause to find. This ticket treats it separately (see "Second runtime issue").
 
@@ -35,7 +35,7 @@ Source: Parent run `harness/runs/Feature-T23-20261213-2229` (`run.log`, entry `2
 
 ### Demonstrated blocker and parent requirement
 
-- Parent requirement: [Feature-T23](../Feature-T23.md) requires "Run applicable browser checks for changed airfield displays". The prescribed command is `make browser-check-container`.
+- Parent requirement: [Feature-T23](Feature-T23.md) requires "Run applicable browser checks for changed airfield displays". The prescribed command is `make browser-check-container`.
 - The prior run recorded that command failing at the feature HEAD and at the baseline, with 50 PASS and 1 FAIL, always in the same scenario with the same message. The failure does not depend on the Feature-T23 changes.
 - In the parent continuation `Feature-T23-20261213-2229`, the same browser command ran inside the existing `flightlog-browser-check` container with the existing dependency volume and failed with the same message. That run did not use the exact `make` target and did not run `npm ci`. It used `docker run --rm --shm-size=1gb` with the target's workspace and four named-volume mounts, working directory and image, and replaced `npm ci && npm run browser-check` with `npm run browser-check`. Do not read it as a run of `make browser-check-container`.
 - Owner authorization (`harness/runs/Feature-T23-20261213-2229/continuation.md`): “In case `make browser-check-container` fails again, you are allowed to ‘fix `frontend/tools/browser-check.mjs` first under a separate Bug ticket, then rerun the check on this branch.’”
@@ -83,7 +83,7 @@ Required work, only when triggered:
 ## Prerequisites and dependencies
 
 - The existing `flightlog-browser-check` image and local configuration (`.env` bootstrap credentials, as for the existing check). No new dependency or fixture. Do not print or copy credentials.
-- Parent link: [Feature-T23](../Feature-T23.md) needs this fix before its prescribed browser check can pass. This ticket does not change the parent ticket, its plan row, or its status, and does not merge the parent. The Orchestrator handles how the fix reaches the parent branch.
+- Parent link: [Feature-T23](Feature-T23.md) needs this fix before its prescribed browser check can pass. This ticket does not change the parent ticket, its plan row, or its status, and does not merge the parent. The Orchestrator handles how the fix reaches the parent branch.
 - No other open ticket touches `frontend/tools/browser-check.mjs` or its lifecycle tests. Verified in `harness/plan.md` and `harness/tickets/` at the source revision.
 
 ### Lesson provenance

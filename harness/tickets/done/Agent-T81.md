@@ -124,7 +124,7 @@ A scenario label never widens the procedure table's trigger list.
 
 ### Lesson provenance
 
-- [lesson-Agent-T66-20261214-2205.md](../../lessons/lesson-Agent-T66-20261214-2205.md): Proposal 2 is included in this ticket. Proposal 1 belongs to the separate follow-up ticket and is not included here.
+- lesson-Agent-T66-20261214-2205.md: Proposal 2 is included in this ticket. Proposal 1 belongs to the separate follow-up ticket and is not included here.
 
 ### Scope-gate allowances
 

@@ -53,7 +53,7 @@ Item 3 of the [token-usage backlog](../../token-usage-backlog.md) asks for a sho
 - Change only the Orchestrator contract, its wrapper text, and the named supporting files. Do not change any other role contract or wrapper, application code, product behavior, API contracts, generated files, dependencies, ticket status rules, the manual workflow policy, or the existing acceptance policy.
 - Do not resolve unrelated ambiguities or known open issues in the moved text. For example, keep the existing Compliance-06 manifest instruction as it is; Agent-T45 owns that change.
 - Prerequisites: none.
-- Open tickets [Agent-T45](../Agent-T45.md), [Agent-T63](../Agent-T63.md), [Agent-T66](../Agent-T66.md), and [Agent-T69](../Agent-T69.md) also require edits to `harness/roles/orchestrator.md`; Agent-T66 also names the Orchestrator wrapper. This ticket does not change those tickets. If one of them merges first, its accepted text is part of this run's baseline and must be preserved like every other rule. If this ticket merges first, text those tickets target may move to a procedure file that their profiles do not list. They then need Ticket Author refinement before dispatch.
+- Open tickets [Agent-T45](Agent-T45.md), [Agent-T63](Agent-T63.md), [Agent-T66](Agent-T66.md), and [Agent-T69](Agent-T69.md) also require edits to `harness/roles/orchestrator.md`; Agent-T66 also names the Orchestrator wrapper. This ticket does not change those tickets. If one of them merges first, its accepted text is part of this run's baseline and must be preserved like every other rule. If this ticket merges first, text those tickets target may move to a procedure file that their profiles do not list. They then need Ticket Author refinement before dispatch.
 
 ### Procedure files
 
