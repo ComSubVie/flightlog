@@ -1711,6 +1711,7 @@ function toolRecordCheck(arg) {
     );
   }
 
+  const passVerdicts = new Map();
   if (s.passes.length > 0) {
     scanPassArtifacts(ctx, s.passes.length);
     for (const pass of s.passes) {
@@ -1735,6 +1736,84 @@ function toolRecordCheck(arg) {
           );
         }
       }
+    }
+    const eligibleEvents = events.filter(
+      (event) => !/\bcorrection\b/i.test(event.text),
+    );
+    const verdictOf = (text) => {
+      const match = /\bEvaluator verdict\b/i.exec(text);
+      if (!match) {
+        return null;
+      }
+      const rest = text.slice(match.index + match[0].length);
+      const explicit =
+        /^\s*(?:for\s+)?pass\s+[1-9][0-9]*\s*:\s*(pass|revise|awaiting-human)\b/i.exec(
+          rest,
+        );
+      if (explicit) {
+        return explicit[1].toLowerCase();
+      }
+      const direct = /^\s*:?\s*(pass|revise|awaiting-human)\b/i.exec(rest);
+      return direct ? direct[1].toLowerCase() : null;
+    };
+    for (const pass of s.passes) {
+      const evaluationName = passArtifactName("evaluation", pass.number);
+      let cursor = -1;
+      const requireAfter = (description, predicate) => {
+        for (let index = cursor + 1; index < eligibleEvents.length; index++) {
+          if (predicate(eligibleEvents[index].text)) {
+            cursor = index;
+            return eligibleEvents[index];
+          }
+        }
+        die(
+          `tool-managed run log requires ${description} for pass ${pass.number}`,
+        );
+      };
+      requireAfter(
+        "an Implementor dispatched pass bullet",
+        (text) =>
+          new RegExp(`\\bImplementor dispatched pass ${pass.number}\\b`).test(
+            text,
+          ),
+      );
+      requireAfter(
+        "an Implementor returned pass commit bullet matching the implementation SHA",
+        (text) =>
+          new RegExp(
+            `\\bImplementor returned pass ${pass.number} commit ${pass.implementationSha}\\b`,
+          ).test(text),
+      );
+      for (const gate of ["handoff-completeness", "commit-scope"]) {
+        const gatePattern = new RegExp(
+          `\\b${gate} gate pass ${pass.number}\\b`,
+          "i",
+        );
+        requireAfter(
+          `a passing ${gate} gate pass bullet with exit code 0`,
+          (text) =>
+            gatePattern.test(text) && /\bexit(?: code)?[: ]+0\b/i.test(text),
+        );
+      }
+      requireAfter(
+        "an Evaluator dispatched bullet naming the pass and evaluation artifact",
+        (text) =>
+          /\bEvaluator dispatched\b/.test(text) &&
+          new RegExp(`\\bpass ${pass.number}\\b`).test(text) &&
+          text.includes(evaluationName),
+      );
+      const verdictEvent = requireAfter(
+        "an Evaluator verdict bullet naming the verdict and evaluation artifact",
+        (text) =>
+          verdictOf(text) !== null && text.includes(evaluationName),
+      );
+      const verdict = verdictOf(verdictEvent.text);
+      if (pass.verdict && pass.verdict !== verdict) {
+        die(
+          `tool-managed pass ${pass.number} Evaluator verdict bullet conflicts with the recorded verdict`,
+        );
+      }
+      passVerdicts.set(pass.number, verdict);
     }
   } else if (
     s.status === "committed" ||
@@ -1775,6 +1854,10 @@ function toolRecordCheck(arg) {
     }
     if (!validateApprovalObject(s, approval, activeHash)) {
       die("tool-managed approval conflicts with run state");
+    }
+    const finalVerdict = passVerdicts.get(s.passes.at(-1)?.number);
+    if (finalVerdict && approval.verdict !== finalVerdict) {
+      die("tool-managed approval conflicts with the recorded Evaluator verdict");
     }
   }
 

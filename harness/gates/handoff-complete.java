@@ -79,7 +79,9 @@ class HandoffComplete {
             return new Result(1, "FAIL: ## What was done requires LEARNINGS: candidates "
                 + "with a candidate entry, or LEARNINGS: none - <specific reason>; "
                 + "the declaration must be a plain line starting at the first column "
-                + "with the literal token and must not use backticks, a bullet, or a code fence");
+                + "with the literal token; a bare LEARNINGS: candidates line must be "
+                + "followed by one or more list items ('- ', '* ', or '1. '), or one "
+                + "entry may follow on the same line after a dash");
         }
         if (countMatches(whatWasVerified, LEARNINGS_LOADED) != 1) {
             return new Result(1, "FAIL: ## What was verified requires exactly one "

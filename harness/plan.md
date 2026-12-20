@@ -45,7 +45,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Bug-T17](tickets/done/Bug-T17.md) | done | Use consistent select control sizing and styling | 2026-12-16 |  |
 | [Bug-T18](tickets/done/Bug-T18.md) | done | Align the Data transfer page with the application visual style | 2026-12-17 | 48410186 |
 | [Bug-T19](tickets/done/Bug-T19.md) | done | Move battery pilot overrides into the preview table and style import inputs | 2026-12-19 | 29025965 |
-| [Bug-T20](tickets/done/Bug-T20.md) | done | Align the battery health Reset filters button | 2026-12-20 |  |
+| [Bug-T20](tickets/done/Bug-T20.md) | done | Align the battery health Reset filters button | 2026-12-20 | 11740503 |
 
 ### Development
 
@@ -209,9 +209,9 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 
 | Group         | Recorded tickets | Tokens     |
 | ------------- | ---------------- | ---------- |
-| Bugs          | 3                | 88789646   |
+| Bugs          | 4                | 100530149  |
 | Development   | 11               | 239861387  |
 | Features      | 12               | 919276068  |
 | Optimizations | 0                | 0          |
 | Agents        | 16               | 243480140  |
-| Total         | 42               | 1491407241 |
+| Total         | 43               | 1503147744 |

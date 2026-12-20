@@ -220,6 +220,32 @@ function assertValidRunTimestamp(timestamp) {
   assert.ok(Number(offsetMinute) <= 59, timestamp);
 }
 
+function toolEventStamp() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, "0");
+  const offset = -d.getTimezoneOffset();
+  const abs = Math.abs(offset);
+  return (
+    `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T` +
+    `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}` +
+    `${offset < 0 ? "-" : "+"}${p(Math.floor(abs / 60))}:${p(abs % 60)}`
+  );
+}
+
+function recordToolPassEvents(fx, run, number, sha, verdict = "pass") {
+  const handoff = `${run}/handoff-${number}.md`;
+  const evaluation = `${run}/evaluation-${number}.md`;
+  const lines = [
+    `- ${toolEventStamp()} Implementor dispatched pass ${number}; ticket harness/tickets/Dev-T1.md; handoff ${handoff}`,
+    `- ${toolEventStamp()} Implementor returned pass ${number} commit ${sha}; handoff ${handoff}`,
+    `- ${toolEventStamp()} handoff-completeness gate pass ${number}: java harness/gates/handoff-complete.java ${handoff}; exit 0; OK: handoff note complete`,
+    `- ${toolEventStamp()} commit-scope gate pass ${number}: java harness/gates/commit-scope.java ${run}/changed-paths-${number}.txt ${run}/allowances.txt; exit 0; OK: commit scope clean`,
+    `- ${toolEventStamp()} Evaluator dispatched pass ${number}; revision tally ${number - 1}/3; artifact ${evaluation}`,
+    `- ${toolEventStamp()} Evaluator verdict ${verdict} pass ${number}; artifact ${evaluation}`,
+  ];
+  fs.appendFileSync(path.join(fx, `${run}/run.log`), `${lines.join("\n")}\n`);
+}
+
 function committedFullRun({
   profile = FULL,
   seedTopic = "learnings/existing-topic.md",
@@ -240,6 +266,7 @@ function committedFullRun({
   const implementation = g(fx, "rev-parse", "HEAD");
   write(fx, `${run}/handoff-1.md`, HANDOFF);
   write(fx, `${run}/evaluation-1.md`, "Pass\n");
+  recordToolPassEvents(fx, run, 1, implementation, "pass");
   return { fx, run, baseline, implementation };
 }
 
@@ -327,6 +354,85 @@ test("tool record check validates complete full-lane run artifacts", () => {
       .replace(implementation, "0".repeat(40)),
   );
   fails(cli(fx, "tool-record-check", run), /implementation SHA/);
+});
+
+test("tool record check validates ordered Orchestrator event bullets", () => {
+  const { fx, run, implementation } = committedFullRun();
+  const logPath = path.join(fx, `${run}/run.log`);
+  const original = fs.readFileSync(logPath, "utf8");
+  const lines = original.split("\n");
+  const eventLine = (pattern) => lines.find((line) => pattern.test(line));
+  const without = (pattern) =>
+    lines.filter((line) => !pattern.test(line)).join("\n");
+  const changeExit = (gate) =>
+    original.replace(
+      new RegExp(`(${gate} gate pass 1:[^\\n]*?)exit 0`),
+      "$1exit 1",
+    );
+  const textOf = (line) => line.replace(/^- \S+ /, "");
+  const dispatched = eventLine(/Implementor dispatched pass 1/);
+  const returned = eventLine(/Implementor returned pass 1 commit/);
+  const handoffGate = eventLine(/handoff-completeness gate pass 1/);
+  const scopeGate = eventLine(/commit-scope gate pass 1/);
+  const verdict = eventLine(/Evaluator verdict/);
+  const movedDispatch =
+    `${without(/Implementor dispatched pass 1/).trimEnd()}\n` +
+    `- 2099-01-01T00:00:00+00:00 ${textOf(dispatched)}\n`;
+  const lateGates =
+    `${without(/(?:handoff-completeness|commit-scope) gate pass 1/).trimEnd()}\n` +
+    `- 2099-01-01T00:00:00+00:00 ${textOf(handoffGate)}\n` +
+    `- 2099-01-01T00:00:00+00:00 ${textOf(scopeGate)}\n`;
+  const lateCorrection =
+    `${without(/Evaluator verdict/).trimEnd()}\n` +
+    `- 2099-01-01T00:00:00+00:00 ${textOf(verdict)}; late-logged correction\n`;
+  const cases = [
+    [without(/Implementor dispatched pass 1/), /Implementor dispatched pass bullet/],
+    [movedDispatch, /Implementor returned pass commit bullet/],
+    [without(/Implementor returned pass 1 commit/), /Implementor returned pass commit bullet/],
+    [
+      original.replace(
+        `Implementor returned pass 1 commit ${implementation}`,
+        `Implementor returned pass 1 commit ${"0".repeat(40)}`,
+      ),
+      /Implementor returned pass commit bullet/,
+    ],
+    [without(/handoff-completeness gate pass 1/), /passing handoff-completeness gate pass bullet/],
+    [changeExit("handoff-completeness"), /passing handoff-completeness gate pass bullet/],
+    [without(/commit-scope gate pass 1/), /passing commit-scope gate pass bullet/],
+    [changeExit("commit-scope"), /passing commit-scope gate pass bullet/],
+    [without(/Evaluator dispatched pass 1/), /Evaluator dispatched bullet/],
+    [
+      original.replace(
+        /(Evaluator dispatched pass 1[^\n]*?)evaluation-1\.md/,
+        "$1evaluation-2.md",
+      ),
+      /Evaluator dispatched bullet/,
+    ],
+    [lateGates, /Evaluator dispatched bullet/],
+    [without(/Evaluator verdict/), /Evaluator verdict bullet/],
+    [
+      original.replace(
+        "Evaluator verdict pass pass 1",
+        "Evaluator verdict maybe pass 1",
+      ),
+      /Evaluator verdict bullet/,
+    ],
+    [
+      original.replace(
+        /(Evaluator verdict pass pass 1[^\n]*?)evaluation-1\.md/,
+        "$1evaluation-2.md",
+      ),
+      /Evaluator verdict bullet/,
+    ],
+    [lateCorrection, /Evaluator verdict bullet/],
+  ];
+  for (const [changed, error] of cases) {
+    write(fx, `${run}/run.log`, changed);
+    fails(cli(fx, "tool-record-check", run), error);
+  }
+  write(fx, `${run}/run.log`, original);
+  ok(cli(fx, "tool-record-check", run));
+  assert.equal(g(fx, "rev-parse", "HEAD"), implementation);
 });
 
 test("tool record check enforces ordered single-bullet timestamps without mutation", () => {
@@ -2008,6 +2114,7 @@ test("full lane requires an exact evaluator approval and repairs relative links"
     HANDOFF.replace("Acceptance criteria reviewed: yes\n", ""),
   );
   write(fx, `${run}/evaluation-1.md`, "Pass\n");
+  recordToolPassEvents(fx, run, 1, impl, "pass");
   fails(cli(fx, "closeout", run), /requires an approval/);
   const approve = (name, value) => {
     write(fx, `${run}/${name}`, JSON.stringify(value));
@@ -2590,6 +2697,7 @@ test("approval is exact, revision-bound and required after implementation commit
   ok(cli(fx, "commit", run, "Commit implementation"));
   const implementation = g(fx, "rev-parse", "HEAD");
   write(fx, `${run}/evaluation-1.md`, "Pass\n");
+  recordToolPassEvents(fx, run, 1, implementation, "pass");
   write(fx, "learnings/topic.md", "# Checked topic\n");
   ok(cli(fx, "check", run));
   const good = {
@@ -3205,6 +3313,7 @@ test("check, commit and closeout require the gate to support pending extensions"
 
   write(fx, `${run}/handoff-1.md`, HANDOFF);
   write(fx, `${run}/evaluation-1.md`, "Pass\n");
+  recordToolPassEvents(fx, run, 1, implementation, "pass");
   const approval = approvalFor(fx, run, implementation);
   withState(
     (s) => {
@@ -5408,6 +5517,7 @@ test("documented-run-record-workflow: full closeout accepts metadata after the a
   const implementation = g(fx, "rev-parse", "HEAD");
   write(fx, `${run}/handoff-1.md`, HANDOFF);
   write(fx, `${run}/evaluation-1.md`, "Pass\n");
+  recordToolPassEvents(fx, run, 1, implementation, "pass");
   const approval = approvalFor(fx, run, implementation);
   ok(
     cli(
@@ -6393,12 +6503,13 @@ test("documented-manual-run-record-workflow: public CLI forms record and consume
   assert.match(usageFailure.out, /FAIL: usage:/);
 });
 
-function fullPassCommit(fx, run, number, content) {
+function fullPassCommit(fx, run, number, content, verdict = "pass") {
   write(fx, "README.md", content);
   ok(cli(fx, "check", run));
   ok(cli(fx, "commit", run, `Implement pass ${number}`));
   const sha = g(fx, "rev-parse", "HEAD");
   write(fx, `${run}/handoff-${number}.md`, HANDOFF);
+  recordToolPassEvents(fx, run, number, sha, verdict);
   return sha;
 }
 
@@ -6408,7 +6519,15 @@ function multiPassCommitted(passes = 2, { closeout = false } = {}) {
   const baseline = state(fx, run).baselineSha;
   const shas = [];
   for (let number = 1; number <= passes; number += 1) {
-    shas.push(fullPassCommit(fx, run, number, `# Pass ${number}\n`));
+    shas.push(
+      fullPassCommit(
+        fx,
+        run,
+        number,
+        `# Pass ${number}\n`,
+        number < passes ? "revise" : "pass",
+      ),
+    );
     write(
       fx,
       `${run}/evaluation-${number}.md`,
@@ -6430,7 +6549,15 @@ test("tool-revision-cycle", () => {
   const baseline = state(fx, run).baselineSha;
   const shas = [];
   for (let number = 1; number <= 4; number += 1) {
-    shas.push(fullPassCommit(fx, run, number, `# Pass ${number}\n`));
+    shas.push(
+      fullPassCommit(
+        fx,
+        run,
+        number,
+        `# Pass ${number}\n`,
+        number < 4 ? "revise" : "pass",
+      ),
+    );
     write(
       fx,
       `${run}/evaluation-${number}.md`,
@@ -6564,7 +6691,7 @@ test("tool-revision-cycle-path-scope", () => {
   const hideFx = fixture({ profile: FULL });
   const hideRun = begin(hideFx);
   const originalReadme = fs.readFileSync(path.join(hideFx, "README.md"), "utf8");
-  fullPassCommit(hideFx, hideRun, 1, "# Pass 1\n");
+  fullPassCommit(hideFx, hideRun, 1, "# Pass 1\n", "revise");
   write(hideFx, `${hideRun}/evaluation-1.md`, "Revise\n");
   ok(cli(hideFx, "revise", hideRun, `${hideRun}/evaluation-1.md`));
   write(hideFx, "README.md", originalReadme);
@@ -6657,7 +6784,13 @@ test("tool-revision-cycle-path-scope", () => {
     profile: { ...FULL, paths: ["README.md", "backend/build.gradle"] },
   });
   const stagedRun = begin(stagedFx);
-  const stagedOne = fullPassCommit(stagedFx, stagedRun, 1, "# Pass 1\n");
+  const stagedOne = fullPassCommit(
+    stagedFx,
+    stagedRun,
+    1,
+    "# Pass 1\n",
+    "revise",
+  );
   write(stagedFx, `${stagedRun}/evaluation-1.md`, "Revise\n");
   ok(cli(stagedFx, "revise", stagedRun, `${stagedRun}/evaluation-1.md`));
   write(stagedFx, "README.md", "# Pass 2\n");
@@ -6792,7 +6925,15 @@ test("tool-revision-cycle-binding", () => {
   const marker = path.join(topicFx, TOPIC_PROFILE_MARKER);
   const topicShas = [];
   for (let number = 1; number <= 2; number += 1) {
-    topicShas.push(fullPassCommit(topicFx, topicRun, number, `# Topic pass ${number}\n`));
+    topicShas.push(
+      fullPassCommit(
+        topicFx,
+        topicRun,
+        number,
+        `# Topic pass ${number}\n`,
+        number === 1 ? "revise" : "pass",
+      ),
+    );
     if (number === 1) {
       write(topicFx, `${topicRun}/evaluation-1.md`, "Revise\n");
       ok(cli(topicFx, "revise", topicRun, `${topicRun}/evaluation-1.md`));
@@ -6811,7 +6952,15 @@ test("tool-revision-cycle-binding", () => {
   const amendRun = begin(amendFx);
   const amendShas = [];
   for (let number = 1; number <= 2; number += 1) {
-    amendShas.push(fullPassCommit(amendFx, amendRun, number, `# Amend pass ${number}\n`));
+    amendShas.push(
+      fullPassCommit(
+        amendFx,
+        amendRun,
+        number,
+        `# Amend pass ${number}\n`,
+        number === 1 ? "revise" : "pass",
+      ),
+    );
     if (number === 1) {
       write(amendFx, `${amendRun}/evaluation-1.md`, "Revise\n");
       ok(cli(amendFx, "revise", amendRun, `${amendRun}/evaluation-1.md`));
@@ -6847,7 +6996,7 @@ test("tool-revision-cycle-binding", () => {
 
   const betweenFx = fixture({ profile: FULL, ticket: amendmentTicketText() });
   const betweenRun = begin(betweenFx);
-  fullPassCommit(betweenFx, betweenRun, 1, "# Between pass 1\n");
+  fullPassCommit(betweenFx, betweenRun, 1, "# Between pass 1\n", "revise");
   write(betweenFx, `${betweenRun}/evaluation-1.md`, "Revise\n");
   ok(cli(betweenFx, "revise", betweenRun, `${betweenRun}/evaluation-1.md`));
   const recordedPasses = JSON.parse(
