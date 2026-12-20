@@ -69,12 +69,12 @@ Apply the twelve pending harness lesson proposals that do not belong to Agent-T8
 
 ### Lesson provenance
 
-- [lesson-Agent-T66-20261214-2205.md](../../lessons/lesson-Agent-T66-20261214-2205.md): Proposal 1 is tracked in Agent-T83; not applied. Proposal 2 is excluded because Agent-T81 owns it.
-- [lesson-Agent-T69-20261214-201818.md](../../lessons/lesson-Agent-T69-20261214-201818.md): Proposals 1, 2, and 3 are tracked in Agent-T83; not applied.
-- [lesson-Agent-T69-20261214-213025.md](../../lessons/lesson-Agent-T69-20261214-213025.md): Proposals 1 and 2 are tracked in Agent-T83; not applied.
-- [lesson-Agent-T76-20261215-1430.md](../../lessons/lesson-Agent-T76-20261215-1430.md): Proposals 1, 2, and 3 are tracked in Agent-T83; not applied.
-- [lesson-Agent-T77-20261215-1440.md](../../lessons/lesson-Agent-T77-20261215-1440.md): Proposals 1 and 2 are tracked in Agent-T83; not applied.
-- [lesson-Agent-T78-20261215-150610.md](../../lessons/lesson-Agent-T78-20261215-150610.md): Proposal 1 is tracked in Agent-T83; not applied.
+- lesson-Agent-T66-20261214-2205.md: Proposal 1 is tracked in Agent-T83; not applied. Proposal 2 is excluded because Agent-T81 owns it.
+- lesson-Agent-T69-20261214-201818.md: Proposals 1, 2, and 3 are tracked in Agent-T83; not applied.
+- lesson-Agent-T69-20261214-213025.md: Proposals 1 and 2 are tracked in Agent-T83; not applied.
+- lesson-Agent-T76-20261215-1430.md: Proposals 1, 2, and 3 are tracked in Agent-T83; not applied.
+- lesson-Agent-T77-20261215-1440.md: Proposals 1 and 2 are tracked in Agent-T83; not applied.
+- lesson-Agent-T78-20261215-150610.md: Proposal 1 is tracked in Agent-T83; not applied.
 
 All twelve proposals listed above are tracked in Agent-T83 and not applied. The six lesson files above are the only lesson sources for this ticket. Agent-T66 Proposal 2 is excluded because Agent-T81 owns it. No additional duplicate proposal applies. No lesson file is edited or marked applied during implementation.
 
