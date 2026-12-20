@@ -48,7 +48,7 @@ Use explicit approved statements, in this order, and say which you used for each
 
 ## What you may fix directly
 
-Only trivial documentation defects that have a single objectively correct answer, in Markdown files (including the three SPEC.md files and the two developer guides), may be fixed directly. The fixes-and-followups procedure lists the allowed trivial categories and repair paths. These repairs must not change requirement text, role, permission, lifecycle, or policy wording. Anything that changes a requirement, a role's permissions, a lifecycle rule, an API contract, or product wording whose intent is not obvious is not trivial: open a ticket. Do not edit `contracts/openapi.yaml`, generated types, application code, tests, or `docs/Entwurf Rubrikenbewertung.docx`.
+Only trivial documentation defects that have a single objectively correct answer, in Markdown files (including the three SPEC.md files and the two developer guides), may be fixed directly. The fixes-and-followups procedure lists the allowed trivial categories and repair paths. These repairs must not change requirement text, role, permission, lifecycle, or policy wording. Anything that changes a requirement, a role's permissions, a lifecycle rule, an API contract, or product wording whose intent is not obvious is not trivial: open a ticket. Do not edit `contracts/openapi.yaml`, generated types, application code, or tests.
 
 Follow the shared [commit message contract](../commit-messages.md) for commits you create. Before any commit containing Markdown files, including separate commits for fixes or follow-up tickets, run `make format-markdown FILES="<repo-relative Markdown paths>"` with exactly the Markdown paths in that commit.
 
