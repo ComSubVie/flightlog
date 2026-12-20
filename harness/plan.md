@@ -95,7 +95,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Dev-T39](tickets/done/Dev-T39.md) | done | Correct stale flight-transfer overview documentation | 2026-12-16 |  |
 | [Dev-T40](tickets/done/Dev-T40.md) | done | Base release notes on the previous published release | 2026-12-19 | 47919917 |
 | [Dev-T41](tickets/done/Dev-T41.md) | done | Align architecture views with the production PostgreSQL database | 2026-12-20 |  |
-| [Dev-T42](tickets/Dev-T42.md) | to-do | Correct H2-only image storage wording in the backend specification |  |  |
+| [Dev-T42](tickets/done/Dev-T42.md) | done | Correct H2-only image storage wording in the backend specification | 2026-12-20 |  |
 | [Dev-T43](tickets/Dev-T43.md) | to-do | Repair stale relative links in completed ticket specifications |  |  |
 | [Dev-T44](tickets/done/Dev-T44.md) | done | Resolve broken code links in the legacy merge learning topic | 2026-12-20 | 13909554 |
 | [Dev-T45](tickets/Dev-T45.md) | to-do | Link orphaned authored documentation from the repository index |  |  |
