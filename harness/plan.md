@@ -97,7 +97,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Dev-T41](tickets/Dev-T41.md) | to-do | Align architecture views with the production PostgreSQL database |  |  |
 | [Dev-T42](tickets/Dev-T42.md) | to-do | Correct H2-only image storage wording in the backend specification |  |  |
 | [Dev-T43](tickets/Dev-T43.md) | to-do | Repair stale relative links in completed ticket specifications |  |  |
-| [Dev-T44](tickets/done/Dev-T44.md) | done | Resolve broken code links in the legacy merge learning topic | 2026-12-20 |  |
+| [Dev-T44](tickets/done/Dev-T44.md) | done | Resolve broken code links in the legacy merge learning topic | 2026-12-20 | 13909554 |
 | [Dev-T45](tickets/Dev-T45.md) | to-do | Link orphaned authored documentation from the repository index |  |  |
 | [Dev-T46](tickets/Dev-T46.md) | to-do | Add navigation structure to dense battery-health requirement blocks |  |  |
 
@@ -221,8 +221,8 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 | Group         | Recorded tickets | Tokens     |
 | ------------- | ---------------- | ---------- |
 | Bugs          | 4                | 100530149  |
-| Development   | 11               | 239861387  |
+| Development   | 12               | 253770941  |
 | Features      | 12               | 919276068  |
 | Optimizations | 0                | 0          |
 | Agents        | 18               | 272063025  |
-| Total         | 45               | 1531730629 |
+| Total         | 46               | 1545640183 |
