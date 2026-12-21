@@ -1,7 +1,5 @@
 # Bug-T23. Include the battery-import pilot-ID bounds in OpenAPI
 
-Draft from Compliance-02-20261220-1933: needs Ticket Author refinement before implementation
-
 When writing or editing human-written prose, follow the shared Simple English rule in `CLAUDE.md`.
 
 ## Execution profile
@@ -13,10 +11,20 @@ When writing or editing human-written prose, follow the shared Simple English ru
   "paths": [
     "backend/src/main/java/com/flightlog/backend/battery/BatteryImportController.java",
     "backend/src/test/java/com/flightlog/backend/OpenApiResponseRequirednessTest.java",
-    "backend/src/test/java/com/flightlog/backend/FlightLogApiIntegrationTest.java",
-    "frontend/src/api/schema.test.ts"
+    "backend/src/test/java/com/flightlog/backend/BatteryImportApiTest.java",
+    "frontend/src/api/schema.test.ts",
+    "frontend/src/api/schema.d.ts"
   ],
-  "checks": []
+  "checks": [
+    {
+      "cwd": "backend",
+      "argv": ["./gradlew", "generateOpenApi"]
+    },
+    {
+      "cwd": "frontend",
+      "argv": ["npm", "run", "api:types"]
+    }
+  ]
 }
 ```
 
@@ -30,11 +38,11 @@ Source: Compliance-02-20261220-1933, report `## Findings` entry 3, at revision `
 
 ## Scope and contract
 
-- In the generated contract, the required query parameter `defaultPilotIds` on both `POST /api/battery-transfers/preview` and `POST /api/battery-transfers/import` keeps `type: array`, `format: int64` items, and its name, location, requiredness, and description, and adds `minItems: 1`, `uniqueItems: true`, and `items.minimum: 1`. Do not add an item maximum.
-- Update the `assignments` multipart part description on both operations to state that the raw JSON object maps battery keys to nonempty unique arrays of positive pilot IDs. Keep the part optional and its other schema facts unchanged.
-- Preserve runtime validation and behavior for empty, duplicate, non-positive, and valid pilot ID inputs, and keep the `400` error shape.
-- Do not hand-edit `contracts/openapi.yaml`. Regenerate it with `./gradlew generateOpenApi` from `backend/`, review the ignored output, then run `npm run api:types` from `frontend/` and review any tracked declaration diff.
-- Do not change other battery import request fields, response schemas, authorization, or file parsing.
+- In the generated contract, the required query parameter `defaultPilotIds` on both `POST /api/battery-transfers/preview` and `POST /api/battery-transfers/import` keeps its name, `in: query`, explicit `required: true`, the description `Default pilot IDs; repeat for each pilot`, schema `type: array`, `items.type: integer`, and `items.format: int64`. Its schema adds `minItems: 1` and `uniqueItems: true`, and its items add `minimum: 1`. Keep the existing description text on the parameter, schema, and items. Do not add `maxItems` or `items.maximum`.
+- Change the `assignments` multipart part description on both operations to `Optional raw JSON object mapping a battery key in the file to a nonempty array of unique positive pilot IDs`. Keep the part optional, keep `type: string`, and keep the multipart required list as `file` only.
+- Preserve runtime validation and behavior for empty, duplicate, non-positive, and valid pilot ID inputs on both preview and import, and keep the standard `400` `ApiErrorResponse` shape without writes for invalid input.
+- Do not hand-edit `contracts/openapi.yaml`. From `backend/`, run `./gradlew generateOpenApi` and review the ignored output. From `frontend/`, run `npm run api:types` and review the tracked `frontend/src/api/schema.d.ts` diff; only the two `assignments` description comments may change, with no type or requiredness changes, and a repeat `npm run api:types` must produce no further diff.
+- Do not change other battery import request fields, response schemas, authorization, or file parsing. If an unlisted file needs a change, report it instead of editing outside the profile.
 - Prerequisites: None.
 
 ### Lesson provenance
@@ -63,15 +71,18 @@ For full execution, the Evaluator reruns the applicable checks.
 
 Durable automated tests:
 
-- Update the battery-import OpenAPI assertions in `backend/src/test/java/com/flightlog/backend/OpenApiResponseRequirednessTest.java` or `backend/src/test/java/com/flightlog/backend/FlightLogApiIntegrationTest.java` to check `defaultPilotIds` on both operations is required in the query, has `type: array`, `minItems: 1`, `uniqueItems: true`, and `items` with `type: integer`, `format: int64`, and `minimum: 1`, and that both `assignments` part descriptions state the documented value constraints.
-- Extend `frontend/src/api/schema.test.ts` to validate the generated `defaultPilotIds` array schema against empty, duplicate, zero, negative, and valid positive unique arrays, and to check both operation descriptions.
-- Retain the existing `BatteryImportApiTest` cases for empty, duplicate, non-positive, and valid `defaultPilotIds` and `assignments` values with unchanged `400` responses and no writes.
+- Extend `OpenApiResponseRequirednessTest.batteryImportSchemasAndOperationsDocumentRequiredContract` in `backend/src/test/java/com/flightlog/backend/OpenApiResponseRequirednessTest.java` to assert for both operations that the `defaultPilotIds` parameter has name `defaultPilotIds`, `in: query`, explicit boolean `required: true`, the description `Default pilot IDs; repeat for each pilot`, and a schema with `type: array`, `minItems: 1`, `uniqueItems: true`, no `maxItems`, `items.type` `integer`, `items.format` `int64`, `items.minimum: 1`, no `items.maximum`, and the existing description on the parameter, schema, and items. Assert with JSON node types and exact values, not substrings of serialized arrays. Also assert for both operations that the `assignments` multipart property has `type: string`, the exact description `Optional raw JSON object mapping a battery key in the file to a nonempty array of unique positive pilot IDs`, and that the multipart required list remains exactly `["file"]`.
+- Extend `frontend/src/api/schema.test.ts` in `documents battery import operations, multipart parts, query parameters, and result schemas` to assert both operations' `defaultPilotIds` parameter shape and constraints as above, including the unchanged description and absent maximum. Compile each generated parameter schema with the test's existing `compileGeneratedSchema` validator and assert it accepts a valid positive unique array such as `[1, 2]` and rejects `[]`, `[1, 1]`, `[0]`, and `[-1]`. Assert both operations' `assignments` multipart property has the exact required description and remains optional with `type: string`.
+- Extend `BatteryImportApiTest.malformedDocumentsAndMissingParametersReturnBadRequestWithoutWrites` in `backend/src/test/java/com/flightlog/backend/BatteryImportApiTest.java` so both `/api/battery-transfers/preview` and `/api/battery-transfers/import` reject with `400` and `$.status` `400`: empty `defaultPilotIds` (`List.of()` and a blank repeated parameter), duplicate `defaultPilotIds` (the same pilot ID twice), non-positive `defaultPilotIds` (`0` and `-1`), and `assignments` values with an empty array, duplicate IDs, or non-positive IDs (`0` and `-1`). Use a valid file for these requests, give import requests a nonblank preview token, and keep the existing zero battery, charge, and audit count assertions at the end of the test.
+- Keep the existing valid-input and neighboring behavior in `BatteryImportApiTest.previewAndMergeJsonBatteriesAndChargesWithDefaultsOverridesAndNoOps`, `BatteryImportApiTest.importsSqliteDocumentsAndPreservesRelationships`, `BatteryImportApiTest.mergeAddsSelectedPilotsWithoutRemovingExistingAssociationsAndIsIdempotent`, `BatteryImportApiTest.pilotAuthorizationDependsOnEverySelectedAndExistingAssociationWhileAdminIsUnrestricted`, and `BatteryImportApiTest.malformedDocumentsAndMissingParametersReturnBadRequestWithoutWrites` passing. These tests cover valid pilot ID and assignment inputs, file parsing, authorization, and unchanged `400` behavior for other invalid inputs; the parsed contract comparison below covers the other request and response schemas.
 
 Standard project checks:
 
 - Backend changes: from `backend/`, run `./gradlew test` and `./gradlew checkstyleMain`.
 - Frontend changes: from `frontend/`, run `npm run typecheck`, `npm test`, and `npm run build`.
-- Backend API annotation changes: from `backend/`, run `./gradlew generateOpenApi` and review `contracts/openapi.yaml`; from `frontend/`, run `npm run api:types` and review the tracked diff.
+- Backend API annotation changes: from `backend/`, run `./gradlew generateOpenApi` and review the ignored `contracts/openapi.yaml`; run it before `frontend/src/api/schema.test.ts` because that test reads the generated file. From `frontend/`, run `npm run api:types`, review the tracked `frontend/src/api/schema.d.ts` diff, and repeat `npm run api:types` to confirm it produces no further diff. Do not commit `contracts/openapi.yaml`.
+- Generated contract preservation: before changing annotations, run `./gradlew generateOpenApi` from `backend/` at the unchanged backend sources and retain a parsed JSON conversion of `contracts/openapi.yaml` outside tracked paths. After the change, regenerate and compare the two parsed structures, ignoring object key order and preserving array order, without normalizing other values. The only differences must be the added `minItems`, `uniqueItems`, and `items.minimum` constraints in both `defaultPilotIds` parameter schemas and the changed `assignments` property description on both operations. All other paths, operations, parameters, request bodies, responses, security, schemas, descriptions, and requiredness must stay identical.
+- Confirm the final changed-path list contains only the five profile paths and no unrelated schema or declaration changes.
 - For Markdown changes, run `git diff --check` and inspect the changed text for malformed structure.
 
 ## One-time manual verification
@@ -80,10 +91,12 @@ None.
 
 ## Acceptance criteria
 
-- The regenerated OpenAPI contract documents `defaultPilotIds` as a required query array with `minItems: 1`, `uniqueItems: true`, and `items.minimum: 1` on both battery-import operations.
-- Both `assignments` multipart part descriptions state that the JSON object maps battery keys to nonempty unique arrays of positive pilot IDs.
-- Runtime preview and import requests still reject empty, duplicate, or non-positive pilot IDs with `400` without writes, and valid inputs keep their existing behavior.
-- `./gradlew test`, `./gradlew checkstyleMain`, `./gradlew generateOpenApi`, `npm run api:types`, `npm run typecheck`, `npm test`, and `npm run build` pass, and no unrelated schema changes appear.
+- The regenerated OpenAPI contract documents `defaultPilotIds` on both `POST /api/battery-transfers/preview` and `POST /api/battery-transfers/import` as a required query array with `minItems: 1`, `uniqueItems: true`, and `items.minimum: 1`, keeps `type: array`, `items.type: integer`, `items.format: int64`, and the existing description text on the parameter, schema, and items, and adds no `maxItems` or `items.maximum`.
+- Both `assignments` multipart part descriptions equal `Optional raw JSON object mapping a battery key in the file to a nonempty array of unique positive pilot IDs`, and the part remains optional with `type: string` and `file` as the only required multipart property.
+- Runtime preview and import requests still reject empty, duplicate, and non-positive default and assignment pilot IDs with `400` and no writes, while valid pilot IDs and assignments keep their existing preview and import behavior.
+- The tracked `frontend/src/api/schema.d.ts` changes only the two `assignments` description comments, keeps every generated operation type unchanged, and a repeat `npm run api:types` produces no further diff.
+- The parsed before/after `contracts/openapi.yaml` comparison differs only by the two `defaultPilotIds` constraint additions and the two `assignments` descriptions; all other operations, schemas, descriptions, requiredness, and security stay identical.
+- `./gradlew test`, `./gradlew checkstyleMain`, `./gradlew generateOpenApi`, `npm run api:types`, `npm run typecheck`, `npm test`, and `npm run build` pass.
 
 ## Optional: Specification changes
 

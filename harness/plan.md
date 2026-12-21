@@ -47,7 +47,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Bug-T19](tickets/done/Bug-T19.md) | done | Move battery pilot overrides into the preview table and style import inputs | 2026-12-19 | 29025965 |
 | [Bug-T20](tickets/done/Bug-T20.md) | done | Align the battery health Reset filters button | 2026-12-20 | 11740503 |
 | [Bug-T21](tickets/Bug-T21.md) | to-do | Anchor generated username and email schema patterns |  |  |
-| [Bug-T22](tickets/done/Bug-T22.md) | done | Constrain the flight-import preview mode to merge or replace | 2026-12-21 |  |
+| [Bug-T22](tickets/done/Bug-T22.md) | done | Constrain the flight-import preview mode to merge or replace | 2026-12-21 | 7780730 |
 | [Bug-T23](tickets/Bug-T23.md) | to-do | Include the battery-import pilot-ID bounds in OpenAPI |  |  |
 
 ### Development
@@ -220,9 +220,9 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 
 | Group         | Recorded tickets | Tokens     |
 | ------------- | ---------------- | ---------- |
-| Bugs          | 4                | 100530149  |
+| Bugs          | 5                | 108310879  |
 | Development   | 17               | 296275804  |
 | Features      | 12               | 919276068  |
 | Optimizations | 0                | 0          |
 | Agents        | 18               | 272063025  |
-| Total         | 51               | 1588145046 |
+| Total         | 52               | 1595925776 |
