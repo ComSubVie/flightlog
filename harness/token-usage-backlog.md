@@ -61,7 +61,7 @@ The word counts in this note use `wc -w` on the working tree on 2026-12-20. The 
 
 `java harness/gates/commit-scope.java --self-test` passed with 838 commit-scope fixtures and the migration-mode rejection check. `java harness/gates/TicketAuthorWrapperTest.java` passed its 17 static configuration fixtures, which do not validate runtime behavior. `java harness/gates/preflight.java --self-test` passed its 14 named preflight scenario groups.
 
-`node --test harness/scripts/run-ticket.node-test.mjs` and `node --test harness/scripts/token-usage.node-test.mjs` cover the shared lifecycle and token-usage commands. The script and gate tests use temporary fixtures and do not change the live plan, ledger, or session logs.
+`node --test harness/scripts/run-ticket.node-test.mjs harness/scripts/run-ticket-lifecycle.node-test.mjs harness/scripts/run-ticket-closeout.node-test.mjs harness/scripts/run-ticket-topics.node-test.mjs harness/scripts/run-ticket-gate-extensions.node-test.mjs harness/scripts/run-ticket-amendments.node-test.mjs harness/scripts/run-ticket-metadata.node-test.mjs harness/scripts/run-ticket-revision.node-test.mjs` and `node --test harness/scripts/token-usage.node-test.mjs` cover the shared lifecycle and token-usage commands. The script and gate tests use temporary fixtures and do not change the live plan, ledger, or session logs.
 
 Measure uncached input, cached input, output, and reasoning tokens separately. Also record agent launches, elapsed time, and defects found. Do not treat cached tokens as unique context or token counts as money. Ticket totals in [the plan](plan.md) come from explicit session logs through `token-usage.mjs update-plan`. They cover only recorded interactions or agent boundaries, not every session in the repository.
 
