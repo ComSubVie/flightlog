@@ -13,9 +13,10 @@ class HandoffComplete {
         Pattern.compile("^LEARNINGS: none\\s+-\\s+\\S.*$");
     static final Pattern LEARNING_CANDIDATES =
         Pattern.compile("^LEARNINGS: candidates(?:\\s+[-—:]\\s*\\S.*)?$");
-    static final Pattern LEARNINGS_LOADED =
-        Pattern.compile(
-            "^LEARNINGS LOADED:\\s*(?:none|.*\\blearnings/[A-Za-z0-9._/-]+\\.md\\b.*)$");
+    static final Pattern LEARNINGS_LOADED_PREFIX =
+        Pattern.compile("^LEARNINGS LOADED:\\s*(.*)$");
+    static final Pattern LEARNINGS_LOADED_ENTRY =
+        Pattern.compile("^learnings/[A-Za-z0-9._-]+\\.md$");
 
     record Result(int status, String message) { }
     record Fixture(String name, String note, int expected) { }
@@ -83,11 +84,13 @@ class HandoffComplete {
                 + "followed by one or more list items ('- ', '* ', or '1. '), or one "
                 + "entry may follow on the same line after a dash");
         }
-        if (countMatches(whatWasVerified, LEARNINGS_LOADED) != 1) {
+        if (countLearningsLoaded(whatWasVerified) != 1) {
             return new Result(1, "FAIL: ## What was verified requires exactly one "
                 + "non-empty LEARNINGS LOADED: declaration; "
                 + "the declaration must be a plain line starting at the first column "
-                + "with the literal token and must not use backticks, a bullet, or a code fence");
+                + "with the literal token and must not use backticks, a bullet, or a code fence; "
+                + "the value must be none or a comma-separated list of bare "
+                + "learnings/<topic>.md paths, with no trailing punctuation");
         }
         return new Result(0, "OK: handoff note complete");
     }
@@ -96,9 +99,29 @@ class HandoffComplete {
         return String.join("\n", lines.subList(start, end));
     }
 
-    static int countMatches(String text, Pattern pattern) {
+    static int countLearningsLoaded(String text) {
         return (int) visibleLines(text).stream()
-            .filter(line -> pattern.matcher(line.strip()).matches()).count();
+            .filter(line -> validLearningsLoaded(line.strip())).count();
+    }
+
+    static boolean validLearningsLoaded(String line) {
+        var matcher = LEARNINGS_LOADED_PREFIX.matcher(line);
+        if (!matcher.matches()) {
+            return false;
+        }
+        String value = matcher.group(1).strip();
+        if (value.equals("none")) {
+            return true;
+        }
+        if (value.isEmpty()) {
+            return false;
+        }
+        for (String entry : value.split(",", -1)) {
+            if (!LEARNINGS_LOADED_ENTRY.matcher(entry.strip()).matches()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     static boolean hasLearningDeclaration(String text) {
@@ -196,6 +219,14 @@ class HandoffComplete {
                 .replace("LEARNINGS LOADED: none", "LEARNINGS LOADED:"), 1),
             new Fixture("invalid loaded declaration", complete
                 .replace("LEARNINGS LOADED: none", "LEARNINGS LOADED: unverified"), 1),
+            new Fixture("accepted loaded path list", complete
+                .replace("LEARNINGS LOADED: none",
+                    "LEARNINGS LOADED: learnings/gate-fixture-per-rejection-message.md, "
+                        + "learnings/conditional-contract-split-applicability.md"), 0),
+            new Fixture("trailing-period loaded path list", complete
+                .replace("LEARNINGS LOADED: none",
+                    "LEARNINGS LOADED: learnings/gate-fixture-per-rejection-message.md, "
+                        + "learnings/conditional-contract-split-applicability.md."), 1),
             new Fixture("duplicate trailing sections", complete
                 + "\n## What was verified\nPending.\n## What's uncertain\nPending.\n", 1),
             new Fixture("missing section", complete.replace("## What was verified", "Verified"), 1),
