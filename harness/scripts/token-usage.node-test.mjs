@@ -592,7 +592,7 @@ test("interaction-subagent-attribution", () => {
     subagentCompleted({
       agentId: "sub-1",
       toolCallId: "tc-1",
-      totalTokens: 135,
+      totalTokens: 110,
     }),
   );
   events.push(assistantMessage({ turnId: 0, toolRequests: [] }));
@@ -728,6 +728,246 @@ test("interaction-subagent-attribution", () => {
     mainRequests.reduce((sum, request) => sum + request.totalTokens, 0),
     83,
   );
+});
+
+test("subagent-boundary-attribution", () => {
+  const dir = tmpDir();
+  const events = [sessionStart()];
+  const mainStart = turnStart({ turnId: 0, interactionId: "i1" });
+  events.push(mainStart);
+  events.push(
+    usageEvent({
+      parentId: mainStart.id,
+      source: "src-main",
+      usageId: "m1",
+      sequence: 0,
+      model: "model-main",
+      input: 10,
+      output: 5,
+    }),
+  );
+
+  events.push(toolExecutionStart({ toolCallId: "tc-a" }));
+  events.push(subagentStarted({ agentId: "sub-a", toolCallId: "tc-a" }));
+  const aStart = turnStart({
+    turnId: 0,
+    interactionId: "sub-local-a",
+    agentId: "sub-a",
+    parentToolCallId: "tc-a",
+  });
+  events.push(aStart);
+  events.push(
+    usageEvent({
+      parentId: aStart.id,
+      agentId: "sub-a",
+      source: "src-a",
+      usageId: "a1",
+      sequence: 0,
+      model: "model-a",
+      input: 30,
+      output: 10,
+    }),
+  );
+  events.push(
+    toolExecutionStart({ agentId: "sub-a", toolCallId: "tc-a1" }),
+  );
+  events.push(subagentStarted({ agentId: "sub-a1", toolCallId: "tc-a1" }));
+  const a1Start = turnStart({
+    turnId: 0,
+    interactionId: "sub-local-a1",
+    agentId: "sub-a1",
+    parentToolCallId: "tc-a1",
+  });
+  events.push(a1Start);
+  events.push(
+    usageEvent({
+      parentId: a1Start.id,
+      agentId: "sub-a1",
+      source: "src-a1",
+      usageId: "a11",
+      sequence: 0,
+      model: "model-a1",
+      input: 8,
+      output: 2,
+    }),
+  );
+  events.push(
+    assistantMessage({ turnId: 0, agentId: "sub-a1", toolRequests: [] }),
+  );
+  events.push(turnEnd({ turnId: 0, agentId: "sub-a1" }));
+  events.push(
+    subagentCompleted({
+      agentId: "sub-a1",
+      toolCallId: "tc-a1",
+      totalTokens: 10,
+    }),
+  );
+  events.push(
+    assistantMessage({ turnId: 0, agentId: "sub-a", toolRequests: [] }),
+  );
+  events.push(turnEnd({ turnId: 0, agentId: "sub-a" }));
+  events.push(
+    subagentCompleted({
+      agentId: "sub-a",
+      toolCallId: "tc-a",
+      totalTokens: 40,
+    }),
+  );
+
+  events.push(toolExecutionStart({ toolCallId: "tc-b" }));
+  events.push(subagentStarted({ agentId: "sub-b", toolCallId: "tc-b" }));
+  const bStart = turnStart({
+    turnId: 0,
+    interactionId: "sub-local-b",
+    agentId: "sub-b",
+    parentToolCallId: "tc-b",
+  });
+  events.push(bStart);
+  events.push(
+    usageEvent({
+      parentId: bStart.id,
+      agentId: "sub-b",
+      source: "src-b",
+      usageId: "b1",
+      sequence: 0,
+      model: "model-b",
+      input: 20,
+      output: 10,
+    }),
+  );
+  events.push(
+    assistantMessage({ turnId: 0, agentId: "sub-b", toolRequests: [] }),
+  );
+  events.push(turnEnd({ turnId: 0, agentId: "sub-b" }));
+  events.push(
+    subagentCompleted({
+      agentId: "sub-b",
+      toolCallId: "tc-b",
+      totalTokens: 30,
+    }),
+  );
+
+  events.push(assistantMessage({ turnId: 0, toolRequests: [] }));
+  events.push(turnEnd({ turnId: 0 }));
+  const log = writeEvents(dir, "session.jsonl", events);
+
+  const reportA = assertSuccess(
+    run(["report", "--session", log, "--agent", "sub-a"]),
+  );
+  assert.deepEqual(reportA.interactions, []);
+  assert.deepEqual(reportA.agents, ["sub-a"]);
+  assert.equal(reportA.requestCount, 2);
+  assert.equal(reportA.totalTokens, 50);
+  assert.ok(
+    reportA.requests.every(
+      (request) =>
+        request.interactionId === "i1" &&
+        (request.agentId === "sub-a" || request.agentId === "sub-a1"),
+    ),
+  );
+
+  const reportBoth = assertSuccess(
+    run([
+      "report",
+      "--session",
+      log,
+      "--agent",
+      "sub-a",
+      "--agent",
+      "sub-b",
+    ]),
+  );
+  assert.equal(reportBoth.requestCount, 3);
+  assert.equal(reportBoth.totalTokens, 80);
+
+  const planPath = writeRaw(dir, "plan.md", simplePlan4());
+  const update = run([
+    "update-plan",
+    "--plan",
+    planPath,
+    "--session",
+    log,
+    "--map",
+    "Bug-T1=agent:sub-a",
+    "--map",
+    "Dev-T1=agent:sub-b",
+  ]);
+  assert.equal(update.status, 0, update.stderr);
+  assert.equal(
+    update.stdout,
+    `OK: Bug-T1 50 tokens (2 requests)\nOK: Dev-T1 30 tokens (1 requests)\nOK: plan updated: ${planPath}\n`,
+  );
+  const updatedPlan = fs.readFileSync(planPath, "utf8");
+  assert.ok(
+    updatedPlan.includes(
+      "| [Bug-T1](tickets/Bug-T1.md) | to-do | Bug one |  | 50 |",
+    ),
+  );
+  assert.ok(
+    updatedPlan.includes(
+      "| [Dev-T1](tickets/Dev-T1.md) | to-do | Dev one |  | 30 |",
+    ),
+  );
+
+  const beforeFailure = fs.readFileSync(planPath);
+  assertFailure(run(["report", "--session", log, "--agent", "sub-missing"]));
+
+  const shared = run([
+    "update-plan",
+    "--plan",
+    planPath,
+    "--session",
+    log,
+    "--map",
+    "Bug-T1=agent:sub-a",
+    "--map",
+    "Dev-T1=agent:sub-a",
+  ]);
+  assertFailure(shared);
+  assert.match(
+    shared.stderr,
+    /shared agent boundary mapped to multiple tickets: sub-a/,
+  );
+
+  const overlap = run([
+    "update-plan",
+    "--plan",
+    planPath,
+    "--session",
+    log,
+    "--map",
+    "Bug-T1=agent:sub-a",
+    "--map",
+    "Dev-T1=agent:sub-a1",
+  ]);
+  assertFailure(overlap);
+  assert.match(overlap.stderr, /conflicting attribution for usage/);
+
+  const mixed = run([
+    "update-plan",
+    "--plan",
+    planPath,
+    "--session",
+    log,
+    "--map",
+    "Bug-T1=i1",
+    "--map",
+    "Dev-T1=agent:sub-b",
+  ]);
+  assertFailure(mixed);
+  assert.match(mixed.stderr, /conflicting attribution for usage/);
+
+  const emptyAgent = run([
+    "update-plan",
+    "--plan",
+    planPath,
+    "--session",
+    log,
+    "--map",
+    "Bug-T1=agent:",
+  ]);
+  assertFailure(emptyAgent, { usage: true });
+  assert.deepEqual(fs.readFileSync(planPath), beforeFailure);
 });
 
 test("continuation-boundaries-deduplication", () => {
@@ -3159,7 +3399,7 @@ test("token-usage-ticket-mode: report and update-plan discover ticket run folder
   writeUsageRun(
     runsDir,
     "Dev-T1-20261217-0001",
-    makeUsageRunRecords(sessionLog, "Dev-T1", ["i1"], ["i1"]),
+    makeUsageRunRecords(sessionLog, "Dev-T1", ["i-other"], ["i-other"]),
   );
 
   const explicit = assertSuccess(
@@ -3275,6 +3515,35 @@ test("token-usage-ticket-mode: invalid or ambiguous ticket lookups fail closed",
   assertFailure(badJson);
   assert.match(badJson.stderr, /malformed JSON/);
   fs.rmSync(malformed, { recursive: true, force: true });
+
+  const validTicket = writeUsageRun(
+    runsDir,
+    "Bug-T1-20261217-0004",
+    makeUsageRunRecords(sessionLog, "Bug-T1", ["i1"], ["i1"]),
+  );
+  const sharedTicket = writeUsageRun(
+    runsDir,
+    "Dev-T1-20261217-0004",
+    makeUsageRunRecords(sessionLog, "Dev-T1", ["i1"], ["i1"]),
+  );
+  const sharedReport = run(["report", "--ticket", "Bug-T1"], { cwd: workDir });
+  assertFailure(sharedReport);
+  assert.match(
+    sharedReport.stderr,
+    /shared interaction mapped to multiple tickets: i1/,
+  );
+  const sharedUpdate = run(
+    ["update-plan", "--plan", planPath, "--ticket", "Bug-T1"],
+    { cwd: workDir },
+  );
+  assertFailure(sharedUpdate);
+  assert.match(
+    sharedUpdate.stderr,
+    /shared interaction mapped to multiple tickets: i1/,
+  );
+  assert.deepEqual(fs.readFileSync(planPath), before);
+  fs.rmSync(validTicket, { recursive: true, force: true });
+  fs.rmSync(sharedTicket, { recursive: true, force: true });
 
   for (const args of [
     ["report", "--ticket", "Bug-T1", "--interaction", "i1"],

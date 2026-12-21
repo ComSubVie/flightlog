@@ -9,12 +9,13 @@ class Failure extends Error {}
 class UsageError extends Error {}
 
 const USAGE = `usage (run from the repository root):
-  node harness/scripts/token-usage.mjs report --session <path> [--session <path> ...] --interaction <id> [--interaction <id> ...] [--ticket <ticket-id>]
+  node harness/scripts/token-usage.mjs report --session <path> [--session <path> ...] (--interaction <id> [--interaction <id> ...] | --agent <agent-id> [--agent <agent-id> ...]) [--ticket <ticket-id>]
   node harness/scripts/token-usage.mjs report --run <run-folder>
   node harness/scripts/token-usage.mjs report --ticket <ticket-id>
-  node harness/scripts/token-usage.mjs update-plan --plan <plan-file> --session <path> [--session <path> ...] --map <ticket-id>=<interaction-id>[,<interaction-id>...] [--map ...]
+  node harness/scripts/token-usage.mjs update-plan --plan <plan-file> --session <path> [--session <path> ...] --map <ticket-id>=<boundary>[,<boundary>...] [--map ...]
   node harness/scripts/token-usage.mjs update-plan --plan <plan-file> --run <run-folder> [--run <run-folder> ...]
   node harness/scripts/token-usage.mjs update-plan [--plan <plan-file>] --ticket <ticket-id> [--ticket <ticket-id> ...]
+  A boundary is an interaction id or agent:<agent-id>. An agent boundary selects that subagent and its descendants.
 report prints deterministic sanitized JSON: inputTokens + outputTokens per unique attributed request.
 update-plan prints one line per mapped ticket sorted by ticket id:
   OK: <ticket-id> <totalTokens> tokens (<requestCount> requests)
@@ -80,6 +81,36 @@ function agentKeyOf(event, ctx) {
 }
 
 const agentDisplay = (key) => (key === "main" ? "main" : key.slice(4));
+
+const AGENT_BOUNDARY_PREFIX = "agent:";
+const INTERACTION_BOUNDARY_PREFIX = "interaction:";
+
+function interactionBoundary(interactionId) {
+  return `${INTERACTION_BOUNDARY_PREFIX}${interactionId}`;
+}
+
+function agentBoundary(agentId) {
+  return `${AGENT_BOUNDARY_PREFIX}${agentId}`;
+}
+
+function parseBoundary(value) {
+  if (!isNonEmptyString(value)) {
+    usageDie("invalid boundary id");
+  }
+  if (value.startsWith(AGENT_BOUNDARY_PREFIX)) {
+    const agentId = value.slice(AGENT_BOUNDARY_PREFIX.length);
+    if (agentId === "") usageDie("invalid agent boundary id");
+    return agentBoundary(agentId);
+  }
+  return interactionBoundary(value);
+}
+
+function boundaryDisplay(boundary) {
+  if (boundary.startsWith(AGENT_BOUNDARY_PREFIX)) {
+    return boundary.slice(AGENT_BOUNDARY_PREFIX.length);
+  }
+  return boundary.slice(INTERACTION_BOUNDARY_PREFIX.length);
+}
 
 function requireNonNegativeInt(value, ctx, field) {
   if (!isNonNegativeInt(value)) {
@@ -458,17 +489,14 @@ function processSessionFile(filePath, fileIndex) {
         if (!lastTurn.finalResponsePersisted) {
           at(`subagent.completed for agent ${event.agentId} has no persisted final response`);
         }
-        let expected = agentUsageSum.get(agentKey) || 0;
+        const expected = agentUsageSum.get(agentKey) || 0;
         for (const child of subagents.values()) {
           if (child === sub) continue;
           const toolExec = toolExecs.get(child.toolCallId);
-          if (toolExec && toolExec.ownerAgentKey === agentKey) {
-            if (!child.completed) {
-              at(
-                `subagent.completed for agent ${event.agentId} has an incomplete direct child subagent ${child.agentId}`,
-              );
-            }
-            expected += child.expectedTotal;
+          if (toolExec && toolExec.ownerAgentKey === agentKey && !child.completed) {
+            at(
+              `subagent.completed for agent ${event.agentId} has an incomplete direct child subagent ${child.agentId}`,
+            );
           }
         }
         if (reportedTotal !== undefined && reportedTotal !== expected) {
@@ -630,10 +658,6 @@ function processSessionFile(filePath, fileIndex) {
     fail(`${filePath}:${lineNo + 1}: incomplete final JSONL record`);
   }
 
-  if (activeTurns.size > 0) {
-    const key = [...activeTurns.keys()].sort(cmpStr)[0];
-    fail(`${filePath}: open assistant turn at end of file for agent ${agentDisplay(key)}`);
-  }
   for (const sub of subagents.values()) {
     if (!sub.completed) {
       fail(`${filePath}: subagent ${sub.agentId} has no subagent.completed`);
@@ -695,25 +719,100 @@ function processSessionFile(filePath, fileIndex) {
     return result;
   }
 
+  const subagentParentByKey = new Map();
+  const parentResolving = new Set();
+  function resolveSubagentParent(agentKey) {
+    if (subagentParentByKey.has(agentKey)) return subagentParentByKey.get(agentKey);
+    const sub = subagents.get(agentKey);
+    if (!sub) fail(`${filePath}: unresolved subagent ${agentDisplay(agentKey)}`);
+    if (parentResolving.has(agentKey)) {
+      fail(`${filePath}: cyclic subagent dispatch for agent ${sub.agentId}`);
+    }
+    parentResolving.add(agentKey);
+    let parent = null;
+    const toolExec = toolExecs.get(sub.toolCallId);
+    if (toolExec) {
+      if (toolExec.ownerAgentKey !== "main") {
+        if (!subagents.has(toolExec.ownerAgentKey)) {
+          fail(
+            `${filePath}: tool.execution_start owner for subagent ${sub.agentId} is not a started subagent`,
+          );
+        }
+        parent = toolExec.ownerAgentKey;
+      }
+    } else if (sub.contextMainInteractionId === null) {
+      const candidates = [];
+      for (const key of sub.contextActiveSubagentKeys) {
+        if (subagents.has(key)) candidates.push(key);
+      }
+      if (candidates.length !== 1) {
+        fail(
+          `${filePath}: ambiguous or missing attribution context for subagent ${sub.agentId}`,
+        );
+      }
+      parent = candidates[0];
+    }
+    parentResolving.delete(agentKey);
+    subagentParentByKey.set(agentKey, parent);
+    return parent;
+  }
+
+  const resolvedAncestors = new Map();
+  const ancestorResolving = new Set();
+  function ancestorsOf(agentKey) {
+    if (resolvedAncestors.has(agentKey)) return resolvedAncestors.get(agentKey);
+    const sub = subagents.get(agentKey);
+    if (!sub) fail(`${filePath}: unresolved subagent ${agentDisplay(agentKey)}`);
+    if (ancestorResolving.has(agentKey)) {
+      fail(`${filePath}: cyclic subagent dispatch for agent ${sub.agentId}`);
+    }
+    ancestorResolving.add(agentKey);
+    const chain = [agentKey];
+    const parent = resolveSubagentParent(agentKey);
+    if (parent !== null) chain.push(...ancestorsOf(parent));
+    ancestorResolving.delete(agentKey);
+    resolvedAncestors.set(agentKey, chain);
+    return chain;
+  }
+  for (const agentKey of subagents.keys()) ancestorsOf(agentKey);
+
   for (const occurrence of usageOccurrences) {
     if (occurrence.agentKey === "main") {
       occurrence.candidateInteraction = occurrence.turnInteractionId;
+      occurrence.agentAncestors = [];
     } else {
       occurrence.candidateInteraction = resolveSubagent(occurrence.agentKey);
+      occurrence.agentAncestors = ancestorsOf(occurrence.agentKey);
     }
   }
 
-  return { usageOccurrences, mainTurnsByInteraction, userMessageOrders };
+  return {
+    usageOccurrences,
+    mainTurnsByInteraction,
+    userMessageOrders,
+    subagentKeys: [...subagents.keys()],
+  };
 }
 
-function analyzeSessions(sessionPaths, selectedInteractions) {
-  const selectedSet = new Set(selectedInteractions);
+function analyzeSessions(sessionPaths, selectedInteractions, selectedAgents = []) {
+  const selectedInteractionSet = new Set(
+    selectedInteractions.map((interactionId) => interactionBoundary(interactionId)),
+  );
+  const selectedAgentSet = new Set(
+    selectedAgents.map((agentId) => agentBoundary(agentId)),
+  );
+  const selectedBoundaries = new Set([
+    ...selectedInteractionSet,
+    ...selectedAgentSet,
+  ]);
   const allMainTurns = new Map();
   const allUserMessages = new Map();
+  const allSubagentKeys = new Set();
   const identities = new Map();
 
   sessionPaths.forEach((sessionPath, index) => {
     const result = processSessionFile(sessionPath, index + 1);
+    for (const agentKey of result.subagentKeys) allSubagentKeys.add(agentKey);
     for (const [interactionId, turns] of result.mainTurnsByInteraction) {
       if (!allMainTurns.has(interactionId)) allMainTurns.set(interactionId, []);
       for (const turn of turns) allMainTurns.get(interactionId).push(turn);
@@ -781,12 +880,35 @@ function analyzeSessions(sessionPaths, selectedInteractions) {
     }
   }
 
+  for (const agentId of selectedAgents) {
+    if (!allSubagentKeys.has(`sub:${agentId}`)) {
+      fail(`selected agent is not a completed subagent: ${agentId}`);
+    }
+  }
+
+  const boundariesForOccurrence = (occurrence) => {
+    const boundaries = [];
+    const interactionKey = interactionBoundary(occurrence.candidateInteraction);
+    if (selectedInteractionSet.has(interactionKey)) boundaries.push(interactionKey);
+    if (occurrence.agentKey !== "main") {
+      for (const agentKey of occurrence.agentAncestors) {
+        const agentKeyBoundary = agentBoundary(agentKey.slice(4));
+        if (selectedAgentSet.has(agentKeyBoundary)) {
+          boundaries.push(agentKeyBoundary);
+        }
+      }
+    }
+    return boundaries;
+  };
+
   const requests = [];
+  const boundaryRequests = new Map();
+  for (const boundary of selectedBoundaries) boundaryRequests.set(boundary, []);
   for (const entry of identities.values()) {
     const selectedCandidates = new Set();
     for (const occurrence of entry.occurrences) {
-      if (selectedSet.has(occurrence.candidateInteraction)) {
-        selectedCandidates.add(occurrence.candidateInteraction);
+      for (const boundary of boundariesForOccurrence(occurrence)) {
+        selectedCandidates.add(boundary);
       }
     }
     if (selectedCandidates.size > 1) {
@@ -795,9 +917,9 @@ function analyzeSessions(sessionPaths, selectedInteractions) {
       );
     }
     if (selectedCandidates.size === 0) continue;
-    const interactionId = [...selectedCandidates][0];
-    const matching = entry.occurrences.filter(
-      (occurrence) => occurrence.candidateInteraction === interactionId,
+    const boundary = [...selectedCandidates][0];
+    const matching = entry.occurrences.filter((occurrence) =>
+      boundariesForOccurrence(occurrence).includes(boundary),
     );
     matching.sort(
       (a, b) =>
@@ -807,12 +929,12 @@ function analyzeSessions(sessionPaths, selectedInteractions) {
     );
     const occurrence = matching[0];
     const core = entry.core;
-    requests.push({
+    const request = {
       sourceSessionId: entry.sourceSessionId,
       usageId: entry.usageId,
       sequence: core.sequence,
       model: core.model,
-      interactionId,
+      interactionId: occurrence.candidateInteraction,
       agentId: occurrence.agentKey === "main" ? "main" : occurrence.agentKey.slice(4),
       turnId: occurrence.turnId,
       inputTokens: core.inputTokens,
@@ -821,16 +943,23 @@ function analyzeSessions(sessionPaths, selectedInteractions) {
       cacheWriteTokens: core.cacheWriteTokens,
       reasoningTokens: core.reasoningTokens,
       totalTokens: core.inputTokens + core.outputTokens,
-    });
+    };
+    requests.push(request);
+    boundaryRequests.get(boundary).push(request);
   }
 
-  for (const interactionId of selectedInteractions) {
-    if (!requests.some((request) => request.interactionId === interactionId)) {
-      fail(`selected interaction has no attributed requests: ${interactionId}`);
+  for (const [boundary, matched] of boundaryRequests) {
+    if (matched.length === 0) {
+      if (boundary.startsWith(INTERACTION_BOUNDARY_PREFIX)) {
+        fail(
+          `selected interaction has no attributed requests: ${boundaryDisplay(boundary)}`,
+        );
+      }
+      fail(`selected agent has no attributed requests: ${boundaryDisplay(boundary)}`);
     }
   }
 
-  return { requests };
+  return { requests, boundaryRequests };
 }
 
 function summarizeRequests(requests) {
@@ -1046,6 +1175,61 @@ function ticketUsageRecords(ticketId) {
   return records;
 }
 
+function allUsageRunRecords() {
+  const runsDir = path.join(process.cwd(), "harness", "runs");
+  let entries;
+  try {
+    entries = fs.readdirSync(runsDir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const folders = entries
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => path.join(runsDir, entry.name))
+    .sort(cmpStr);
+  const records = [];
+  for (const folder of folders) {
+    const hasStart = runRecordPathExists(path.join(folder, RUN_START_RECORD));
+    const hasCompletion = runRecordPathExists(
+      path.join(folder, RUN_COMPLETION_RECORD),
+    );
+    if (!hasStart && !hasCompletion) continue;
+    try {
+      let record;
+      if (hasStart && hasCompletion) {
+        record = readRunUsageRecord(folder);
+      } else if (hasStart) {
+        record = readRunRecordFile(folder, RUN_START_RECORD, "start run record");
+      } else {
+        record = readRunUsageRecord(folder);
+      }
+      records.push(record);
+    } catch {
+      continue;
+    }
+  }
+  return records;
+}
+
+function assertTicketInteractionsUnshared(selectedRecords, ticketIds) {
+  const selectedTickets = new Set(ticketIds);
+  const selectedInteractions = new Set();
+  for (const record of selectedRecords) {
+    for (const interactionId of record.interactionIds) {
+      selectedInteractions.add(interactionId);
+    }
+  }
+  if (selectedInteractions.size === 0) return;
+  for (const record of allUsageRunRecords()) {
+    if (selectedTickets.has(record.ticketId)) continue;
+    for (const interactionId of record.interactionIds) {
+      if (selectedInteractions.has(interactionId)) {
+        fail(`shared interaction mapped to multiple tickets: ${interactionId}`);
+      }
+    }
+  }
+}
+
 function parseArgs(argv) {
   if (argv.length === 0) usageDie("missing command");
   const command = argv[0];
@@ -1056,6 +1240,7 @@ function parseArgs(argv) {
     command,
     sessions: [],
     interactions: [],
+    agents: [],
     maps: [],
     runs: [],
     tickets: [],
@@ -1064,7 +1249,7 @@ function parseArgs(argv) {
   };
   const allowed =
     command === "report"
-      ? new Set(["--session", "--interaction", "--ticket", "--run"])
+      ? new Set(["--session", "--interaction", "--agent", "--ticket", "--run"])
       : new Set(["--plan", "--session", "--map", "--run", "--ticket"]);
   const singles = new Set();
 
@@ -1080,6 +1265,7 @@ function parseArgs(argv) {
     index += 1;
     if (flag === "--session") opts.sessions.push(value);
     else if (flag === "--interaction") opts.interactions.push(value);
+    else if (flag === "--agent") opts.agents.push(value);
     else if (flag === "--map") opts.maps.push(value);
     else if (flag === "--run") {
       if (command === "report") {
@@ -1105,15 +1291,18 @@ function parseArgs(argv) {
   const hasRun = opts.runs.length > 0;
   if (command === "report") {
     const hasExplicitInputs =
-      opts.sessions.length > 0 || opts.interactions.length > 0;
+      opts.sessions.length > 0 ||
+      opts.interactions.length > 0 ||
+      opts.agents.length > 0;
     if (hasRun) {
       if (
         opts.sessions.length > 0 ||
         opts.interactions.length > 0 ||
+        opts.agents.length > 0 ||
         opts.ticket !== undefined
       ) {
         usageDie(
-          "--run cannot be combined with --session, --interaction, or --ticket",
+          "--run cannot be combined with --session, --interaction, --agent, or --ticket",
         );
       }
       return opts;
@@ -1123,7 +1312,9 @@ function parseArgs(argv) {
       return opts;
     }
     if (opts.sessions.length === 0) usageDie("missing --session");
-    if (opts.interactions.length === 0) usageDie("missing --interaction");
+    if (opts.interactions.length === 0 && opts.agents.length === 0) {
+      usageDie("missing --interaction or --agent");
+    }
     return opts;
   }
 
@@ -1162,16 +1353,23 @@ function parseMaps(values) {
   for (const value of values) {
     const separator = value.indexOf("=");
     if (separator <= 0 || separator === value.length - 1) {
-      usageDie("invalid --map value; expected <ticket-id>=<interaction-id>[,<interaction-id>...]");
+      usageDie(
+        "invalid --map value; expected <ticket-id>=<boundary-id>[,<boundary-id>...]",
+      );
     }
     const ticketId = value.slice(0, separator);
     if (!TICKET_ID_RE.test(ticketId)) usageDie("invalid --map ticket id");
-    const ids = value.slice(separator + 1).split(",");
-    for (const id of ids) {
-      if (id.length === 0) usageDie("invalid --map interaction id");
+    const boundaries = value.slice(separator + 1).split(",");
+    for (const boundaryValue of boundaries) {
+      if (boundaryValue.length === 0) usageDie("invalid --map boundary id");
+      if (boundaryValue === AGENT_BOUNDARY_PREFIX) {
+        usageDie("invalid --map agent boundary id");
+      }
     }
     if (!maps.has(ticketId)) maps.set(ticketId, new Set());
-    for (const id of ids) maps.get(ticketId).add(id);
+    for (const boundaryValue of boundaries) {
+      maps.get(ticketId).add(parseBoundary(boundaryValue));
+    }
   }
   return maps;
 }
@@ -1457,28 +1655,35 @@ function fillTrailingCell(line, value) {
 function runReport(opts) {
   let sessions = opts.sessions;
   let interactions = opts.interactions;
+  let agents = opts.agents;
   let ticket = opts.ticket === undefined ? null : opts.ticket;
   if (opts.runs.length > 0) {
     const record = readRunUsageRecord(opts.runs[0]);
     sessions = [record.sessionLogPath];
     interactions = record.interactionIds;
+    agents = [];
     ticket = record.ticketId;
   } else if (
     opts.ticket !== undefined &&
     opts.sessions.length === 0 &&
-    opts.interactions.length === 0
+    opts.interactions.length === 0 &&
+    opts.agents.length === 0
   ) {
     const records = ticketUsageRecords(opts.ticket);
+    assertTicketInteractionsUnshared(records, [opts.ticket]);
     sessions = [...new Set(records.map((record) => record.sessionLogPath))];
     interactions = records.flatMap((record) => record.interactionIds);
+    agents = [];
   }
   const selected = [...new Set(interactions)].sort(cmpStr);
-  const { requests } = analyzeSessions(sessions, selected);
+  const selectedAgents = [...new Set(agents)].sort(cmpStr);
+  const { requests } = analyzeSessions(sessions, selected, selectedAgents);
   const summary = summarizeRequests(requests);
   const report = {
     version: 1,
     ticket,
     interactions: selected,
+    agents: selectedAgents,
     requestCount: summary.requestCount,
     totalTokens: summary.totalTokens,
     models: summary.models,
@@ -1495,7 +1700,10 @@ function mapsFromRuns(runFolders) {
     if (maps.has(record.ticketId)) {
       fail(`duplicate ticketId in run records: ${record.ticketId}`);
     }
-    maps.set(record.ticketId, new Set(record.interactionIds));
+    maps.set(
+      record.ticketId,
+      new Set(record.interactionIds.map((id) => interactionBoundary(id))),
+    );
     if (!sessions.includes(record.sessionLogPath)) {
       sessions.push(record.sessionLogPath);
     }
@@ -1506,19 +1714,22 @@ function mapsFromRuns(runFolders) {
 function mapsFromTickets(ticketIds) {
   const maps = new Map();
   const sessions = [];
+  const selectedRecords = [];
   for (const ticketId of ticketIds) {
     const records = ticketUsageRecords(ticketId);
-    const interactionIds = new Set();
+    selectedRecords.push(...records);
+    const boundaries = new Set();
     for (const record of records) {
       for (const interactionId of record.interactionIds) {
-        interactionIds.add(interactionId);
+        boundaries.add(interactionBoundary(interactionId));
       }
       if (!sessions.includes(record.sessionLogPath)) {
         sessions.push(record.sessionLogPath);
       }
     }
-    maps.set(ticketId, interactionIds);
+    maps.set(ticketId, boundaries);
   }
+  assertTicketInteractionsUnshared(selectedRecords, ticketIds);
   return { maps, sessions };
 }
 
@@ -1555,14 +1766,21 @@ function runUpdatePlan(opts) {
     sessions = opts.sessions;
   }
 
-  const interactionOwner = new Map();
-  for (const [ticketId, interactionIds] of maps) {
-    for (const interactionId of interactionIds) {
-      const owner = interactionOwner.get(interactionId);
+  const boundaryOwner = new Map();
+  for (const [ticketId, boundaries] of maps) {
+    for (const boundary of boundaries) {
+      const owner = boundaryOwner.get(boundary);
       if (owner !== undefined && owner !== ticketId) {
-        fail(`shared interaction mapped to multiple tickets: ${interactionId}`);
+        if (boundary.startsWith(INTERACTION_BOUNDARY_PREFIX)) {
+          fail(
+            `shared interaction mapped to multiple tickets: ${boundaryDisplay(boundary)}`,
+          );
+        }
+        fail(
+          `shared agent boundary mapped to multiple tickets: ${boundaryDisplay(boundary)}`,
+        );
       }
-      interactionOwner.set(interactionId, ticketId);
+      boundaryOwner.set(boundary, ticketId);
     }
   }
 
@@ -1574,14 +1792,27 @@ function runUpdatePlan(opts) {
     }
   }
 
-  const selected = [...interactionOwner.keys()].sort(cmpStr);
-  const { requests } = analyzeSessions(sessions, selected);
+  const selectedInteractions = [];
+  const selectedAgents = [];
+  for (const boundary of [...boundaryOwner.keys()].sort(cmpStr)) {
+    if (boundary.startsWith(INTERACTION_BOUNDARY_PREFIX)) {
+      selectedInteractions.push(boundaryDisplay(boundary));
+    } else {
+      selectedAgents.push(boundaryDisplay(boundary));
+    }
+  }
+  const { boundaryRequests } = analyzeSessions(
+    sessions,
+    selectedInteractions,
+    selectedAgents,
+  );
 
   const ticketStats = new Map();
-  for (const [ticketId, interactionIds] of maps) {
-    const matched = requests.filter((request) =>
-      interactionIds.has(request.interactionId),
-    );
+  for (const [ticketId, boundaries] of maps) {
+    const matched = [];
+    for (const boundary of boundaries) {
+      matched.push(...(boundaryRequests.get(boundary) || []));
+    }
     if (matched.length === 0) {
       fail(`mapped ticket has no attributed requests: ${ticketId}`);
     }

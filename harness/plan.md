@@ -94,12 +94,12 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Dev-T38](tickets/done/Dev-T38.md) | done | Validate the frontend toolchain and update vulnerable dependencies | 2026-12-13 | 6102246 |
 | [Dev-T39](tickets/done/Dev-T39.md) | done | Correct stale flight-transfer overview documentation | 2026-12-16 |  |
 | [Dev-T40](tickets/done/Dev-T40.md) | done | Base release notes on the previous published release | 2026-12-19 | 47919917 |
-| [Dev-T41](tickets/done/Dev-T41.md) | done | Align architecture views with the production PostgreSQL database | 2026-12-20 |  |
-| [Dev-T42](tickets/done/Dev-T42.md) | done | Correct H2-only image storage wording in the backend specification | 2026-12-20 |  |
-| [Dev-T43](tickets/done/Dev-T43.md) | done | Repair stale relative links in completed ticket specifications | 2026-12-20 |  |
+| [Dev-T41](tickets/done/Dev-T41.md) | done | Align architecture views with the production PostgreSQL database | 2026-12-20 | 8619427 |
+| [Dev-T42](tickets/done/Dev-T42.md) | done | Correct H2-only image storage wording in the backend specification | 2026-12-20 | 9241282 |
+| [Dev-T43](tickets/done/Dev-T43.md) | done | Repair stale relative links in completed ticket specifications | 2026-12-20 | 10936987 |
 | [Dev-T44](tickets/done/Dev-T44.md) | done | Resolve broken code links in the legacy merge learning topic | 2026-12-20 | 13909554 |
-| [Dev-T45](tickets/done/Dev-T45.md) | done | Link orphaned authored documentation from the repository index | 2026-12-20 |  |
-| [Dev-T46](tickets/done/Dev-T46.md) | done | Add navigation structure to dense battery-health requirement blocks | 2026-12-20 |  |
+| [Dev-T45](tickets/done/Dev-T45.md) | done | Link orphaned authored documentation from the repository index | 2026-12-20 | 6065158 |
+| [Dev-T46](tickets/done/Dev-T46.md) | done | Add navigation structure to dense battery-health requirement blocks | 2026-12-20 | 7642009 |
 
 ### Features
 
@@ -221,8 +221,8 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 | Group         | Recorded tickets | Tokens     |
 | ------------- | ---------------- | ---------- |
 | Bugs          | 4                | 100530149  |
-| Development   | 12               | 253770941  |
+| Development   | 17               | 296275804  |
 | Features      | 12               | 919276068  |
 | Optimizations | 0                | 0          |
 | Agents        | 18               | 272063025  |
-| Total         | 46               | 1545640183 |
+| Total         | 51               | 1588145046 |
