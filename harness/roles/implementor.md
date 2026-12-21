@@ -69,6 +69,8 @@ Before handoff, map each "Durable automated tests" bullet and each explicit pres
 
 Then save and report back in the exact handoff file requested by the Orchestrator: a short prose block under three fixed headings, nothing more. Use these exact headings, including the Markdown heading marks, verbatim:
 
+For every full-lane handoff, cite canonical retained command evidence under [Canonical command evidence](../README.md#canonical-command-evidence) by exact retained path and exit status in `## What was verified` instead of copying command output. Use the stated fallback when no retained command log exists, keep provenance, leave every original retained log and artifact unchanged, and preserve the three fixed headings, the mapping of durable automated tests, learning candidates, unresolved findings, and the mandatory `LEARNINGS: candidates` or `LEARNINGS: none - <specific reason>` and `LEARNINGS LOADED: <paths>` or `LEARNINGS LOADED: none` declarations. Do not treat copied or condensed output as equivalent to a required retained log.
+
 When a required check fails and a later rerun passes without code changes, the Implementor must copy the failed attempt's output and evidence to a separate attempt path inside the run folder before rerunning, and must record under `## What's uncertain` the exact command, environment, failing scenario or step, error output, and preserved path. Limit this rule to failed attempts of required checks, keep secrets and private data out of retained evidence, do not change check commands or weaken check requirements, and leave the three fixed headings verbatim.
 
 When the Implementor adds a tolerance, removes a compared field, or otherwise loosens an assertion it wrote for the current ticket after seeing a mismatch, it must record under `## What's uncertain` the observed values, the scenario, and whether the cause was verified. An unverified cause must not be offered as a learning candidate. Limit this rule to assertions added or changed by the current ticket; it does not forbid tolerances and does not require keeping every development attempt.
@@ -79,7 +81,7 @@ The change you made and where, including the commit.
 
 ## What was verified
 
-Which completion checks you ran, and their result.
+Which completion checks you ran, and their result. For every full-lane handoff, cite each command result by its exact canonical retained path and exit status, as described in [Canonical command evidence](../README.md#canonical-command-evidence), instead of copying command output. When evidence has no retained command log, use the stated fallback: keep the existing named artifact or a concise inline observation with its provenance, and do not present it as a command log. Check that every cited path exists and supports the claim, keep provenance for reused evidence, and leave every original retained log and artifact unchanged. Keep the mapping of durable automated tests, learning candidates, unresolved findings, and every mandatory declaration required by this contract.
 
 ## What's uncertain
 
