@@ -199,7 +199,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Agent-T87](tickets/done/Agent-T87.md) | done | Decide who repairs relative links in completed ticket specifications | 2026-12-20 | 20551914 |
 | [Agent-T88](tickets/done/Agent-T88.md) | done | Decide the nonexistent rubric-assessment document path in the Auditor contract | 2026-12-20 | 8030971 |
 | [Agent-T89](tickets/done/Agent-T89.md) | done | Restore Orchestrator and Implementor cores to their recorded word targets | 2026-12-21 | 36757472 |
-| [Agent-T90](tickets/Agent-T90.md) | to-do | Reference retained command evidence across full-lane artifacts |  |  |
+| [Agent-T90](tickets/done/Agent-T90.md) | done | Reference retained command evidence across full-lane artifacts | 2026-12-21 |  |
 
 Use the [Ticket Author role](roles/ticket-author.md) to create or refine one bounded ticket. Use the [Orchestrator role](roles/orchestrator.md) to run implementation and evaluation.
 
