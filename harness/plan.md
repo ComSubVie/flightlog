@@ -201,7 +201,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Agent-T89](tickets/done/Agent-T89.md) | done | Restore Orchestrator and Implementor cores to their recorded word targets | 2026-12-21 | 36757472 |
 | [Agent-T90](tickets/done/Agent-T90.md) | done | Reference retained command evidence across full-lane artifacts | 2026-12-21 | 11486925 |
 | [Agent-T91](tickets/done/Agent-T91.md) | done | Restore split role cores to their recorded word targets after Agent-T90 | 2026-12-21 | 14756442 |
-| [Agent-T92](tickets/Agent-T92.md) | to-do | Record owner decisions on check reports, learning declarations, and model comparisons |  |  |
+| [Agent-T92](tickets/done/Agent-T92.md) | done | Record owner decisions on check reports, learning declarations, and model comparisons | 2026-12-21 |  |
 
 Use the [Ticket Author role](roles/ticket-author.md) to create or refine one bounded ticket. Use the [Orchestrator role](roles/orchestrator.md) to run implementation and evaluation.
 
