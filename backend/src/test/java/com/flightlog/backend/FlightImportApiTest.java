@@ -1463,7 +1463,10 @@ class FlightImportApiTest {
         preview(null, bytes, "csv").andExpect(status().isUnauthorized());
         preview(admin, bytes, "json").andExpect(status().isBadRequest());
         preview(admin, bytes, "csv", "replace").andExpect(status().isBadRequest());
+        preview(admin, bytes, "csv", "invalid").andExpect(status().isBadRequest());
         mockMvc.perform(importRequest(admin, bytes, "csv", token).param("mode", "replace"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(importRequest(admin, bytes, "csv", token).param("mode", "invalid"))
                 .andExpect(status().isBadRequest());
         mockMvc.perform(importRequest(admin, bytes, "csv", "stale")).andExpect(status().isConflict());
         mockMvc.perform(multipart("/api/flight-transfers/import")

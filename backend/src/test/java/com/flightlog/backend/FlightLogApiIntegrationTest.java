@@ -265,7 +265,26 @@ class FlightLogApiIntegrationTest {
         Map<String, Object> previewProperties = JsonPath.read(document,
                 "$.components.schemas.FlightImportPreviewResponse.properties");
         assertEquals(Set.of("previewToken", "mode", "scope", "flights"), previewProperties.keySet());
-        assertEquals(previewProperties.keySet(), Set.copyOf((List<?>) previewResponse.get("required")));
+        Object previewRequiredValue = previewResponse.get("required");
+        assertTrue(previewRequiredValue instanceof List<?>, "preview required must be an array");
+        List<?> previewRequired = (List<?>) previewRequiredValue;
+        assertTrue(previewRequired.stream().allMatch(String.class::isInstance),
+                "preview required members must be strings");
+        assertEquals(Set.of("previewToken", "mode", "scope", "flights"),
+                previewRequired.stream().map(String.class::cast).collect(Collectors.toSet()));
+        Map<String, Object> previewMode = JsonPath.read(document,
+                "$.components.schemas.FlightImportPreviewResponse.properties.mode");
+        assertEquals("string", previewMode.get("type"));
+        Object previewModeValue = previewMode.get("enum");
+        assertTrue(previewModeValue instanceof List<?>, "preview mode enum must be an array");
+        List<?> previewModeValues = (List<?>) previewModeValue;
+        assertTrue(previewModeValues.stream().allMatch(String.class::isInstance),
+                "preview mode enum members must be strings");
+        assertEquals(Set.of("merge", "replace"),
+                previewModeValues.stream().map(String.class::cast).collect(Collectors.toSet()));
+        assertFalse(previewModeValues.contains(null));
+        assertFalse(previewMode.containsKey("default"));
+        assertFalse(previewMode.containsKey("format"));
         assertOperationResponses(document, "$.paths['/api/flight-transfers/import'].post",
                 Set.of("200", "400", "401", "403", "409"));
     }

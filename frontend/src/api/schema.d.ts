@@ -1162,7 +1162,8 @@ export interface components {
         };
         FlightImportPreviewResponse: {
             previewToken: string;
-            mode: string;
+            /** @enum {string} */
+            mode: "merge" | "replace";
             scope: components["schemas"]["FlightImportScope"] | null;
             flights: components["schemas"]["FlightImportCounts"];
         };
