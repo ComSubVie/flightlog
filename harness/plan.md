@@ -205,7 +205,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Agent-T90](tickets/done/Agent-T90.md) | done | Reference retained command evidence across full-lane artifacts | 2026-12-21 | 11486925 |
 | [Agent-T91](tickets/done/Agent-T91.md) | done | Restore split role cores to their recorded word targets after Agent-T90 | 2026-12-21 | 14756442 |
 | [Agent-T92](tickets/done/Agent-T92.md) | done | Record owner decisions on check reports, learning declarations, and model comparisons | 2026-12-21 | 6546747 |
-| [Agent-T93](tickets/Agent-T93.md) | to-do | Update Orchestrator tool-managed run inputs and run-log procedures |  |  |
+| [Agent-T93](tickets/done/Agent-T93.md) | done | Update Orchestrator tool-managed run inputs and run-log procedures | 2026-12-21 |  |
 | [Agent-T94](tickets/Agent-T94.md) | to-do | Document manual-run status and learning-topic closeout procedures |  |  |
 | [Agent-T95](tickets/done/Agent-T95.md) | done | Run declared profile checks before automatic module checks | 2026-12-21 | 8501065 |
 | [Agent-T96](tickets/done/Agent-T96.md) | done | Validate learning declarations and tool-managed check evidence | 2026-12-21 | 11796771 |
