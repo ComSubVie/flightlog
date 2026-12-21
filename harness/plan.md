@@ -199,7 +199,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Agent-T87](tickets/done/Agent-T87.md) | done | Decide who repairs relative links in completed ticket specifications | 2026-12-20 | 20551914 |
 | [Agent-T88](tickets/done/Agent-T88.md) | done | Decide the nonexistent rubric-assessment document path in the Auditor contract | 2026-12-20 | 8030971 |
 | [Agent-T89](tickets/done/Agent-T89.md) | done | Restore Orchestrator and Implementor cores to their recorded word targets | 2026-12-21 | 36757472 |
-| [Agent-T90](tickets/done/Agent-T90.md) | done | Reference retained command evidence across full-lane artifacts | 2026-12-21 |  |
+| [Agent-T90](tickets/done/Agent-T90.md) | done | Reference retained command evidence across full-lane artifacts | 2026-12-21 | 11486925 |
 
 Use the [Ticket Author role](roles/ticket-author.md) to create or refine one bounded ticket. Use the [Orchestrator role](roles/orchestrator.md) to run implementation and evaluation.
 
@@ -226,5 +226,5 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 | Development   | 17               | 296275804  |
 | Features      | 12               | 919276068  |
 | Optimizations | 0                | 0          |
-| Agents        | 19               | 308820497  |
-| Total         | 55               | 1651898264 |
+| Agents        | 20               | 320307422  |
+| Total         | 56               | 1663385189 |
