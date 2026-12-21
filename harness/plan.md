@@ -213,6 +213,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Agent-T98](tickets/done/Agent-T98.md) | done | Align formatter verification and merge commit message rules | 2026-12-21 | 11503073 |
 | [Agent-T99](tickets/done/Agent-T99.md) | done | Harden bounded audit command evidence and exclusion rules | 2026-12-21 | 10692235 |
 | [Agent-T100](tickets/done/Agent-T100.md) | done | Align recurring Compliance check definitions and follow-up repair rules | 2026-12-21 | 23189360 |
+| [Agent-T101](tickets/Agent-T101.md) | to-do | Separate declaration-only corrections from technical rejection |  |  |
 
 Use the [Ticket Author role](roles/ticket-author.md) to create or refine one bounded ticket. Use the [Orchestrator role](roles/orchestrator.md) to run implementation and evaluation.
 
