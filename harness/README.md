@@ -352,3 +352,64 @@ Shared-interaction limitation: when one interaction covers multiple tickets, req
 Incomplete-source recovery: these conditions fail closed with nonzero diagnostics and no success-shaped report or zero substitution: missing or unreadable logs, malformed middle records, final unterminated or truncated records, unsupported schemas, invalid token values, uncorrelated or ambiguous attribution, missing subagent completion evidence, mismatched subagent totals, or incomplete final-response, continuation, compaction, or hook evidence. Recover by completing the run or response, or by supplying the correct explicit complete logs or boundaries. Do not trim or edit records.
 
 Historical backfill: backfill only through explicit `--map` mappings to existing completed ticket rows. Do not use automatic global backfill or inference.
+
+## Check recommendation report
+
+The check recommendation report is a manually invoked, read-only, advisory step. It maps changed paths and affected contracts or surfaces to recommended checks. No script, lifecycle command, hook, gate, or automatic workflow produces or runs it, and no run requires it to proceed.
+
+The report uses only explicit ticket and repository records and does not infer paths, scope, or results. Its inputs are:
+
+- The changed paths: the ticket's exact execution profile paths or the run's changed-path manifest.
+- The affected contracts or surfaces, for example API contracts, generated contracts or types, `SPEC.md` or developer guides, browser or UI behavior, validation or persisted data, or harness roles, templates, and checks.
+- The existing ticket execution profile and ticket-required checks.
+- The standard project checks and the scheduled Compliance check definitions and cadence.
+
+When an active run folder exists, the report output location is `<run-folder>/check-recommendation.md`, an ignored, uncommitted Markdown file. When no run folder exists, give the requester a named read-only note. The report is never a tracked deliverable and never enters an implementation commit. State the inputs used and the advisory status of the report. Use a Markdown table with one row per changed path or change group. Its columns are the changed path, the affected contract or surface, the recommended check, the existing ticket-required, automatic, or scheduled Compliance check that already covers it or `none`, and any gap or follow-up.
+
+The Ticket Author, Orchestrator, or Implementor may prepare the report manually on request. The Ticket Author uses it as advisory input when selecting checks. The Implementor uses it when planning completion checks. The Evaluator uses it when reviewing check coverage. The Orchestrator uses it when dispatching or closing out. None of these roles is required to produce the report unless the ticket or owner requests one.
+
+The report is advisory only. It never replaces, removes, waives, or weakens any ticket-required check, automatic project check, or scheduled Compliance audit or its cadence. It never changes a check obligation or claims that a check was run. It never authorizes path changes, scope changes, allowances, or gate changes. A recommended check that is not already required stays a recommendation or follow-up and becomes required only through normal ticket authoring and owner decision. The existing ticket profile, standard project checks, and Compliance check definitions and cadence remain the authority.
+
+## Compare equivalent tickets
+
+The equivalent-ticket comparison report is a manually invoked, read-only procedure and required-fields template for comparing equivalent tickets. The owner or Orchestrator invokes it manually on owner request. It adds no automatic model selection or routing, network service, dependency, new role, watcher, launcher, or script command.
+
+The report uses only existing retained records and explicit inputs: [the plan](plan.md) `Tokens` totals, `harness/runs/<run-id>/run.log` and `state.json` timestamps, passes, revise cycles, verdicts, and outcome, evaluation artifacts and their findings, learning records, and explicit `token-usage.mjs report` output from explicit session logs and explicit interaction or agent boundaries, as described under [Token-usage recording](#token-usage-recording). It does not scan session logs automatically, infer attribution, infer a model from command success, or read protected data. It does not treat token counts as money or infer cost from them.
+
+The report includes these required fields:
+
+```text
+## Equivalent-ticket comparison
+
+Status: manual advisory report
+
+### Compared tickets
+<one or more ticket IDs and their run folders>
+
+### Equivalence criteria and differences
+<change class and scope, comparable check set, comparable role and model assignment, ticket size or risk, differences, and whether the tickets are equivalent>
+
+### Per-ticket token measures
+| Ticket | Uncached input | Cached input (read / write) | Output | Reasoning | Total | Provenance |
+| <ticket-id> | <token-usage.mjs inputTokens> | <cacheReadTokens / cacheWriteTokens> | <outputTokens> | <reasoningTokens> | <totalTokens> | <exact token-usage.mjs report or plan provenance> |
+<Show uncached input, cached input, output, reasoning, and total separately. Do not merge cached tokens into uncached input or total tokens.>
+
+### Elapsed time
+<Ticket: elapsed time from recorded run timestamps only where explicit timestamps exist; otherwise not recorded>
+
+### Cost
+<Ticket: cost only where an explicit source supplies it; otherwise not supplied; never inferred from tokens>
+
+### Defects found
+<Ticket: defects found and the exact source artifacts, for example evaluation findings, fix commits, Compliance findings, or learning records>
+
+### Provenance
+<Exact run-folder paths, record paths, session log paths, interaction or agent boundaries, and plan revision>
+
+### Limitations
+<Small samples, non-equivalent tickets, missing elapsed time or cost data, partial session coverage, and attribution limits>
+```
+
+All current role and model assignments and model-tier guidance remain unchanged. No routing policy is approved or implied by a comparison report. Automatic model selection and routing are not implemented. Do not infer a model from command success. Do not bypass an explicitly requested model. Token counts are not money and must not be converted to cost or inferred as money. A routing change needs a separate explicit owner decision and regression evidence.
+
+The report is a manual read-only report. The owner or Orchestrator names its output path under the ignored `harness/runs/` tree, for example `<run-folder>/model-comparison-report.md`, or returns it in the response. The report is never a tracked deliverable, implementation path, lifecycle record, or plan update, and it never changes run state, ledger, or routing. This procedure needs no new read-only script command. It does not change `harness/scripts/token-usage.mjs` or its Node test.
