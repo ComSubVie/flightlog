@@ -1,7 +1,5 @@
 # Bug-T22. Constrain the flight-import preview mode to merge or replace
 
-Draft from Compliance-02-20261220-1933: needs Ticket Author refinement before implementation
-
 When writing or editing human-written prose, follow the shared Simple English rule in `CLAUDE.md`.
 
 ## Execution profile
@@ -12,11 +10,21 @@ When writing or editing human-written prose, follow the shared Simple English ru
   "changeClass": "standard",
   "paths": [
     "backend/src/main/java/com/flightlog/backend/flight/FlightImportPreviewResponse.java",
-    "frontend/src/api/schema.d.ts",
+    "backend/src/test/java/com/flightlog/backend/FlightImportApiTest.java",
     "backend/src/test/java/com/flightlog/backend/FlightLogApiIntegrationTest.java",
+    "frontend/src/api/schema.d.ts",
     "frontend/src/api/schema.test.ts"
   ],
-  "checks": []
+  "checks": [
+    {
+      "cwd": "backend",
+      "argv": ["./gradlew", "generateOpenApi"]
+    },
+    {
+      "cwd": "frontend",
+      "argv": ["npm", "run", "api:types"]
+    }
+  ]
 }
 ```
 
@@ -30,10 +38,11 @@ Source: Compliance-02-20261220-1933, report `## Findings` entry 2, at revision `
 
 ## Scope and contract
 
-- In the generated contract, `FlightImportPreviewResponse.mode` remains a required non-null string with the explicit enum values `merge` and `replace`. Do not add a default or format.
-- Change the tracked generated declaration so `FlightImportPreviewResponse['mode']` is `'merge' | 'replace'` and regenerate it with `npm run api:types` from `frontend/`; review the diff. Do not hand-edit `contracts/openapi.yaml`.
-- Preserve the preview response behavior, including the merge default constructor, the nullable `scope`, the preview token, and the flight counts.
-- Fix any frontend type errors caused by the narrower mode type without changing UI behavior. Do not change other operations or schemas.
+- In the generated contract, `FlightImportPreviewResponse.mode` remains a required non-null string with the explicit enum values `merge` and `replace`. Keep `type: string`, keep the property in the required set, and do not add `default`, `format`, or `null` to the enum.
+- Regenerate the ignored contract with `./gradlew generateOpenApi` from `backend/` and review the result. Do not hand-edit or commit `contracts/openapi.yaml`.
+- Change the tracked generated declaration so `FlightImportPreviewResponse['mode']` is `'merge' | 'replace'`. Regenerate it with `npm run api:types` from `frontend/`, review the tracked diff, and confirm a repeat generation produces no further change.
+- Preserve the preview response behavior, including the merge default constructor, the nullable `scope`, the preview token, the flight counts, and the `400` rejection of unsupported modes without writes.
+- Do not change other operations, schemas, or frontend component behavior. The narrowed type is compatible with the existing frontend mode comparisons; if an unlisted file needs a type change, report it instead of editing outside the profile.
 - Prerequisites: None.
 
 ### Lesson provenance
@@ -62,16 +71,16 @@ For full execution, the Evaluator reruns the applicable checks.
 
 Durable automated tests:
 
-- Extend the generated-OpenAPI assertions in `backend/src/test/java/com/flightlog/backend/FlightLogApiIntegrationTest.java` to verify `FlightImportPreviewResponse.mode` is required, is a string enum with the exact values `merge` and `replace`, and has no other constraint changes.
-- Extend `frontend/src/api/schema.test.ts` to assert the generated preview response type has `mode: 'merge' | 'replace'`, that a merge response and a replace response validate against the combined schema, and that an unknown mode value such as `unknown` fails validation.
-- Retain the existing flight-import runtime tests for merge and replace previews and the `400` response for an unsupported mode.
+- Extend the generated-OpenAPI assertions in `backend/src/test/java/com/flightlog/backend/FlightLogApiIntegrationTest.java` to verify that `FlightImportPreviewResponse.mode` stays in the schema's exact required property set, has `type: string`, has an `enum` whose exact value set is `merge` and `replace` with no `null`, and has no `default` or `format`. Compare the enum values structurally, not as a substring of serialized output.
+- Extend the flight-import preview regression in `frontend/src/api/schema.test.ts` to assert `FlightImportPreviewResponse['mode']` has the type `'merge' | 'replace'`. Keep validation of a merge response with `scope: null` and a replace response with a valid scope object against the combined generated schema, and add rejection assertions for `mode: 'unknown'`, `mode: null`, and a response missing `mode`.
+- Keep the existing runtime preview assertions in `FlightImportApiTest.previewBindsExactFileAndImportUpdatesMatchingFlightAtomically` and `FlightImportApiTest.scopedReplacementPreservesMatchedHistoryAndRemovedTargetsAcrossNumericIdReuseAndBackupRoundtrip`. Extend `FlightImportApiTest.flightMergeImportRequiresAuthenticationRoleFormatModeAndPreviewToken` to assert that a preview and an import request with an unsupported `mode` value such as `invalid` return `400` and leave the `snapshot(admin)` state unchanged.
 
 Standard project checks:
 
 - Backend changes: from `backend/`, run `./gradlew test` and `./gradlew checkstyleMain`.
 - Frontend changes: from `frontend/`, run `npm run typecheck`, `npm test`, and `npm run build`.
-- Backend API annotation changes: from `backend/`, run `./gradlew generateOpenApi` and review `contracts/openapi.yaml`; from `frontend/`, run `npm run api:types` and review the tracked diff.
-- For Markdown changes, run `git diff --check` and inspect the changed text for malformed structure.
+- Backend API annotation changes: from `backend/`, run `./gradlew generateOpenApi` and review the ignored `contracts/openapi.yaml`; run this before the frontend tests because `frontend/src/api/schema.test.ts` reads that generated file. From `frontend/`, run `npm run api:types`, review the tracked `frontend/src/api/schema.d.ts` diff, and repeat `npm run api:types` to confirm it produces no further diff. Do not commit `contracts/openapi.yaml`.
+- Review the regenerated `contracts/openapi.yaml` and `frontend/src/api/schema.d.ts` diffs against the pre-change baseline and confirm that only `FlightImportPreviewResponse.mode` changed; all other operations, schemas, descriptions, requiredness, and nullability stay identical.
 
 ## One-time manual verification
 
@@ -79,10 +88,11 @@ None.
 
 ## Acceptance criteria
 
-- The regenerated OpenAPI contract declares `FlightImportPreviewResponse.mode` as a required string enum with exactly `merge` and `replace`.
-- The tracked `frontend/src/api/schema.d.ts` declares `mode: "merge" | "replace"` and a repeat `npm run api:types` produces no further diff.
-- Merge and replace previews still return their previous values and scopes, and an unsupported mode still returns `400` without writes.
-- `./gradlew test`, `./gradlew checkstyleMain`, `./gradlew generateOpenApi`, `npm run api:types`, `npm run typecheck`, `npm test`, and `npm run build` pass, and no unrelated schema changes appear.
+- The regenerated OpenAPI contract declares `FlightImportPreviewResponse.mode` as a required string with the exact `enum` value set `merge` and `replace`, without `null`, `default`, or `format`.
+- The tracked `frontend/src/api/schema.d.ts` declares `mode: "merge" | "replace"`, the combined schema accepts merge and replace preview responses and rejects `unknown`, `null`, and omitted `mode`, and a repeat `npm run api:types` produces no further diff.
+- Regenerating `contracts/openapi.yaml` and `frontend/src/api/schema.d.ts` from the same backend sources changes only `FlightImportPreviewResponse.mode` compared with the pre-change baseline; all other operations, schemas, descriptions, requiredness, and nullability stay identical.
+- Merge and replace previews still return their previous `mode`, `scope`, preview token, and flight counts, and preview and import requests with an unsupported mode still return `400` without writes.
+- `./gradlew test`, `./gradlew checkstyleMain`, `./gradlew generateOpenApi`, `npm run api:types`, `npm run typecheck`, `npm test`, and `npm run build` pass.
 
 ## Optional: Specification changes
 
