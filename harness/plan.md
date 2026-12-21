@@ -150,7 +150,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | Ticket | Status | Specification | Done on | Tokens |
 | --- | --- | --- | --- | --- |
 | [Optimization-T1](tickets/done/Optimization-T1.md) | done | Run runner test files in parallel | 2026-12-21 | 18235897 |
-| [Optimization-T2](tickets/Optimization-T2.md) | to-do | Cache compiled Java harness gates |  |  |
+| [Optimization-T2](tickets/done/Optimization-T2.md) | done | Cache compiled Java harness gates | 2026-12-21 |  |
 | [Optimization-T3](tickets/Optimization-T3.md) | to-do | Report all out-of-scope paths in one commit-scope gate pass |  |  |
 
 ### Agents
