@@ -1,9 +1,198 @@
 // Public-CLI tests use unique temporary repositories and never touch real run data.
 import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { TRAILER, LIGHT, FULL, HANDOFF, sh, g, cli, write, fixture, begin, state, ok, fails, manualFixture, assertValidRunTimestamp, committedFullRun, approvalFor, humanAcceptanceRecord, finalizedManualRecord, mergedManualFixture, amendmentTicketText, humanRecordText, explicitAcceptanceRecord, captureRunEvidence, fullPassCommit, multiPassCommitted } from "./run-ticket-test-helpers.mjs";
+import { BASE, SCRIPT, TRAILER, LIGHT, FULL, HANDOFF, env, sh, g, cli, write, fixture, ticketText, begin, state, ok, fails, manualFixture, assertValidRunTimestamp, committedFullRun, approvalFor, humanAcceptanceRecord, finalizedManualRecord, mergedManualFixture, amendmentTicketText, humanRecordText, explicitAcceptanceRecord, captureRunEvidence, fullPassCommit, multiPassCommitted } from "./run-ticket-test-helpers.mjs";
+
+function shellQuote(value) {
+  return `'${String(value).replace(/'/g, "'\\''")}'`;
+}
+
+function writeExecutable(file, content) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, content, { mode: 0o755 });
+  fs.chmodSync(file, 0o755);
+}
+
+function findRealExecutable(name) {
+  for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
+    if (!dir) {
+      continue;
+    }
+    const candidate = path.join(dir, name);
+    try {
+      if (!fs.statSync(candidate).isFile()) {
+        continue;
+      }
+      fs.accessSync(candidate, fs.constants.X_OK);
+      return candidate;
+    } catch {
+      // Try the next PATH entry.
+    }
+  }
+  throw new Error(`cannot find ${name} on PATH`);
+}
+
+function createGateToolWrappers({
+  dir,
+  javacLog,
+  javaLog,
+  failFirstCompile = null,
+  failMessage = "",
+}) {
+  const realJava = findRealExecutable("java");
+  const realJavac = findRealExecutable("javac");
+  fs.mkdirSync(dir, { recursive: true });
+  const javacLines = [
+    "#!/bin/sh",
+    `printf '%s\\n' "$*" >> ${shellQuote(javacLog)}`,
+  ];
+  if (failFirstCompile) {
+    javacLines.push(
+      `case "$*" in`,
+      `  *"harness/gates/handoff-complete.java"*)`,
+      `    if [ ! -e ${shellQuote(failFirstCompile)} ]; then`,
+      `      : > ${shellQuote(failFirstCompile)}`,
+      `      printf '%s\\n' ${shellQuote(failMessage)} >&2`,
+      `      exit 1`,
+      `    fi`,
+      `    ;;`,
+      `esac`,
+    );
+  }
+  javacLines.push(
+    `if [ "$1" = "-version" ] && [ -n "$FAKE_JAVAC_VERSION" ]; then`,
+    `  printf '%s\\n' "$FAKE_JAVAC_VERSION"`,
+    `  exit 0`,
+    `fi`,
+    `exec ${shellQuote(realJavac)} "$@"`,
+  );
+  writeExecutable(path.join(dir, "javac"), `${javacLines.join("\n")}\n`);
+  const javaLines = [
+    "#!/bin/sh",
+    `printf '%s\\n' "$*" >> ${shellQuote(javaLog)}`,
+    `case " $* " in`,
+    `  *" -version "*)`,
+    `    if [ -n "$FAKE_JAVA_VERSION" ]; then`,
+    `      printf '%s\\n' "$FAKE_JAVA_VERSION" >&2`,
+    `      exit 0`,
+    `    fi`,
+    `    ;;`,
+    `esac`,
+    `exec ${shellQuote(realJava)} "$@"`,
+  ];
+  writeExecutable(path.join(dir, "java"), `${javaLines.join("\n")}\n`);
+  return { realJava, realJavac };
+}
+
+function runCli(fx, envOverride, args) {
+  const result = spawnSync(process.execPath, [SCRIPT, ...args], {
+    cwd: fx,
+    encoding: "utf8",
+    env: { ...env, ...envOverride },
+  });
+  return {
+    status: result.status,
+    out: (result.stdout ?? "") + (result.stderr ?? ""),
+    stdout: result.stdout ?? "",
+  };
+}
+
+function startWithEnv(fx, envOverride, id = "Dev-T1") {
+  const result = runCli(fx, envOverride, ["start", id]);
+  ok(result);
+  const match = /^run: (.+)$/m.exec(result.stdout);
+  assert.ok(match, result.out);
+  return match[1];
+}
+
+function runCliAsync(fx, envOverride, args) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [SCRIPT, ...args], {
+      cwd: fx,
+      env: { ...env, ...envOverride },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let out = "";
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (data) => {
+      out += data;
+    });
+    child.stderr.on("data", (data) => {
+      out += data;
+    });
+    child.on("error", (error) => {
+      resolve({ status: null, out: `${out}${error.message}`, stdout: "" });
+    });
+    child.on("close", (status) => {
+      resolve({ status, out, stdout: out });
+    });
+  });
+}
+
+function gateTempRoot() {
+  return fs.mkdtempSync(path.join(BASE, "gate-cache-"));
+}
+
+function gateCacheRoot(tmp) {
+  return path.join(tmp, "flightlog-gate-cache");
+}
+
+function cacheEntries(tmp) {
+  const root = gateCacheRoot(tmp);
+  return fs.existsSync(root) ? fs.readdirSync(root) : [];
+}
+
+function logLines(logPath, needle) {
+  if (!fs.existsSync(logPath)) {
+    return [];
+  }
+  return fs
+    .readFileSync(logPath, "utf8")
+    .split("\n")
+    .filter((line) => line.includes(needle));
+}
+
+function manualFixtureWithGates(gateOverrides) {
+  const fx = fixture({
+    ticket: ticketText("Dev-T1", "First", undefined),
+    gateOverrides,
+  });
+  g(fx, "switch", "-q", "-c", "Dev-T1");
+  const run = "harness/runs/Dev-T1-20261203-1250";
+  write(fx, `${run}/run.log`, "# Manual run\n\n");
+  write(fx, `${run}/allowances.txt`, "README.md\n");
+  return { fx, run };
+}
+
+function fixtureFiles(dir) {
+  const files = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === ".git") {
+      continue;
+    }
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...fixtureFiles(full));
+    } else {
+      files.push(full);
+    }
+  }
+  return files;
+}
+
+function customHandoffGate(token, label) {
+  return `class HandoffComplete {
+  public static void main(String[] args) {
+    System.out.println("OK: ${label} ${token}");
+  }
+}
+`;
+}
 
 test("tool record check validates complete full-lane run artifacts", () => {
   const { fx, run, implementation } = committedFullRun();
@@ -1500,4 +1689,563 @@ test("tool-revision-cycle-path-scope", () => {
   const intervening = g(fx, "rev-parse", "HEAD");
   assert.notEqual(intervening, baseline);
   assert.equal(state(fx, run).passes.length, 1);
+});
+
+test("gate compile cache compiles unchanged gate source once across CLI invocations", () => {
+  const token = crypto.randomBytes(8).toString("hex");
+  const { fx, run } = manualFixtureWithGates({
+    "handoff-complete": customHandoffGate(token, "cached handoff"),
+  });
+  const tmp = gateTempRoot();
+  const bin = path.join(tmp, "bin");
+  const javacLog = path.join(tmp, "javac.log");
+  createGateToolWrappers({
+    dir: bin,
+    javacLog,
+    javaLog: path.join(tmp, "java.log"),
+  });
+  const envOpts = { TMPDIR: tmp, PATH: `${bin}${path.delimiter}${env.PATH}` };
+  const expected = (pass) =>
+    `handoff-completeness gate pass ${pass}: java harness/gates/handoff-complete.java ${run}/handoff-${pass}.md; exit 0; output: OK: cached handoff ${token}`;
+  for (const pass of [1, 2]) {
+    write(fx, `${run}/handoff-${pass}.md`, HANDOFF);
+    const result = runCli(fx, envOpts, [
+      "manual-handoff-gate",
+      run,
+      String(pass),
+    ]);
+    ok(result);
+    assert.equal(result.stdout, `OK: ${expected(pass)}\n`);
+  }
+  const runLog = fs.readFileSync(path.join(fx, run, "run.log"), "utf8");
+  for (const pass of [1, 2]) {
+    assert.ok(
+      runLog
+        .split("\n")
+        .some((line) => /^- \S+ /.test(line) && line.endsWith(` ${expected(pass)}`)),
+      runLog,
+    );
+  }
+  assert.equal(
+    logLines(javacLog, "harness/gates/handoff-complete.java").length,
+    1,
+  );
+  assert.equal(logLines(javacLog, "-version").length, 2);
+});
+
+test("gate compile cache recompiles after a gate source change", () => {
+  const token = crypto.randomBytes(8).toString("hex");
+  const { fx, run } = manualFixtureWithGates({
+    "handoff-complete": customHandoffGate(token, "variant one"),
+  });
+  const tmp = gateTempRoot();
+  const bin = path.join(tmp, "bin");
+  const javacLog = path.join(tmp, "javac.log");
+  createGateToolWrappers({
+    dir: bin,
+    javacLog,
+    javaLog: path.join(tmp, "java.log"),
+  });
+  const envOpts = { TMPDIR: tmp, PATH: `${bin}${path.delimiter}${env.PATH}` };
+  const expected = (pass, label) =>
+    `handoff-completeness gate pass ${pass}: java harness/gates/handoff-complete.java ${run}/handoff-${pass}.md; exit 0; output: OK: ${label} ${token}`;
+  write(fx, `${run}/handoff-1.md`, HANDOFF);
+  const first = runCli(fx, envOpts, ["manual-handoff-gate", run, "1"]);
+  ok(first);
+  assert.equal(first.stdout, `OK: ${expected(1, "variant one")}\n`);
+
+  write(
+    fx,
+    "harness/gates/handoff-complete.java",
+    customHandoffGate(token, "variant two"),
+  );
+  write(fx, `${run}/handoff-2.md`, HANDOFF);
+  const second = runCli(fx, envOpts, ["manual-handoff-gate", run, "2"]);
+  ok(second);
+  assert.equal(second.stdout, `OK: ${expected(2, "variant two")}\n`);
+  const runLog = fs.readFileSync(path.join(fx, run, "run.log"), "utf8");
+  assert.ok(runLog.includes(expected(1, "variant one")));
+  assert.ok(runLog.includes(expected(2, "variant two")));
+  assert.ok(!runLog.includes(expected(2, "variant one")));
+  assert.equal(
+    logLines(javacLog, "harness/gates/handoff-complete.java").length,
+    2,
+  );
+
+  const entry = g(fx, "rev-parse", "HEAD");
+  write(fx, "README.md", "# Implementation\n");
+  g(fx, "add", "README.md");
+  g(fx, "commit", "-q", "-m", "implement");
+  const final = g(fx, "rev-parse", "HEAD");
+  ok(runCli(fx, envOpts, ["manual-manifest", run, "1", entry, final]));
+  let manifestLog = fs.readFileSync(path.join(fx, run, "run.log"), "utf8");
+  assert.ok(
+    manifestLog.includes(
+      `implementation commit-scope gate pass 1: java harness/gates/commit-scope.java ${run}/changed-paths-1.txt ${run}/allowances.txt; exit 0; OK: commit scope clean`,
+    ),
+    manifestLog,
+  );
+
+  write(fx, "harness/roles/forbidden.md", "out of scope\n");
+  g(fx, "add", "harness/roles/forbidden.md");
+  g(fx, "commit", "-q", "-m", "out of scope");
+  const forbiddenFinal = g(fx, "rev-parse", "HEAD");
+  fails(
+    runCli(fx, envOpts, [
+      "manual-manifest",
+      run,
+      "2",
+      final,
+      forbiddenFinal,
+    ]),
+    /commit-scope gate failed; manifest retained: FAIL: out-of-scope path: harness\/roles\/forbidden\.md/,
+  );
+  manifestLog = fs.readFileSync(path.join(fx, run, "run.log"), "utf8");
+  assert.ok(
+    manifestLog.includes(
+      `implementation commit-scope gate pass 2: java harness/gates/commit-scope.java ${run}/changed-paths-2.txt ${run}/allowances.txt; exit 1; FAIL: out-of-scope path: harness/roles/forbidden.md`,
+    ),
+    manifestLog,
+  );
+
+  write(fx, "backend/src/main/java/Old.java", "class Old { int changed; }\n");
+  g(fx, "add", "backend/src/main/java/Old.java");
+  g(fx, "commit", "-q", "-m", "built-in path");
+  const builtInFinal = g(fx, "rev-parse", "HEAD");
+  ok(
+    runCli(fx, envOpts, [
+      "manual-manifest",
+      run,
+      "3",
+      forbiddenFinal,
+      builtInFinal,
+    ]),
+  );
+  manifestLog = fs.readFileSync(path.join(fx, run, "run.log"), "utf8");
+  assert.ok(
+    manifestLog.includes(
+      `implementation commit-scope gate pass 3: java harness/gates/commit-scope.java ${run}/changed-paths-3.txt ${run}/allowances.txt; exit 0; OK: commit scope clean`,
+    ),
+    manifestLog,
+  );
+});
+
+test("gate compile cache recompiles after a Java runtime identity change", () => {
+  const token = crypto.randomBytes(8).toString("hex");
+  const { fx, run } = manualFixtureWithGates({
+    "handoff-complete": customHandoffGate(token, "identity"),
+  });
+  const tmp = gateTempRoot();
+  const bin = path.join(tmp, "bin");
+  const javacLog = path.join(tmp, "javac.log");
+  createGateToolWrappers({
+    dir: bin,
+    javacLog,
+    javaLog: path.join(tmp, "java.log"),
+  });
+  const baseEnv = { TMPDIR: tmp, PATH: `${bin}${path.delimiter}${env.PATH}` };
+  const changedEnv = {
+    ...baseEnv,
+    FAKE_JAVA_VERSION: `openjdk version "99.0.0-${token}"`,
+    FAKE_JAVAC_VERSION: `javac 99.0.0-${token}`,
+  };
+  const expected = (pass, envName) =>
+    `handoff-completeness gate pass ${pass}: java harness/gates/handoff-complete.java ${run}/handoff-${pass}.md; exit 0; output: OK: identity ${token}`;
+  write(fx, `${run}/handoff-1.md`, HANDOFF);
+  const first = runCli(fx, baseEnv, ["manual-handoff-gate", run, "1"]);
+  ok(first);
+  assert.equal(first.stdout, `OK: ${expected(1)}\n`);
+  assert.equal(
+    logLines(javacLog, "harness/gates/handoff-complete.java").length,
+    1,
+  );
+
+  write(fx, `${run}/handoff-2.md`, HANDOFF);
+  const second = runCli(fx, changedEnv, ["manual-handoff-gate", run, "2"]);
+  ok(second);
+  assert.equal(second.stdout, `OK: ${expected(2)}\n`);
+  assert.equal(
+    logLines(javacLog, "harness/gates/handoff-complete.java").length,
+    2,
+  );
+
+  write(fx, `${run}/handoff-3.md`, HANDOFF);
+  const third = runCli(fx, changedEnv, ["manual-handoff-gate", run, "3"]);
+  ok(third);
+  assert.equal(third.stdout, `OK: ${expected(3)}\n`);
+  assert.equal(
+    logLines(javacLog, "harness/gates/handoff-complete.java").length,
+    2,
+  );
+});
+
+test("gate compile cache fails closed on compile failure or missing javac", () => {
+  const token = crypto.randomBytes(8).toString("hex");
+  const failMessage = `error: simulated compile failure ${token}`;
+  const first = manualFixtureWithGates({
+    "handoff-complete": customHandoffGate(token, "recovered"),
+  });
+  const tmp = gateTempRoot();
+  const bin = path.join(tmp, "bin");
+  const javacLog = path.join(tmp, "javac.log");
+  const failMarker = path.join(tmp, "fail-first-compile");
+  createGateToolWrappers({
+    dir: bin,
+    javacLog,
+    javaLog: path.join(tmp, "java.log"),
+    failFirstCompile: failMarker,
+    failMessage,
+  });
+  const envOpts = { TMPDIR: tmp, PATH: `${bin}${path.delimiter}${env.PATH}` };
+  write(first.fx, `${first.run}/handoff-1.md`, HANDOFF);
+  const failed = runCli(first.fx, envOpts, [
+    "manual-handoff-gate",
+    first.run,
+    "1",
+  ]);
+  assert.notEqual(failed.status, 0, failed.out);
+  assert.match(
+    failed.out,
+    new RegExp(
+      `handoff-completeness gate failed \\(exit 1\\); ${failMessage.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`,
+    ),
+  );
+  const failedLog = fs.readFileSync(
+    path.join(first.fx, first.run, "run.log"),
+    "utf8",
+  );
+  assert.ok(
+    failedLog.includes(
+      `handoff-completeness gate pass 1: java harness/gates/handoff-complete.java ${first.run}/handoff-1.md; exit 1; output: ${failMessage}`,
+    ),
+    failedLog,
+  );
+  assert.deepEqual(cacheEntries(tmp), []);
+  assert.equal(
+    logLines(javacLog, "harness/gates/handoff-complete.java").length,
+    1,
+  );
+
+  write(first.fx, `${first.run}/handoff-2.md`, HANDOFF);
+  const retried = runCli(first.fx, envOpts, [
+    "manual-handoff-gate",
+    first.run,
+    "2",
+  ]);
+  ok(retried);
+  assert.match(retried.out, /exit 0; output: OK: recovered /);
+  assert.equal(
+    logLines(javacLog, "harness/gates/handoff-complete.java").length,
+    2,
+  );
+  const recoveredEntries = cacheEntries(tmp);
+  assert.equal(recoveredEntries.length, 1, recoveredEntries.join(","));
+  assert.ok(
+    fs.statSync(
+      path.join(
+        gateCacheRoot(tmp),
+        recoveredEntries[0],
+        "HandoffComplete.class",
+      ),
+    ).size > 0,
+  );
+
+  const second = manualFixtureWithGates({
+    "handoff-complete": customHandoffGate(
+      crypto.randomBytes(8).toString("hex"),
+      "missing javac",
+    ),
+  });
+  const missingTmp = gateTempRoot();
+  const isolatedBin = path.join(missingTmp, "bin");
+  const realJava = findRealExecutable("java");
+  const realGit = findRealExecutable("git");
+  writeExecutable(
+    path.join(isolatedBin, "java"),
+    `#!/bin/sh\nexec ${shellQuote(realJava)} "$@"\n`,
+  );
+  writeExecutable(
+    path.join(isolatedBin, "git"),
+    `#!/bin/sh\nexec ${shellQuote(realGit)} "$@"\n`,
+  );
+  write(second.fx, `${second.run}/handoff-1.md`, HANDOFF);
+  const missing = runCli(second.fx, { TMPDIR: missingTmp, PATH: isolatedBin }, [
+    "manual-handoff-gate",
+    second.run,
+    "1",
+  ]);
+  assert.notEqual(missing.status, 0, missing.out);
+  assert.match(
+    missing.out,
+    /handoff-completeness gate failed \(exit unavailable\); .*ENOENT/,
+  );
+  const missingLog = fs.readFileSync(
+    path.join(second.fx, second.run, "run.log"),
+    "utf8",
+  );
+  assert.match(
+    missingLog,
+    /handoff-completeness gate pass 1: java harness\/gates\/handoff-complete\.java .*; exit unavailable; output: .*ENOENT/,
+  );
+  assert.deepEqual(cacheEntries(missingTmp), []);
+});
+
+test("gate compile cache publishes safely under concurrent invocations", async () => {
+  const token = crypto.randomBytes(8).toString("hex");
+  const gate = customHandoffGate(token, "parallel");
+  const tmp = gateTempRoot();
+  const bin = path.join(tmp, "bin");
+  const javacLog = path.join(tmp, "javac.log");
+  createGateToolWrappers({
+    dir: bin,
+    javacLog,
+    javaLog: path.join(tmp, "java.log"),
+  });
+  const envOpts = { TMPDIR: tmp, PATH: `${bin}${path.delimiter}${env.PATH}` };
+  const fixtures = Array.from({ length: 4 }, () =>
+    manualFixtureWithGates({ "handoff-complete": gate }),
+  );
+  for (const { fx, run } of fixtures) {
+    write(fx, `${run}/handoff-1.md`, HANDOFF);
+  }
+  const results = await Promise.all(
+    fixtures.map(({ fx, run }) =>
+      runCliAsync(fx, envOpts, ["manual-handoff-gate", run, "1"]),
+    ),
+  );
+  for (const result of results) {
+    ok(result);
+    assert.equal(
+      result.stdout,
+      `OK: handoff-completeness gate pass 1: java harness/gates/handoff-complete.java harness/runs/Dev-T1-20261203-1250/handoff-1.md; exit 0; output: OK: parallel ${token}\n`,
+    );
+  }
+  const entries = cacheEntries(tmp);
+  assert.equal(entries.length, 1, entries.join(","));
+  assert.ok(!entries[0].startsWith(".tmp-"));
+  assert.ok(!entries[0].includes(".stale-"));
+  const entry = path.join(gateCacheRoot(tmp), entries[0]);
+  assert.ok(fs.statSync(path.join(entry, "HandoffComplete.class")).size > 0);
+  assert.ok(fs.statSync(path.join(entry, ".complete")).isFile());
+  const compileCount = logLines(
+    javacLog,
+    "harness/gates/handoff-complete.java",
+  ).length;
+  assert.ok(compileCount >= 1);
+
+  const { fx, run } = fixtures[0];
+  write(fx, `${run}/handoff-2.md`, HANDOFF);
+  const later = await runCliAsync(fx, envOpts, [
+    "manual-handoff-gate",
+    run,
+    "2",
+  ]);
+  ok(later);
+  assert.match(later.stdout, /exit 0; output: OK: parallel /);
+  assert.equal(
+    logLines(javacLog, "harness/gates/handoff-complete.java").length,
+    compileCount,
+  );
+});
+
+test("gate compile cache never caches results and runs the gate on every hit", () => {
+  const { fx, run } = manualFixture();
+  const tmp = gateTempRoot();
+  const bin = path.join(tmp, "bin");
+  const javacLog = path.join(tmp, "javac.log");
+  const javaLog = path.join(tmp, "java.log");
+  createGateToolWrappers({ dir: bin, javacLog, javaLog });
+  const envOpts = { TMPDIR: tmp, PATH: `${bin}${path.delimiter}${env.PATH}` };
+  write(fx, `${run}/handoff-1.md`, HANDOFF);
+  const first = runCli(fx, envOpts, ["manual-handoff-gate", run, "1"]);
+  ok(first);
+  assert.match(first.out, /exit 0; output: OK: handoff note complete/);
+  const firstLog = fs.readFileSync(path.join(fx, run, "run.log"), "utf8");
+  assert.ok(
+    firstLog.includes(
+      `handoff-completeness gate pass 1: java harness/gates/handoff-complete.java ${run}/handoff-1.md; exit 0; output: OK: handoff note complete`,
+    ),
+    firstLog,
+  );
+
+  write(fx, `${run}/handoff-2.md`, "## What's uncertain\nIncomplete.\n");
+  const second = runCli(fx, envOpts, ["manual-handoff-gate", run, "2"]);
+  assert.equal(second.status, 1, second.out);
+  assert.match(
+    second.out,
+    /handoff-completeness gate failed \(exit 1\); FAIL: expected exactly these level-two headings in order: \[## What was done, ## What was verified, ## What's uncertain\]; found: \[## What's uncertain\]/,
+  );
+  const secondLog = fs.readFileSync(path.join(fx, run, "run.log"), "utf8");
+  assert.ok(
+    secondLog.includes(
+      `handoff-completeness gate pass 2: java harness/gates/handoff-complete.java ${run}/handoff-2.md; exit 1; output: FAIL: expected exactly these level-two headings in order: [## What was done, ## What was verified, ## What's uncertain]; found: [## What's uncertain]`,
+    ),
+    secondLog,
+  );
+  assert.equal(
+    logLines(javacLog, "harness/gates/handoff-complete.java").length,
+    1,
+  );
+  assert.equal(logLines(javaLog, "HandoffComplete").length, 2);
+});
+
+test("cached gate invocations preserve output, logs, scope decisions and repository fingerprint", () => {
+  const tmp = gateTempRoot();
+  const envOpts = { TMPDIR: tmp };
+  const profile = {
+    ...FULL,
+    checks: [
+      { cwd: ".", argv: ["node", "-e", "console.log('profile-check-ok')"] },
+    ],
+  };
+  const fx = fixture({ profile });
+  const run = startWithEnv(fx, envOpts);
+  const runLog = fs.readFileSync(path.join(fx, run, "run.log"), "utf8");
+  assert.match(
+    runLog,
+    /^- \S+ preflight 1 started: java harness\/gates\/preflight\.java main$/m,
+  );
+  assert.match(runLog, /^- \S+ preflight 1 completed: OK$/m);
+  assert.match(
+    runLog,
+    /^- \S+ preflight 2 started: java harness\/gates\/preflight\.java Dev-T1$/m,
+  );
+  assert.match(runLog, /^- \S+ preflight 2 completed: OK$/m);
+
+  write(fx, "README.md", "# Accepted implementation\n");
+  ok(runCli(fx, envOpts, ["check", run]));
+  assert.equal(state(fx, run).check.ok, true);
+  const checkDir = path.join(fx, run, "check-1");
+  const profileLog = fs.readFileSync(
+    path.join(checkDir, "02-profile-1.log"),
+    "utf8",
+  );
+  assert.ok(
+    profileLog.startsWith(
+      `cwd: .\ncommand: ["node","-e","console.log('profile-check-ok')"]\nexit: 0\nsignal: \nerror: \n`,
+    ),
+    profileLog,
+  );
+  const diffLog = fs.readFileSync(
+    path.join(checkDir, "03-git-diff-check.log"),
+    "utf8",
+  );
+  assert.ok(
+    diffLog.startsWith(
+      `cwd: .\ncommand: ["git","diff","--check"]\nexit: 0\n`,
+    ),
+    diffLog,
+  );
+  const statusBefore = g(fx, "status", "--porcelain");
+  ok(runCli(fx, envOpts, ["check", run]));
+  assert.equal(g(fx, "status", "--porcelain"), statusBefore);
+  assert.equal(
+    fixtureFiles(fx).filter(
+      (file) =>
+        file.endsWith(".class") || path.basename(file) === ".complete",
+    ).length,
+    0,
+  );
+  assert.ok(fs.existsSync(gateCacheRoot(tmp)));
+  assert.ok(!fs.existsSync(path.join(fx, "flightlog-gate-cache")));
+
+  const dirty = fixture({ profile: FULL });
+  write(dirty, "README.md", "# Dirty\n");
+  const dirtyStart = runCli(dirty, envOpts, ["start", "Dev-T1"]);
+  assert.notEqual(dirtyStart.status, 0, dirtyStart.out);
+  assert.match(
+    dirtyStart.out,
+    /preflight failed on main: FAIL: working tree is not clean/,
+  );
+
+  const { fx: manualFx, run: manualRun } = manualFixture();
+  write(manualFx, `${manualRun}/handoff-1.md`, HANDOFF);
+  ok(runCli(manualFx, envOpts, ["manual-handoff-gate", manualRun, "1"]));
+  let manualLog = fs.readFileSync(
+    path.join(manualFx, manualRun, "run.log"),
+    "utf8",
+  );
+  assert.ok(
+    manualLog.includes(
+      `handoff-completeness gate pass 1: java harness/gates/handoff-complete.java ${manualRun}/handoff-1.md; exit 0; output: OK: handoff note complete`,
+    ),
+    manualLog,
+  );
+  const manualStatus = g(manualFx, "status", "--porcelain");
+  write(
+    manualFx,
+    `${manualRun}/handoff-2.md`,
+    "## What's uncertain\nIncomplete.\n",
+  );
+  fails(
+    runCli(manualFx, envOpts, ["manual-handoff-gate", manualRun, "2"]),
+    /handoff-completeness gate failed \(exit 1\); FAIL: expected exactly these level-two headings in order: \[## What was done, ## What was verified, ## What's uncertain\]; found: \[## What's uncertain\]/,
+  );
+  assert.equal(g(manualFx, "status", "--porcelain"), manualStatus);
+  manualLog = fs.readFileSync(
+    path.join(manualFx, manualRun, "run.log"),
+    "utf8",
+  );
+  assert.ok(
+    manualLog.includes(
+      `handoff-completeness gate pass 2: java harness/gates/handoff-complete.java ${manualRun}/handoff-2.md; exit 1; output: FAIL: expected exactly these level-two headings in order: [## What was done, ## What was verified, ## What's uncertain]; found: [## What's uncertain]`,
+    ),
+    manualLog,
+  );
+
+  const entry = g(manualFx, "rev-parse", "HEAD");
+  write(manualFx, "README.md", "# Implementation\n");
+  g(manualFx, "add", "README.md");
+  g(manualFx, "commit", "-q", "-m", "implement");
+  const final = g(manualFx, "rev-parse", "HEAD");
+  ok(
+    runCli(manualFx, envOpts, [
+      "manual-manifest",
+      manualRun,
+      "1",
+      entry,
+      final,
+    ]),
+  );
+  manualLog = fs.readFileSync(
+    path.join(manualFx, manualRun, "run.log"),
+    "utf8",
+  );
+  assert.ok(
+    manualLog.includes(
+      `implementation commit-scope gate pass 1: java harness/gates/commit-scope.java ${manualRun}/changed-paths-1.txt ${manualRun}/allowances.txt; exit 0; OK: commit scope clean`,
+    ),
+    manualLog,
+  );
+  write(manualFx, "harness/roles/forbidden.md", "out of scope\n");
+  g(manualFx, "add", "harness/roles/forbidden.md");
+  g(manualFx, "commit", "-q", "-m", "out of scope");
+  const forbidden = g(manualFx, "rev-parse", "HEAD");
+  fails(
+    runCli(manualFx, envOpts, [
+      "manual-manifest",
+      manualRun,
+      "2",
+      final,
+      forbidden,
+    ]),
+    /commit-scope gate failed; manifest retained: FAIL: out-of-scope path: harness\/roles\/forbidden\.md/,
+  );
+  manualLog = fs.readFileSync(
+    path.join(manualFx, manualRun, "run.log"),
+    "utf8",
+  );
+  assert.ok(
+    manualLog.includes(
+      `implementation commit-scope gate pass 2: java harness/gates/commit-scope.java ${manualRun}/changed-paths-2.txt ${manualRun}/allowances.txt; exit 1; FAIL: out-of-scope path: harness/roles/forbidden.md`,
+    ),
+    manualLog,
+  );
+  assert.equal(
+    fixtureFiles(manualFx).filter(
+      (file) =>
+        file.endsWith(".class") || path.basename(file) === ".complete",
+    ).length,
+    0,
+  );
 });

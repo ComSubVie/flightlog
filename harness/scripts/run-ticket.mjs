@@ -628,8 +628,232 @@ function assertExactProfileCase(paths) {
 
 // ---------- gates ----------
 
+const GATE_SOURCES = new Map([
+  ["harness/gates/commit-scope.java", "CommitScope"],
+  ["harness/gates/preflight.java", "Preflight"],
+  ["harness/gates/handoff-complete.java", "HandoffComplete"],
+]);
+const GATE_CACHE_ROOT = path.join(os.tmpdir(), "flightlog-gate-cache");
+
+function findExecutableOnPath(name) {
+  const entries = (process.env.PATH ?? "").split(path.delimiter);
+  for (const entry of entries) {
+    if (!entry) {
+      continue;
+    }
+    const candidate = path.join(entry, name);
+    try {
+      if (!fs.statSync(candidate).isFile()) {
+        continue;
+      }
+      fs.accessSync(candidate, fs.constants.X_OK);
+      return candidate;
+    } catch {
+      // Try the next PATH entry.
+    }
+  }
+  return null;
+}
+
+let gateRuntimeCache = { pathValue: null, value: null };
+
+function gateRuntimeIdentity() {
+  const pathValue = process.env.PATH ?? "";
+  if (gateRuntimeCache.pathValue === pathValue) {
+    return gateRuntimeCache.value;
+  }
+  const javaPath = findExecutableOnPath("java");
+  const javacPath = findExecutableOnPath("javac");
+  const javaProbe = run("java", ["-version"]);
+  let value;
+  if (javaProbe.error) {
+    value = { error: javaProbe };
+  } else {
+    const javacProbe = javacPath
+      ? run("javac", ["-version"])
+      : { status: null, signal: null, error: null, stdout: "", stderr: "" };
+    value = {
+      identity: sha256(
+        [
+          `java-path:${javaPath ?? ""}`,
+          `java-status:${javaProbe.status}`,
+          `java-stdout:${javaProbe.stdout}`,
+          `java-stderr:${javaProbe.stderr}`,
+          `javac-path:${javacPath ?? ""}`,
+          `javac-status:${javacProbe.status}`,
+          `javac-stdout:${javacProbe.stdout}`,
+          `javac-stderr:${javacProbe.stderr}`,
+          `javac-error:${javacProbe.error ? (javacProbe.error.code ?? javacProbe.error.message) : ""}`,
+        ].join("\0"),
+      ),
+    };
+  }
+  gateRuntimeCache = { pathValue, value };
+  return value;
+}
+
+function gateEntryComplete(dir, mainClass) {
+  try {
+    if (!fs.statSync(dir).isDirectory()) {
+      return false;
+    }
+    const marker = fs.statSync(path.join(dir, ".complete"));
+    const main = fs.statSync(path.join(dir, `${mainClass}.class`));
+    return marker.isFile() && main.isFile() && main.size > 0;
+  } catch {
+    return false;
+  }
+}
+
+function failedGateResult(message, error) {
+  return {
+    status: 1,
+    signal: null,
+    error,
+    stdout: "",
+    stderr: message,
+  };
+}
+
+function publishGateEntry(tmpDir, entryDir, mainClass) {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    try {
+      fs.renameSync(tmpDir, entryDir);
+      return;
+    } catch (error) {
+      if (!["EEXIST", "ENOTEMPTY", "EPERM", "EACCES"].includes(error.code)) {
+        throw error;
+      }
+    }
+    if (gateEntryComplete(entryDir, mainClass)) {
+      return;
+    }
+    const stale = `${entryDir}.stale-${process.pid}-${crypto.randomBytes(6).toString("hex")}`;
+    try {
+      fs.renameSync(entryDir, stale);
+    } catch (error) {
+      if (error.code === "ENOENT") {
+        continue;
+      }
+      throw error;
+    }
+    if (gateEntryComplete(stale, mainClass)) {
+      try {
+        fs.renameSync(stale, entryDir);
+      } catch (error) {
+        if (!["EEXIST", "ENOTEMPTY"].includes(error.code)) {
+          fs.rmSync(stale, { recursive: true, force: true });
+          throw error;
+        }
+      }
+    }
+    fs.rmSync(stale, { recursive: true, force: true });
+  }
+  throw new Error(`could not publish gate cache entry: ${entryDir}`);
+}
+
+function compileGate(gateRel, key, mainClass, entryDir) {
+  fs.mkdirSync(GATE_CACHE_ROOT, { recursive: true });
+  const tmpDir = fs.mkdtempSync(
+    path.join(GATE_CACHE_ROOT, `.tmp-${key.slice(0, 12)}-${process.pid}-`),
+  );
+  try {
+    const result = run("javac", ["-d", tmpDir, gateRel]);
+    if (result.error || result.status !== 0) {
+      return {
+        ok: false,
+        result: {
+          status: result.status,
+          signal: result.signal,
+          error: result.error,
+          stdout: result.stdout,
+          stderr:
+            result.stderr ||
+            result.stdout ||
+            (result.error ? result.error.message : ""),
+        },
+      };
+    }
+    const mainClassFile = path.join(tmpDir, `${mainClass}.class`);
+    const stat = fs.lstatSync(mainClassFile, { throwIfNoEntry: false });
+    if (!stat?.isFile() || stat.size === 0) {
+      return {
+        ok: false,
+        result: failedGateResult(
+          `FAIL: javac did not compile ${mainClass}.class from ${gateRel}`,
+        ),
+      };
+    }
+    fs.writeFileSync(
+      path.join(tmpDir, ".complete"),
+      `${key} ${mainClass}\n`,
+    );
+    publishGateEntry(tmpDir, entryDir, mainClass);
+    return { ok: true };
+  } catch (error) {
+    return {
+      ok: false,
+      result: failedGateResult(
+        `FAIL: gate compile cache failed: ${error.message}`,
+        error,
+      ),
+    };
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+// Runs a gate from its current source bytes through a content-addressed compiled-class cache.
+// Gate results, outputs and exit codes are never cached; every call starts the gate JVM.
+function cachedGate(gateRel, args) {
+  const mainClass = GATE_SOURCES.get(gateRel);
+  if (!mainClass) {
+    return failedGateResult(`FAIL: unknown gate source: ${gateRel}`);
+  }
+  let source;
+  try {
+    const gatePath = path.join(ROOT, gateRel);
+    if (!fs.statSync(gatePath).isFile()) {
+      return failedGateResult(
+        `FAIL: gate source is missing or unreadable: ${gateRel}`,
+      );
+    }
+    source = fs.readFileSync(gatePath);
+  } catch (error) {
+    return failedGateResult(
+      `FAIL: gate source is missing or unreadable: ${gateRel}: ${error.message}`,
+    );
+  }
+  const runtime = gateRuntimeIdentity();
+  if (runtime.error) {
+    return {
+      status: runtime.error.status,
+      signal: runtime.error.signal,
+      error: runtime.error.error,
+      stdout: runtime.error.stdout,
+      stderr: runtime.error.stderr,
+    };
+  }
+  const key = sha256(
+    Buffer.concat([
+      source,
+      Buffer.from(
+        `\0gate:${gateRel}\0class:${mainClass}\0runtime:${runtime.identity}`,
+      ),
+    ]),
+  );
+  const entryDir = path.join(GATE_CACHE_ROOT, key);
+  if (!gateEntryComplete(entryDir, mainClass)) {
+    const compiled = compileGate(gateRel, key, mainClass, entryDir);
+    if (!compiled.ok) {
+      return compiled.result;
+    }
+  }
+  return run("java", ["-cp", entryDir, mainClass, ...args]);
+}
+
 function javaGate(script, args) {
-  const result = run("java", [`harness/gates/${script}`, ...args]);
+  const result = cachedGate(`harness/gates/${script}`, args);
   return {
     ok: result.status === 0,
     text: (result.stdout + result.stderr).trim(),
@@ -660,8 +884,7 @@ function gateScope(paths) {
     const allowed = [];
     for (;;) {
       fs.writeFileSync(allowances, allowed.map((p) => `${p}\n`).join(""));
-      const result = run("java", [
-        "harness/gates/commit-scope.java",
+      const result = cachedGate("harness/gates/commit-scope.java", [
         changed,
         allowances,
       ]);
@@ -792,7 +1015,7 @@ function probeGateExtension(entry) {
     fs.writeFileSync(empty, "");
     fs.writeFileSync(declared, `${entry}\n`);
     const probe = (allowances) => {
-      const result = run("java", [GATE, changed, allowances]);
+      const result = cachedGate(GATE, [changed, allowances]);
       return {
         ok: !result.error && result.status === 0,
         text: (result.stdout + result.stderr || String(result.error ?? "")).trim(),
@@ -2053,7 +2276,7 @@ function manualHandoffGate(arg, pass) {
   const handoff = `${ctx.rel}/handoff-${pass}.md`;
   readRegular(handoff);
   const gateArgs = ["harness/gates/handoff-complete.java", handoff];
-  const result = run("java", gateArgs);
+  const result = cachedGate(gateArgs[0], [handoff]);
   const output = (result.stdout + result.stderr || String(result.error)).trim();
   const exit = result.status ?? "unavailable";
   const message =
@@ -2119,8 +2342,7 @@ function manualManifest(arg, pass, entry, final) {
   );
   const manifestRel = path.relative(ROOT, manifest);
   const allowancesRel = path.relative(ROOT, allowances);
-  const result = run("java", [
-    "harness/gates/commit-scope.java",
+  const result = cachedGate("harness/gates/commit-scope.java", [
     manifestRel,
     allowancesRel,
   ]);
