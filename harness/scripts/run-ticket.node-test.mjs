@@ -1977,6 +1977,63 @@ test("failed checks keep logs, invalidate state, and cannot use missing commands
   fails(cli(gradle, "check", run3), /outside the profile paths: backend\/FAIL/);
 });
 
+test("declared profile checks run before automatic frontend checks", () => {
+  const marker = "harness/runs/profile-before-frontend";
+  const profile = {
+    ...FULL,
+    paths: ["frontend/package.json", "frontend/src/App.vue"],
+    checks: [
+      {
+        cwd: ".",
+        argv: [
+          "node",
+          "-e",
+          `require("node:fs").writeFileSync("${marker}","ran")`,
+        ],
+      },
+      {
+        cwd: ".",
+        argv: [
+          "node",
+          "-e",
+          `if(!require("node:fs").existsSync("${marker}"))process.exit(7)`,
+        ],
+      },
+    ],
+  };
+  const fx = fixture({ profile });
+  const run = begin(fx);
+  write(
+    fx,
+    "frontend/package.json",
+    JSON.stringify({
+      scripts: {
+        typecheck: "echo tc",
+        test: `node -e "if(!require('node:fs').existsSync('../${marker}'))process.exit(5);console.log('t')"`,
+        build: "echo b",
+      },
+    }),
+  );
+  write(fx, "frontend/src/App.vue", "<template />\n");
+  ok(cli(fx, "check", run));
+  const logs = fs.readdirSync(path.join(fx, run, "check-1")).sort();
+  assert.deepEqual(logs, [
+    "01-profile-1.log",
+    "02-profile-2.log",
+    "03-frontend-typecheck.log",
+    "04-frontend-test.log",
+    "05-frontend-build.log",
+    "06-git-diff-check.log",
+    "07-git-diff-cached-check.log",
+    "08-git-diff-baseline-check.log",
+  ]);
+  const profileOne = fs.readFileSync(
+    path.join(fx, run, "check-1", "01-profile-1.log"),
+    "utf8",
+  );
+  assert.match(profileOne, /exit: 0/);
+});
+
 test("a failed rerun invalidates a prior successful check", () => {
   const profile = {
     ...LIGHT,

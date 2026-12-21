@@ -204,7 +204,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Agent-T92](tickets/done/Agent-T92.md) | done | Record owner decisions on check reports, learning declarations, and model comparisons | 2026-12-21 | 6546747 |
 | [Agent-T93](tickets/Agent-T93.md) | to-do | Update Orchestrator tool-managed run inputs and run-log procedures |  |  |
 | [Agent-T94](tickets/Agent-T94.md) | to-do | Document manual-run status and learning-topic closeout procedures |  |  |
-| [Agent-T95](tickets/Agent-T95.md) | to-do | Run declared profile checks before automatic module checks |  |  |
+| [Agent-T95](tickets/done/Agent-T95.md) | done | Run declared profile checks before automatic module checks | 2026-12-21 |  |
 | [Agent-T96](tickets/Agent-T96.md) | to-do | Validate learning declarations and tool-managed check evidence |  |  |
 | [Agent-T97](tickets/Agent-T97.md) | to-do | Clarify split-ticket sizing and diagram-change acceptance rules |  |  |
 | [Agent-T98](tickets/Agent-T98.md) | to-do | Align formatter verification and merge commit message rules |  |  |
