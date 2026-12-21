@@ -209,7 +209,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Agent-T94](tickets/Agent-T94.md) | to-do | Document manual-run status and learning-topic closeout procedures |  |  |
 | [Agent-T95](tickets/done/Agent-T95.md) | done | Run declared profile checks before automatic module checks | 2026-12-21 | 8501065 |
 | [Agent-T96](tickets/Agent-T96.md) | to-do | Validate learning declarations and tool-managed check evidence |  |  |
-| [Agent-T97](tickets/Agent-T97.md) | to-do | Clarify split-ticket sizing and diagram-change acceptance rules |  |  |
+| [Agent-T97](tickets/done/Agent-T97.md) | done | Clarify split-ticket sizing and diagram-change acceptance rules | 2026-12-21 |  |
 | [Agent-T98](tickets/Agent-T98.md) | to-do | Align formatter verification and merge commit message rules |  |  |
 | [Agent-T99](tickets/Agent-T99.md) | to-do | Harden bounded audit command evidence and exclusion rules |  |  |
 | [Agent-T100](tickets/Agent-T100.md) | to-do | Align recurring Compliance check definitions and follow-up repair rules |  |  |
