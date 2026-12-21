@@ -17,6 +17,8 @@ Role files own detailed agent behavior; agent wrappers identify the role and mus
 1. Every agent wrapper has valid frontmatter and references an existing, correctly named role contract; role-only agents have discoverable wrappers. The Orchestrator wrapper hint accepts a ticket ID with starting/merge-target branch, or one or more Compliance check IDs in supplied order with a starting branch.
 2. Orchestrator commands and preflight requirements match the actual Java gate and Gradle/Node project toolchain. Execution profiles route eligible tickets to the lightweight lane without a separate evaluation. Full-lane tickets retain independent evaluation. Recurring Compliance audits use the Auditor without independent evaluation. Shared lifecycle commands preserve these boundaries.
 3. Plan ticket links, ticket locations, statuses, and check links resolve and use the defined status vocabulary.
+   - Every one-off plan row has the same cells as its table header, including the trailing `Tokens` cell where the header has it, and role instructions that tell a role how to add a plan row name the current column set.
+   - The `Specification` description cell is a navigation label, so a row is consistent when its link resolves and its title ID matches the row ID, and a description that differs from the current ticket heading is not a finding.
 4. The ticket template requires bounded intent, measurable tests, project checks, manual verification when applicable, and exact additional scope-gate paths.
 5. The commit-scope gate rejects undeclared paths and accepts only exact, supported ticket-declared paths outside its built-in allowlist.
 6. Learner instructions and lesson template agree on run-specific paths, evidence, owning documents, and the no-proposals form.

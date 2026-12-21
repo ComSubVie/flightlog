@@ -8,6 +8,7 @@ Project documentation can become stale, orphaned, contradictory, or detached fro
 
 - `README.md`, `CLAUDE.md` when present, `docs/SPEC.md`, `backend/SPEC.md`, `frontend/SPEC.md`, `backend/DEV-GUIDELINES.md`, and `frontend/DEV-GUIDELINES.md`.
 - `harness/plan.md`, open and completed ticket specifications, `harness/checks/`, `harness/roles/`, and `harness/templates/`.
+- Every other tracked authored Markdown file outside the excluded `docs/user-guide/` subtree is in scope, including `docs/architecture.md`, `docs/user-guide-content/*.md`, `backend/README.md`, `frontend/README.md`, `tools/README.md`, `harness/README.md`, `harness/commit-messages.md`, and `harness/token-usage-backlog.md`.
 - The source and build manifests needed to verify claims about named features, paths, commands, and generated artifacts; use version history only to support specific staleness comparisons.
 - Exclude archived runs and lessons from broad marker, orphan, and staleness scans. Inspect an archived record only when needed to resolve a current link or an explicitly referenced decision.
 - Exclude the exact generated-output subtree `docs/user-guide/` from this check. Do not search, read, validate, generate, stage, or commit its contents; Compliance-07 owns inspection of generated guides after Dev-T2 is accepted.
@@ -26,7 +27,7 @@ Project documentation can become stale, orphaned, contradictory, or detached fro
 ## Finding and fix rules
 
 - Report only reproducible stale claims, broken references, unresolved markers, or concrete ownership and navigation risks; distinguish findings from non-actionable observations.
-- Fix only an unambiguous typo or empty leftover marker. Do not delete, archive, rewrite, or relocate documents, tickets, or requirements.
+- Fix only a trivial documentation defect with one objectively correct answer: an unambiguous typo, an empty leftover marker, Markdown formatting, a broken relative link or anchor with a verified target, or a command, path, script name, count, or name that you verified is stale against its owning manifest or the repository tree. Do not delete, archive, rewrite, or relocate documents, tickets, or requirements.
 - Create one follow-up ticket per actionable theme, classified by its primary deliverable. Do not change product policy to make documentation match implementation.
 - Keep generated user-guide output excluded even when it is absent or ignored; do not infer a finding from its presence or absence.
 

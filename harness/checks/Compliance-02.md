@@ -18,7 +18,7 @@ The approved specifications define product behavior; backend annotations define 
 1. From `backend/`, `./gradlew generateOpenApi` succeeds; do not hand-edit or commit the ignored `contracts/openapi.yaml`.
 2. From `frontend/`, `npm run api:types` regenerates the tracked types; review and retain any resulting source diff.
 3. Every documented endpoint's method, path, parameters, request, response, validation, authorization, and applicable status/error shape is represented consistently; every operation in the contract is documented.
-4. Requiredness, nullability, formats, enums, numeric bounds, and collection pagination agree across DTOs, specifications, OpenAPI, and generated types.
+4. Requiredness, nullability, formats, enums, numeric bounds, collection pagination, string patterns and their matching semantics, and array item constraints such as minimum length, uniqueness, and item bounds agree across DTOs, specifications, OpenAPI, and generated types.
 5. Frontend API calls use contracted operations and generated types rather than duplicating request/response shapes.
 
 ## Finding and fix rules
