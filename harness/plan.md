@@ -198,6 +198,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Agent-T86](tickets/done/Agent-T86.md) | done | Restore bounded multi-pass revision cycles in tool-managed full-lane runs | 2026-12-17 | 44238080 |
 | [Agent-T87](tickets/done/Agent-T87.md) | done | Decide who repairs relative links in completed ticket specifications | 2026-12-20 | 20551914 |
 | [Agent-T88](tickets/done/Agent-T88.md) | done | Decide the nonexistent rubric-assessment document path in the Auditor contract | 2026-12-20 | 8030971 |
+| [Agent-T89](tickets/Agent-T89.md) | to-do | Restore Orchestrator and Implementor cores to their recorded word targets |  |  |
 
 Use the [Ticket Author role](roles/ticket-author.md) to create or refine one bounded ticket. Use the [Orchestrator role](roles/orchestrator.md) to run implementation and evaluation.
 
