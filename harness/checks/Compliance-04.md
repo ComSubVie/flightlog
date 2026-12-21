@@ -29,6 +29,8 @@ Do not format generated or historical evidence as part of this check unless a sp
 
 ## Commands and verification
 
+First, build and save the bounded in-scope path list in the run folder with the exact exclusion pathspecs. No discovery, grep, log, status, or content command runs before that list exists, and every later command takes its paths from that list.
+
 - From the repository root, use bounded tracked-file discovery, excluding `harness/runs/`, `harness/lessons/`, and the entire `harness/archive/` subtree (including indexes and `audits/`, `runs/`, and `lessons/`, whether tracked or not) from content inspection and formatting.
 - Confirm `frontend/node_modules/.bin/prettier` exists, then run `make -o install format-markdown FILES="<exact changed Markdown paths>"` for changes being committed.
 - From `frontend/`, run `./node_modules/.bin/prettier --file-info ../<path>` for each exact in-scope Markdown path. Record each path that reports `ignored: true` as skipped and as a finding.
