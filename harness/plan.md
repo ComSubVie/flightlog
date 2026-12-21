@@ -201,7 +201,15 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Agent-T89](tickets/done/Agent-T89.md) | done | Restore Orchestrator and Implementor cores to their recorded word targets | 2026-12-21 | 36757472 |
 | [Agent-T90](tickets/done/Agent-T90.md) | done | Reference retained command evidence across full-lane artifacts | 2026-12-21 | 11486925 |
 | [Agent-T91](tickets/done/Agent-T91.md) | done | Restore split role cores to their recorded word targets after Agent-T90 | 2026-12-21 | 14756442 |
-| [Agent-T92](tickets/done/Agent-T92.md) | done | Record owner decisions on check reports, learning declarations, and model comparisons | 2026-12-21 |  |
+| [Agent-T92](tickets/done/Agent-T92.md) | done | Record owner decisions on check reports, learning declarations, and model comparisons | 2026-12-21 | 6546747 |
+| [Agent-T93](tickets/Agent-T93.md) | to-do | Update Orchestrator tool-managed run inputs and run-log procedures |  |  |
+| [Agent-T94](tickets/Agent-T94.md) | to-do | Document manual-run status and learning-topic closeout procedures |  |  |
+| [Agent-T95](tickets/Agent-T95.md) | to-do | Run declared profile checks before automatic module checks |  |  |
+| [Agent-T96](tickets/Agent-T96.md) | to-do | Validate learning declarations and tool-managed check evidence |  |  |
+| [Agent-T97](tickets/Agent-T97.md) | to-do | Clarify split-ticket sizing and diagram-change acceptance rules |  |  |
+| [Agent-T98](tickets/Agent-T98.md) | to-do | Align formatter verification and merge commit message rules |  |  |
+| [Agent-T99](tickets/Agent-T99.md) | to-do | Harden bounded audit command evidence and exclusion rules |  |  |
+| [Agent-T100](tickets/Agent-T100.md) | to-do | Align recurring Compliance check definitions and follow-up repair rules |  |  |
 
 Use the [Ticket Author role](roles/ticket-author.md) to create or refine one bounded ticket. Use the [Orchestrator role](roles/orchestrator.md) to run implementation and evaluation.
 
@@ -228,5 +236,5 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 | Development   | 17               | 296275804  |
 | Features      | 12               | 919276068  |
 | Optimizations | 0                | 0          |
-| Agents        | 21               | 335063864  |
-| Total         | 57               | 1678141631 |
+| Agents        | 22               | 341610611  |
+| Total         | 58               | 1684688378 |
