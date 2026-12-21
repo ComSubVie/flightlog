@@ -148,7 +148,10 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 ### Optimizations
 
 | Ticket | Status | Specification | Done on | Tokens |
-| ------ | ------ | ------------- | ------- | ------ |
+| --- | --- | --- | --- | --- |
+| [Optimization-T1](tickets/Optimization-T1.md) | to-do | Run runner test files in parallel |  |  |
+| [Optimization-T2](tickets/Optimization-T2.md) | to-do | Cache compiled Java harness gates |  |  |
+| [Optimization-T3](tickets/Optimization-T3.md) | to-do | Report all out-of-scope paths in one commit-scope gate pass |  |  |
 
 ### Agents
 
@@ -204,7 +207,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Agent-T92](tickets/done/Agent-T92.md) | done | Record owner decisions on check reports, learning declarations, and model comparisons | 2026-12-21 | 6546747 |
 | [Agent-T93](tickets/Agent-T93.md) | to-do | Update Orchestrator tool-managed run inputs and run-log procedures |  |  |
 | [Agent-T94](tickets/Agent-T94.md) | to-do | Document manual-run status and learning-topic closeout procedures |  |  |
-| [Agent-T95](tickets/done/Agent-T95.md) | done | Run declared profile checks before automatic module checks | 2026-12-21 |  |
+| [Agent-T95](tickets/done/Agent-T95.md) | done | Run declared profile checks before automatic module checks | 2026-12-21 | 8501065 |
 | [Agent-T96](tickets/Agent-T96.md) | to-do | Validate learning declarations and tool-managed check evidence |  |  |
 | [Agent-T97](tickets/Agent-T97.md) | to-do | Clarify split-ticket sizing and diagram-change acceptance rules |  |  |
 | [Agent-T98](tickets/Agent-T98.md) | to-do | Align formatter verification and merge commit message rules |  |  |
@@ -236,5 +239,5 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 | Development   | 17               | 296275804  |
 | Features      | 12               | 919276068  |
 | Optimizations | 0                | 0          |
-| Agents        | 22               | 341610611  |
-| Total         | 58               | 1684688378 |
+| Agents        | 23               | 350111676  |
+| Total         | 59               | 1693189443 |
