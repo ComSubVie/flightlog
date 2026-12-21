@@ -205,14 +205,14 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Agent-T90](tickets/done/Agent-T90.md) | done | Reference retained command evidence across full-lane artifacts | 2026-12-21 | 11486925 |
 | [Agent-T91](tickets/done/Agent-T91.md) | done | Restore split role cores to their recorded word targets after Agent-T90 | 2026-12-21 | 14756442 |
 | [Agent-T92](tickets/done/Agent-T92.md) | done | Record owner decisions on check reports, learning declarations, and model comparisons | 2026-12-21 | 6546747 |
-| [Agent-T93](tickets/done/Agent-T93.md) | done | Update Orchestrator tool-managed run inputs and run-log procedures | 2026-12-21 |  |
-| [Agent-T94](tickets/done/Agent-T94.md) | done | Document manual-run status and learning-topic closeout procedures | 2026-12-21 |  |
+| [Agent-T93](tickets/done/Agent-T93.md) | done | Update Orchestrator tool-managed run inputs and run-log procedures | 2026-12-21 | 49378362 |
+| [Agent-T94](tickets/done/Agent-T94.md) | done | Document manual-run status and learning-topic closeout procedures | 2026-12-21 | 9304103 |
 | [Agent-T95](tickets/done/Agent-T95.md) | done | Run declared profile checks before automatic module checks | 2026-12-21 | 8501065 |
 | [Agent-T96](tickets/done/Agent-T96.md) | done | Validate learning declarations and tool-managed check evidence | 2026-12-21 | 11796771 |
 | [Agent-T97](tickets/done/Agent-T97.md) | done | Clarify split-ticket sizing and diagram-change acceptance rules | 2026-12-21 | 5449840 |
-| [Agent-T98](tickets/done/Agent-T98.md) | done | Align formatter verification and merge commit message rules | 2026-12-21 |  |
-| [Agent-T99](tickets/done/Agent-T99.md) | done | Harden bounded audit command evidence and exclusion rules | 2026-12-21 |  |
-| [Agent-T100](tickets/done/Agent-T100.md) | done | Align recurring Compliance check definitions and follow-up repair rules | 2026-12-21 |  |
+| [Agent-T98](tickets/done/Agent-T98.md) | done | Align formatter verification and merge commit message rules | 2026-12-21 | 11503073 |
+| [Agent-T99](tickets/done/Agent-T99.md) | done | Harden bounded audit command evidence and exclusion rules | 2026-12-21 | 10692235 |
+| [Agent-T100](tickets/done/Agent-T100.md) | done | Align recurring Compliance check definitions and follow-up repair rules | 2026-12-21 | 23189360 |
 
 Use the [Ticket Author role](roles/ticket-author.md) to create or refine one bounded ticket. Use the [Orchestrator role](roles/orchestrator.md) to run implementation and evaluation.
 
@@ -239,5 +239,5 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 | Development   | 17               | 296275804  |
 | Features      | 12               | 919276068  |
 | Optimizations | 3                | 52345683   |
-| Agents        | 25               | 367358287  |
-| Total         | 64               | 1762781737 |
+| Agents        | 30               | 471425420  |
+| Total         | 69               | 1866848870 |
