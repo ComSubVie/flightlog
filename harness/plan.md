@@ -47,7 +47,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Bug-T19](tickets/done/Bug-T19.md) | done | Move battery pilot overrides into the preview table and style import inputs | 2026-12-19 | 29025965 |
 | [Bug-T20](tickets/done/Bug-T20.md) | done | Align the battery health Reset filters button | 2026-12-20 | 11740503 |
 | [Bug-T21](tickets/Bug-T21.md) | to-do | Anchor generated username and email schema patterns |  |  |
-| [Bug-T22](tickets/Bug-T22.md) | to-do | Constrain the flight-import preview mode to merge or replace |  |  |
+| [Bug-T22](tickets/done/Bug-T22.md) | done | Constrain the flight-import preview mode to merge or replace | 2026-12-21 |  |
 | [Bug-T23](tickets/Bug-T23.md) | to-do | Include the battery-import pilot-ID bounds in OpenAPI |  |  |
 
 ### Development

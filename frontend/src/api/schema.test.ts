@@ -316,10 +316,12 @@ describe('generated response contract types', () => {
     const schema = openApi.components.schemas.FlightImportPreviewResponse
     expect(new Set(schema.required)).toEqual(new Set(['previewToken', 'mode', 'scope', 'flights']))
     expect(Object.keys(schema.properties ?? {}).sort()).toEqual(['flights', 'mode', 'previewToken', 'scope'])
+    expect(schema.properties?.mode).toMatchObject({ type: 'string', enum: ['merge', 'replace'] })
     expect(openApi.components.schemas.FlightImportScope.required).toEqual(['pilotKeys'])
     expect(Object.keys(openApi.components.schemas.FlightImportScope.properties ?? {}).sort())
       .toEqual(['fromDate', 'pilotKeys', 'toDate'])
     expectTypeOf<OptionalKeys<FlightImportPreviewResponse>>().toEqualTypeOf<never>()
+    expectTypeOf<FlightImportPreviewResponse['mode']>().toEqualTypeOf<'merge' | 'replace'>()
     expectTypeOf<FlightImportPreviewResponse['scope']>().toEqualTypeOf<FlightImportScope | null>()
 
     const validate = validateComponent('FlightImportPreviewResponse')
@@ -339,6 +341,11 @@ describe('generated response contract types', () => {
         toDate: '2026-03-31',
       },
     }), 'replace response with a valid scope object').toBe(true)
+    expect(validate({ ...response, mode: 'unknown' }), 'reject unknown mode').toBe(false)
+    expect(validate({ ...response, mode: null }), 'reject null mode').toBe(false)
+    const missingMode = { ...response } as Partial<typeof response>
+    delete missingMode.mode
+    expect(validate(missingMode), 'reject response without required mode').toBe(false)
     for (const invalidScope of ['not-an-object', 1, [], {}]) {
       expect(validate({ ...response, scope: invalidScope }), `reject scope ${JSON.stringify(invalidScope)}`)
         .toBe(false)
