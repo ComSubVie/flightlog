@@ -12,9 +12,12 @@ In FlightLog Agent-T93 (run `Agent-T93-20261221-1603`), the Implementor tightene
 
 When a shared rule must stay in a split core and the core is slightly above its recorded word target, tighten wording meaning-preservingly instead of moving the shared rule. Record every tightening in the rule inventory with its scope check so reviewers can compare the obligation; do not merge branch-specific prohibitions with different scopes. When a later revision changes the core count, re-run `wc -w` and update every recorded value in the same pass: the backlog item rows, the rule inventory, and the handoff. Keep the measurement check on the four counts the ticket records: each core alone and each core plus its `tool-run.md` procedure.
 
+When a defensive rule is duplicated in a split core and the word budget is tight, remove the duplicate from one paragraph and keep the rule in its owning paragraph. Record the deduplication in the handoff so reviewers can confirm that no rule was dropped, weakened, or moved.
+
 When you reword paragraphs to meet a word target, run a per-paragraph word-level diff against the baseline. Check every deleted normative word such as `explicitly`, `exactly`, `only`, `before`, `until`, and `still`, every verification sentence, and every ticket-quoted phrase. After a revision restores findings, also diff the restore commit against the previous implementation commit, because the compensating cuts are the next place a qualifier can drop. Do not replace a ticket-quoted phrase with a synonym unless the following imperative clause still carries the full obligation; when in doubt, keep the quoted wording. Leave headroom in the combined target or plan the compensating cuts before claiming the target is met.
 
 ## History
 
 - 2026-12-21 (FlightLog/Agent-T89, run `Agent-T89-20261221-0839`, Implementor passes 1 and 3, Evaluator pass 3 verification): initial.
 - 2026-12-21 (FlightLog/Agent-T93, run `Agent-T93-20261221-1603`, Evaluator passes 1 and 2 candidates, Implementor pass 2, Evaluator pass 2 verification, Orchestrator persistence): added word-diff, qualifier-loss, restore-commit, synonym, and headroom guidance.
+- 2026-12-21 (FlightLog/Agent-T98, run `Agent-T98-20261221-1640`, Implementor pass 1 candidate, Evaluator pass 1 verification and persistence): added duplicate-sentence deduplication guidance.

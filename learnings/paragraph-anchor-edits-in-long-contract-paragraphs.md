@@ -14,7 +14,10 @@ When a ticket names a paragraph by a sentence it begins with, check the actual b
 
 Keep the opening sentence of every paragraph that a ticket or another document names by that sentence. When you tighten or reword prose, do not replace an anchor opening. If a change is unavoidable, update every reference in the same change.
 
+Distinguish an anchor that quotes an older, pre-merge opening from an anchor that paraphrases current wording. Restore the quoted opening when the ticket names the paragraph by the older sentence. When the quote differs only in punctuation and the intended paragraph is unambiguous, keep the existing opening and record the mismatch in the handoff and evaluation.
+
 ## History
 
 - 2026-12-15 (FlightLog/Agent-T80, run `Agent-T80-20261215-154104`, Implementor discovery and Evaluator verification): initial.
 - 2026-12-21 (FlightLog/Agent-T93, run `Agent-T93-20261221-1603`, Evaluator pass 1 finding F7, Implementor pass 2, Evaluator pass 2 verification, Orchestrator persistence): added anchor-opening preservation guidance.
+- 2026-12-21 (FlightLog/Agent-T98, run `Agent-T98-20261221-1640`, Implementor pass 1 and Evaluator pass 1 candidates, Evaluator pass 1 verification and persistence): added the distinction between stale-opening restoration and a punctuation-only anchor paraphrase.
