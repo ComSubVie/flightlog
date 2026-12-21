@@ -917,6 +917,61 @@ class FlightLogApiIntegrationTest {
                 assertTrue(pattern.matcher("\u00a0").find(), "Java does not classify NBSP as whitespace");
             }
         }));
+        String usernameDescription = "Username from 3 to 64 characters using letters, digits, dot, underscore, "
+                + "or hyphen.";
+        String email254 = "a".repeat(254 - "@example.org".length()) + "@example.org";
+        assertEquals(254, email254.length());
+        Map<String, String> emailDescriptions = Map.of(
+                "RegisterRequest", "Email address such as pilot+club@example.org, matched without regard to case.",
+                "UserUpdateRequest", "Nullable email address used as an alternative case-insensitive login "
+                        + "identifier. Null clears the address.");
+        for (String schemaName : List.of("RegisterRequest", "UserUpdateRequest")) {
+            Map<String, Object> username = JsonPath.read(document,
+                    "$.components.schemas." + schemaName + ".properties.username");
+            assertEquals("string", username.get("type"), schemaName + ".username type");
+            assertEquals(usernameDescription, username.get("description"), schemaName + ".username description");
+            assertExactSchemaLength(username, "minLength", 3, schemaName + ".username");
+            assertExactSchemaLength(username, "maxLength", 64, schemaName + ".username");
+            assertTrue(((List<?>) schemas.get(schemaName).get("required")).contains("username"),
+                    schemaName + ".username is required");
+            Pattern usernamePattern = Pattern.compile((String) username.get("pattern"));
+            for (String invalid : List.of("bad name", "abc ", " abc", "abc@")) {
+                assertFalse(usernamePattern.matcher(invalid).find(),
+                        schemaName + ".username rejects " + invalid);
+            }
+            for (String valid : List.of("abc", "a._-", "a".repeat(64))) {
+                assertTrue(usernamePattern.matcher(valid).find(),
+                        schemaName + ".username accepts " + valid);
+            }
+
+            Map<String, Object> email = JsonPath.read(document,
+                    "$.components.schemas." + schemaName + ".properties.email");
+            assertEquals(emailDescriptions.get(schemaName), email.get("description"),
+                    schemaName + ".email description");
+            assertEquals("email", email.get("format"), schemaName + ".email format");
+            assertExactSchemaLength(email, "minLength", 1, schemaName + ".email");
+            assertExactSchemaLength(email, "maxLength", 254, schemaName + ".email");
+            if (schemaName.equals("RegisterRequest")) {
+                assertEquals("string", email.get("type"), schemaName + ".email type");
+                assertTrue(((List<?>) schemas.get(schemaName).get("required")).contains("email"),
+                        schemaName + ".email is required");
+            } else {
+                assertNullableSchema(email, schemaName + ".email");
+                assertEquals(List.of("string", "null"), email.get("type"),
+                        schemaName + ".email remains nullable string");
+                assertFalse(((List<?>) schemas.get(schemaName).getOrDefault("required", List.of()))
+                        .contains("email"), schemaName + ".email remains optional");
+            }
+            Pattern emailPattern = Pattern.compile((String) email.get("pattern"));
+            for (String invalid : List.of("junk a@b.co junk", " a@b.co", "a@b.co ")) {
+                assertFalse(emailPattern.matcher(invalid).find(),
+                        schemaName + ".email rejects " + invalid);
+            }
+            for (String valid : List.of("a@b.co", "Pilot+Club@Example.Org", email254)) {
+                assertTrue(emailPattern.matcher(valid).find(),
+                        schemaName + ".email accepts " + valid);
+            }
+        }
         Map<String, Integer> boundedTextFields = Map.of(
                 "PilotRequest.name", 120,
                 "ModelRequest.name", 120,
@@ -2210,6 +2265,25 @@ class FlightLogApiIntegrationTest {
                             .content(json(Map.of("username", username, "password", password))))
                     .andExpect(status().isOk());
         }
+        String email254 = "a".repeat(254 - "@example.org".length()) + "@example.org";
+        assertEquals(254, email254.length());
+        for (String email : List.of("a@b.co", email254)) {
+            String username = "mail" + UUID.randomUUID().toString().replace("-", "");
+            Map<String, Object> body = new LinkedHashMap<>(registrationBody(username, "xxxxxxxx"));
+            body.put("email", email);
+            mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(json(body)))
+                    .andExpect(status().isCreated());
+        }
+        String email255 = "a".repeat(255 - "@example.org".length()) + "@example.org";
+        assertEquals(255, email255.length());
+        Map<String, Object> overlongEmailBody = new LinkedHashMap<>(registrationBody(
+                "over" + UUID.randomUUID().toString().replace("-", ""), "xxxxxxxx"));
+        overlongEmailBody.put("email", email255);
+        mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
+                        .content(json(overlongEmailBody)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.fieldErrors.email").exists());
         for (String field : List.of("username", "password")) {
             List<String> rejected = new java.util.ArrayList<>(List.of("", " ", "\t\n", "\u2003"));
             rejected.add("x".repeat(field.equals("username") ? 2 : 7));

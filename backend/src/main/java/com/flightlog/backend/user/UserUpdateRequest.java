@@ -12,8 +12,8 @@ public record UserUpdateRequest(
         @Schema(minLength = 1, pattern = RequestSchemas.NONBLANK,
                 description = "Display name from 1 to 120 nonblank characters.")
         String name,
-        @NotBlank @Size(min = 3, max = 64) @Pattern(regexp = "[A-Za-z0-9._-]+")
-        @Schema(pattern = RequestSchemas.NONBLANK,
+        @NotBlank @Size(min = 3, max = 64) @Pattern(regexp = RequestSchemas.USERNAME_PATTERN)
+        @Schema(pattern = RequestSchemas.USERNAME_PATTERN,
                 description = "Username from 3 to 64 characters using letters, digits, dot, underscore, or hyphen.")
         String username,
         @Size(min = 1, max = 254) @Pattern(regexp = com.flightlog.backend.user.EmailRules.EMAIL_PATTERN)
