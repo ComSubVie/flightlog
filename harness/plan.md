@@ -151,7 +151,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | --- | --- | --- | --- | --- |
 | [Optimization-T1](tickets/done/Optimization-T1.md) | done | Run runner test files in parallel | 2026-12-21 | 18235897 |
 | [Optimization-T2](tickets/done/Optimization-T2.md) | done | Cache compiled Java harness gates | 2026-12-21 | 15572364 |
-| [Optimization-T3](tickets/done/Optimization-T3.md) | done | Report all out-of-scope paths in one commit-scope gate pass | 2026-12-21 |  |
+| [Optimization-T3](tickets/done/Optimization-T3.md) | done | Report all out-of-scope paths in one commit-scope gate pass | 2026-12-21 | 18537422 |
 
 ### Agents
 
@@ -238,6 +238,6 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 | Bugs          | 7                | 127525895  |
 | Development   | 17               | 296275804  |
 | Features      | 12               | 919276068  |
-| Optimizations | 2                | 33808261   |
+| Optimizations | 3                | 52345683   |
 | Agents        | 25               | 367358287  |
-| Total         | 63               | 1744244315 |
+| Total         | 64               | 1762781737 |
