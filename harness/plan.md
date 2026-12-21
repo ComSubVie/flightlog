@@ -209,7 +209,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Agent-T94](tickets/Agent-T94.md) | to-do | Document manual-run status and learning-topic closeout procedures |  |  |
 | [Agent-T95](tickets/done/Agent-T95.md) | done | Run declared profile checks before automatic module checks | 2026-12-21 | 8501065 |
 | [Agent-T96](tickets/Agent-T96.md) | to-do | Validate learning declarations and tool-managed check evidence |  |  |
-| [Agent-T97](tickets/done/Agent-T97.md) | done | Clarify split-ticket sizing and diagram-change acceptance rules | 2026-12-21 |  |
+| [Agent-T97](tickets/done/Agent-T97.md) | done | Clarify split-ticket sizing and diagram-change acceptance rules | 2026-12-21 | 5449840 |
 | [Agent-T98](tickets/Agent-T98.md) | to-do | Align formatter verification and merge commit message rules |  |  |
 | [Agent-T99](tickets/Agent-T99.md) | to-do | Harden bounded audit command evidence and exclusion rules |  |  |
 | [Agent-T100](tickets/Agent-T100.md) | to-do | Align recurring Compliance check definitions and follow-up repair rules |  |  |
@@ -239,5 +239,5 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 | Development   | 17               | 296275804  |
 | Features      | 12               | 919276068  |
 | Optimizations | 0                | 0          |
-| Agents        | 23               | 350111676  |
-| Total         | 59               | 1693189443 |
+| Agents        | 24               | 355561516  |
+| Total         | 60               | 1698639283 |

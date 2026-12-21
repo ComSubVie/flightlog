@@ -226,13 +226,25 @@ function processSessionFile(filePath, fileIndex) {
         if (!isObject(data)) at("session.usage_record data must be an object");
         const usage = data.usage;
         if (!isObject(usage)) at("session.usage_record data.usage must be an object");
-        const inputTokens = requireNonNegativeInt(
-          usage.inputTokens,
+        const counterKeys = [
+          "inputTokens",
+          "outputTokens",
+          "cacheReadTokens",
+          "cacheWriteTokens",
+          "reasoningTokens",
+        ];
+        if (!counterKeys.some((key) => usage[key] !== undefined)) {
+          at("session.usage_record data.usage requires at least one token counter");
+        }
+        const inputTokens = optionalNonNegativeInt(
+          usage,
+          "inputTokens",
           ctx,
           "data.usage.inputTokens",
         );
-        const outputTokens = requireNonNegativeInt(
-          usage.outputTokens,
+        const outputTokens = optionalNonNegativeInt(
+          usage,
+          "outputTokens",
           ctx,
           "data.usage.outputTokens",
         );

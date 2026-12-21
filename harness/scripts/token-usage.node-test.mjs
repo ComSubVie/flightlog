@@ -439,6 +439,60 @@ test("reported-request-totals", () => {
   });
 });
 
+test("omitted-usage-counters", () => {
+  const dir = tmpDir();
+  const start = turnStart({ turnId: 0, interactionId: "int-interrupted" });
+  const interrupted = usageEvent({
+    parentId: start.id,
+    source: "src-main",
+    usageId: "interrupted-1",
+    sequence: 0,
+    model: "model-a",
+  });
+  delete interrupted.data.usage.inputTokens;
+  interrupted.data.usage.cacheWriteTokens = 0;
+  const log = writeEvents(dir, "omitted.jsonl", [
+    sessionStart(),
+    start,
+    interrupted,
+    assistantMessage({ turnId: 0, toolRequests: [] }),
+    turnEnd({ turnId: 0 }),
+  ]);
+  const report = assertSuccess(
+    run(["report", "--session", log, "--interaction", "int-interrupted"]),
+  );
+  assert.equal(report.requestCount, 1);
+  assert.equal(report.totalTokens, 0);
+  assert.equal(report.requests[0].inputTokens, 0);
+  assert.equal(report.requests[0].outputTokens, 0);
+
+  const emptyStart = turnStart({ turnId: 0, interactionId: "int-empty" });
+  const emptyLog = writeEvents(dir, "empty.jsonl", [
+    sessionStart(),
+    emptyStart,
+    {
+      type: "session.usage_record",
+      id: autoId("u"),
+      parentId: emptyStart.id,
+      data: {
+        usage: {
+          model: "model-a",
+          accounting: {
+            sourceSessionId: "src-main",
+            usageId: "empty-1",
+            sequence: 0,
+          },
+        },
+      },
+    },
+    assistantMessage({ turnId: 0, toolRequests: [] }),
+    turnEnd({ turnId: 0 }),
+  ]);
+  assertFailure(
+    run(["report", "--session", emptyLog, "--interaction", "int-empty"]),
+  );
+});
+
 test("usage-record-parent-types", () => {
   const dir = tmpDir();
   const start = turnStart({ turnId: 0, interactionId: "int-1" });
