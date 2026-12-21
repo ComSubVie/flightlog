@@ -216,12 +216,38 @@ class OpenApiResponseRequirednessTest {
         assertTrue(commit.path("parameters").findValuesAsText("name").containsAll(
                 List.of("format", "defaultPilotIds", "previewToken")));
         for (JsonNode operation : List.of(preview, commit)) {
+            JsonNode defaultPilotIds = findParameter(operation, "defaultPilotIds");
+            assertNotNull(defaultPilotIds, "Both operations must document defaultPilotIds");
+            assertText("defaultPilotIds", defaultPilotIds.path("name"));
+            assertText("query", defaultPilotIds.path("in"));
+            assertTrue(defaultPilotIds.path("required").isBoolean(), "required must be a boolean");
+            assertTrue(defaultPilotIds.path("required").booleanValue());
+            assertText("Default pilot IDs; repeat for each pilot", defaultPilotIds.path("description"));
+            JsonNode schema = defaultPilotIds.path("schema");
+            assertText("array", schema.path("type"));
+            assertText("Default pilot IDs; repeat for each pilot", schema.path("description"));
+            assertTrue(schema.path("minItems").isIntegralNumber(), "minItems must be an integer");
+            assertEquals(1, schema.path("minItems").intValue());
+            assertTrue(schema.path("uniqueItems").isBoolean(), "uniqueItems must be a boolean");
+            assertTrue(schema.path("uniqueItems").booleanValue());
+            assertFalse(schema.has("maxItems"), "defaultPilotIds schema must not set maxItems");
+            JsonNode items = schema.path("items");
+            assertText("integer", items.path("type"));
+            assertText("int64", items.path("format"));
+            assertText("Default pilot IDs; repeat for each pilot", items.path("description"));
+            assertTrue(items.path("minimum").isIntegralNumber(), "items.minimum must be an integer");
+            assertEquals(1, items.path("minimum").intValue());
+            assertFalse(items.has("maximum"), "defaultPilotIds items must not set maximum");
+
             JsonNode multipart = operation.path("requestBody").path("content")
                     .path("multipart/form-data").path("schema");
             assertEquals("object", multipart.path("type").asText());
             assertEquals("binary", multipart.path("properties").path("file").path("format").asText());
-            assertTrue(multipart.path("properties").has("assignments"));
-            assertEquals(List.of("file"), List.of(multipart.path("required").get(0).asText()));
+            JsonNode assignments = multipart.path("properties").path("assignments");
+            assertText("string", assignments.path("type"));
+            assertText("Optional raw JSON object mapping a battery key in the file to a nonempty array of "
+                    + "unique positive pilot IDs", assignments.path("description"));
+            assertEquals(List.of("file"), textList(multipart.path("required")));
         }
         assertEquals("#/components/schemas/BatteryImportPreviewResponse",
                 preview.path("responses").path("200").path("content").path("application/json")
@@ -271,6 +297,35 @@ class OpenApiResponseRequirednessTest {
         JsonNode charge = schemas.path("BatteryTransferCharge").path("properties");
         assertEquals(Set.of("array", "null"), textSet(charge.path("cellResistances").path("type")));
         assertEquals("number", charge.path("cellVoltages").path("items").path("type").asText());
+    }
+
+    private JsonNode findParameter(JsonNode operation, String name) {
+        JsonNode parameters = operation.path("parameters");
+        assertTrue(parameters.isArray(), "parameters must be an array");
+        JsonNode found = null;
+        for (JsonNode parameter : parameters) {
+            assertTrue(parameter.isObject(), "parameters entries must be objects");
+            if (name.equals(parameter.path("name").textValue())) {
+                assertTrue(found == null, "duplicate parameter " + name);
+                found = parameter;
+            }
+        }
+        return found;
+    }
+
+    private void assertText(String expected, JsonNode node) {
+        assertTrue(node.isTextual(), "Expected a JSON string");
+        assertEquals(expected, node.textValue());
+    }
+
+    private List<String> textList(JsonNode node) {
+        assertTrue(node.isArray(), "Expected a JSON array");
+        List<String> values = new java.util.ArrayList<>();
+        node.forEach(value -> {
+            assertTrue(value.isTextual(), "Array entries must be strings");
+            values.add(value.textValue());
+        });
+        return values;
     }
 
     private Set<String> requiredFields(JsonNode schema) {

@@ -486,17 +486,47 @@ describe('generated response contract types', () => {
         ['previewToken', 'query', true],
       ])
     expect(preview?.parameters[0].schema).toMatchObject({ type: 'string', enum: ['json', 'sqlite'] })
-    expect(preview?.parameters[1].schema).toMatchObject({
-      type: 'array',
-      items: { type: 'integer', format: 'int64' },
-    })
     for (const operation of [preview, commit]) {
+      const defaultPilotIds = operation?.parameters.find(
+        (parameter) => parameter.name === 'defaultPilotIds',
+      )
+      expect(defaultPilotIds).toMatchObject({
+        name: 'defaultPilotIds',
+        in: 'query',
+        required: true,
+        description: 'Default pilot IDs; repeat for each pilot',
+      })
+      expect(typeof defaultPilotIds?.required).toBe('boolean')
+      expect(defaultPilotIds?.schema).toEqual({
+        type: 'array',
+        description: 'Default pilot IDs; repeat for each pilot',
+        minItems: 1,
+        uniqueItems: true,
+        items: {
+          type: 'integer',
+          format: 'int64',
+          description: 'Default pilot IDs; repeat for each pilot',
+          minimum: 1,
+        },
+      })
+      expect(defaultPilotIds?.schema).not.toHaveProperty('maxItems')
+      expect(defaultPilotIds?.schema.items).not.toHaveProperty('maximum')
+      const validateDefaultPilotIds = compileGeneratedSchema(defaultPilotIds?.schema)
+      expect(validateDefaultPilotIds([1, 2])).toBe(true)
+      expect(validateDefaultPilotIds([])).toBe(false)
+      expect(validateDefaultPilotIds([1, 1])).toBe(false)
+      expect(validateDefaultPilotIds([0])).toBe(false)
+      expect(validateDefaultPilotIds([-1])).toBe(false)
+
       const multipart = operation?.requestBody?.content?.['multipart/form-data']?.schema as {
         properties?: Record<string, Record<string, unknown>>
         required?: string[]
       } | undefined
       expect(multipart?.properties?.file).toMatchObject({ type: 'string', format: 'binary' })
-      expect(multipart?.properties?.assignments).toMatchObject({ type: 'string' })
+      expect(multipart?.properties?.assignments).toEqual({
+        type: 'string',
+        description: 'Optional raw JSON object mapping a battery key in the file to a nonempty array of unique positive pilot IDs',
+      })
       expect(multipart?.required).toEqual(['file'])
     }
     expect(preview?.responses?.['200']?.content?.['application/json']?.schema)
