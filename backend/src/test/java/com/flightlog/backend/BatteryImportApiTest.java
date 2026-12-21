@@ -910,6 +910,42 @@ class BatteryImportApiTest {
                         "application/json", "json", List.of(), null, null))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400));
+        for (String path : List.of("/api/battery-transfers/preview", "/api/battery-transfers/import")) {
+            String previewToken = "/api/battery-transfers/import".equals(path)
+                    ? "nonblank-preview-token" : null;
+            for (List<Long> invalidDefaults : List.of(
+                    List.<Long>of(),
+                    List.of(pilot.getId(), pilot.getId()),
+                    List.of(0L),
+                    List.of(-1L))) {
+                mockMvc.perform(importRequest(path, admin, validFile, "valid.json", "application/json",
+                                "json", invalidDefaults, null, previewToken))
+                        .andExpect(status().isBadRequest())
+                        .andExpect(jsonPath("$.status").value(400));
+            }
+            MockMultipartHttpServletRequestBuilder blankDefaults = multipart(path)
+                    .file(new MockMultipartFile("file", "valid.json", "application/json", validFile))
+                    .param("format", "json")
+                    .param("defaultPilotIds", "")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + admin);
+            if (previewToken != null) {
+                blankDefaults.param("previewToken", previewToken);
+            }
+            mockMvc.perform(blankDefaults)
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.status").value(400));
+            for (String assignments : List.of(
+                    MAPPER.writeValueAsString(Map.of("b-missing-defaults", List.of())),
+                    MAPPER.writeValueAsString(Map.of("b-missing-defaults",
+                            List.of(pilot.getId(), pilot.getId()))),
+                    MAPPER.writeValueAsString(Map.of("b-missing-defaults", List.of(0L))),
+                    MAPPER.writeValueAsString(Map.of("b-missing-defaults", List.of(-1L))))) {
+                mockMvc.perform(importRequest(path, admin, validFile, "valid.json", "application/json",
+                                "json", List.of(pilot.getId()), assignments, previewToken))
+                        .andExpect(status().isBadRequest())
+                        .andExpect(jsonPath("$.status").value(400));
+            }
+        }
         byte[] badSqlite = sqliteDocumentWithVersion(2);
         mockMvc.perform(importRequest("/api/battery-transfers/preview", admin, badSqlite, "bad.sqlite",
                         "application/vnd.sqlite3", "sqlite", List.of(pilot.getId()), null, null))

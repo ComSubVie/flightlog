@@ -3,6 +3,8 @@ package com.flightlog.backend.battery;
 import com.flightlog.backend.common.web.ApiErrorResponse;
 import com.flightlog.backend.common.web.ProtectedApi;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -57,9 +59,12 @@ public class BatteryImportController {
     public BatteryImportPreviewResponse preview(@RequestPart("file") MultipartFile file,
             @Schema(description = "Input format", allowableValues = {"json", "sqlite"})
             @RequestParam("format") String format,
-            @Schema(description = "Default pilot IDs; repeat for each pilot")
+            @Parameter(description = "Default pilot IDs; repeat for each pilot")
+            @ArraySchema(minItems = 1, uniqueItems = true,
+                    arraySchema = @Schema(description = "Default pilot IDs; repeat for each pilot"),
+                    schema = @Schema(description = "Default pilot IDs; repeat for each pilot", minimum = "1"))
             @RequestParam("defaultPilotIds") List<Long> defaultPilotIds,
-            @Schema(description = "Optional raw JSON object mapping a battery key to a pilot ID array")
+            @Schema(description = "Optional raw JSON object mapping a battery key in the file to a nonempty array of unique positive pilot IDs")
             @RequestPart(value = ASSIGNMENTS_FIELD, required = false) String assignments) {
         return service.preview(file, format, defaultPilotIds, resolveAssignments(assignments));
     }
@@ -87,9 +92,12 @@ public class BatteryImportController {
     public BatteryImportResponse importBatteries(@RequestPart("file") MultipartFile file,
             @Schema(description = "Input format", allowableValues = {"json", "sqlite"})
             @RequestParam("format") String format,
-            @Schema(description = "Default pilot IDs; repeat for each pilot")
+            @Parameter(description = "Default pilot IDs; repeat for each pilot")
+            @ArraySchema(minItems = 1, uniqueItems = true,
+                    arraySchema = @Schema(description = "Default pilot IDs; repeat for each pilot"),
+                    schema = @Schema(description = "Default pilot IDs; repeat for each pilot", minimum = "1"))
             @RequestParam("defaultPilotIds") List<Long> defaultPilotIds,
-            @Schema(description = "Optional raw JSON object mapping a battery key to a pilot ID array")
+            @Schema(description = "Optional raw JSON object mapping a battery key in the file to a nonempty array of unique positive pilot IDs")
             @RequestPart(value = ASSIGNMENTS_FIELD, required = false) String assignments,
             @Schema(description = "Token returned by the matching preview")
             @RequestParam("previewToken") String previewToken) {

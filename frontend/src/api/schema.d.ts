@@ -3893,7 +3893,7 @@ export interface operations {
                 "multipart/form-data": {
                     /** Format: binary */
                     file: string;
-                    /** @description Optional raw JSON object mapping a battery key to a pilot ID array */
+                    /** @description Optional raw JSON object mapping a battery key in the file to a nonempty array of unique positive pilot IDs */
                     assignments?: string;
                 };
             };
@@ -3956,7 +3956,7 @@ export interface operations {
                 "multipart/form-data": {
                     /** Format: binary */
                     file: string;
-                    /** @description Optional raw JSON object mapping a battery key to a pilot ID array */
+                    /** @description Optional raw JSON object mapping a battery key in the file to a nonempty array of unique positive pilot IDs */
                     assignments?: string;
                 };
             };
