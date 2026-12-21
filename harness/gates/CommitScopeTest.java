@@ -44,6 +44,7 @@ class CommitScopeTest extends CommitScope {
             }
             System.out.println("OK: " + fixtures.size() + " commit-scope fixtures");
             testRemovedMigrationMode();
+            testReportProtocol();
         } finally {
             try (var files = Files.walk(fixtureDir)) {
                 for (Path path : files.sorted(Comparator.reverseOrder()).toList()) {
@@ -51,6 +52,365 @@ class CommitScopeTest extends CommitScope {
                 }
             }
         }
+    }
+
+    record CliResult(int status, String stdout, String stderr) { }
+
+    static String quote(String value) {
+        return "\"" + value.replace("\n", "\\n") + "\"";
+    }
+
+    static CliResult runGateCli(Path java, String... args) throws Exception {
+        List<String> command = new ArrayList<>();
+        command.add(java.toString());
+        command.add("-cp");
+        command.add(System.getProperty("java.class.path"));
+        command.add("CommitScope");
+        for (String arg : args) {
+            command.add(arg);
+        }
+        Process process = new ProcessBuilder(command).start();
+        String stdout = new String(
+            process.getInputStream().readAllBytes(), StandardCharsets.UTF_8
+        );
+        String stderr = new String(
+            process.getErrorStream().readAllBytes(), StandardCharsets.UTF_8
+        );
+        return new CliResult(process.waitFor(), stdout, stderr);
+    }
+
+    static final class CliChecks {
+        final Path java;
+        int total;
+        int failures;
+
+        CliChecks(Path java) {
+            this.java = java;
+        }
+
+        void expect(
+            String name,
+            int status,
+            String stdout,
+            String stderr,
+            String... args
+        ) throws Exception {
+            CliResult result = runGateCli(java, args);
+            total++;
+            boolean passed = result.status() == status
+                && result.stdout().equals(stdout)
+                && result.stderr().equals(stderr);
+            System.out.printf("%s: %s%n", passed ? "PASS" : "FAIL", name);
+            if (!passed) {
+                failures++;
+                System.err.println(
+                    "  expected exit " + status + " stdout " + quote(stdout)
+                        + " stderr " + quote(stderr)
+                );
+                System.err.println(
+                    "  got      exit " + result.status() + " stdout "
+                        + quote(result.stdout()) + " stderr " + quote(result.stderr())
+                );
+            }
+        }
+    }
+
+    static void testReportProtocol() throws Exception {
+        Path java = Path.of(System.getProperty("java.home"), "bin",
+            System.getProperty("os.name").toLowerCase().contains("win")
+                ? "java.exe" : "java");
+        Path dir = Files.createTempDirectory("commit-scope-report-");
+        CliChecks checks = new CliChecks(java);
+        try {
+            String clean = "OK: commit scope clean\n";
+            String empty = "";
+            String readme = "harness/README.md";
+            String claude = "CLAUDE.md";
+            String plan = "harness/plan.md";
+            String builtIn = "backend/src/main/java/Example.java";
+            String neighbor = "harness/gates/CommitScopeTest.java.bak";
+            String spaced = "tools/fixture path: colon.txt";
+            String usageDefault =
+                "usage: commit-scope <changed-paths.txt> [ticket-declared-allowances.txt]\n";
+            String usageReport =
+                "usage: commit-scope --report-out-of-scope <changed-paths.txt>"
+                    + " [ticket-declared-allowances.txt]\n";
+
+            Path one = Files.writeString(dir.resolve("default-one.txt"), readme + "\n");
+            Path two = Files.writeString(
+                dir.resolve("default-two.txt"), readme + "\n" + claude + "\n"
+            );
+            Path declared = Files.writeString(
+                dir.resolve("declared.txt"), readme + "\n"
+            );
+            Path exactAllowance = Files.writeString(
+                dir.resolve("exact-allowance.txt"), readme + "\n"
+            );
+            Path unsupportedAllowance = Files.writeString(
+                dir.resolve("unsupported-allowance.txt"), neighbor + "\n"
+            );
+            Path invalidAllowance = Files.writeString(
+                dir.resolve("invalid-allowance.txt"), "../escape.md\n"
+            );
+            Path neighborChanged = Files.writeString(
+                dir.resolve("neighbor-changed.txt"), neighbor + "\n"
+            );
+            Path invalidChanged = Files.writeString(
+                dir.resolve("invalid-changed.txt"), "harness/../escape.md\n"
+            );
+            Path outOfScopeThenInvalid = Files.writeString(
+                dir.resolve("out-of-scope-then-invalid.txt"),
+                readme + "\n" + "/absolute.txt\n"
+            );
+            Path invalidThenOutOfScope = Files.writeString(
+                dir.resolve("invalid-then-out-of-scope.txt"),
+                "/absolute.txt\n" + readme + "\n"
+            );
+            Path twoInvalid = Files.writeString(
+                dir.resolve("two-invalid.txt"), "/first.txt\n/first.txt\n../second.txt\n"
+            );
+            Path ordered = Files.writeString(
+                dir.resolve("report-ordered.txt"), readme + "\n" + claude + "\n" + plan + "\n"
+            );
+            Path duplicated = Files.writeString(
+                dir.resolve("report-duplicated.txt"),
+                readme + "\n" + claude + "\n" + readme + "\n"
+            );
+            Path spacedFile = Files.writeString(
+                dir.resolve("report-spaced.txt"), spaced + "\n" + readme + "\n"
+            );
+            Path builtInOnly = Files.writeString(
+                dir.resolve("report-built-in.txt"), builtIn + "\n"
+            );
+            Path declaredOnly = Files.writeString(
+                dir.resolve("report-declared.txt"), readme + "\n" + claude + "\n"
+            );
+            Path bothDeclaredAllowance = Files.writeString(
+                dir.resolve("both-declared.txt"), readme + "\n" + claude + "\n"
+            );
+            Path blankOnly = Files.writeString(
+                dir.resolve("report-blank.txt"), "\n \n\n"
+            );
+            Path emptyFile = Files.writeString(dir.resolve("report-empty.txt"), "");
+            Path bomChanged = Files.writeString(
+                dir.resolve("report-bom.txt"), "\uFEFF" + readme + "\n"
+            );
+            Path bomBuiltIn = Files.writeString(
+                dir.resolve("report-bom-built-in.txt"), "\uFEFF" + builtIn + "\n"
+            );
+            Path mixedAllowance = Files.writeString(
+                dir.resolve("mixed-allowance.txt"),
+                neighbor + "\n../escape.md\n"
+            );
+            Path declaredNeighborAllowance = Files.writeString(
+                dir.resolve("declared-base-allowance.txt"),
+                "harness/gates/CommitScopeTest.java\n"
+            );
+            Path neighborUndeclared = Files.writeString(
+                dir.resolve("neighbor-undeclared.txt"), neighbor + "\n"
+            );
+            Path readmeOnly = Files.writeString(
+                dir.resolve("readme-only.txt"), readme + "\n"
+            );
+            Path readmeAndClaude = Files.writeString(
+                dir.resolve("readme-and-claude.txt"), readme + "\n" + claude + "\n"
+            );
+
+            checks.expect(
+                "default mode single undeclared path reports only the exact line",
+                1, empty, "FAIL: out-of-scope path: " + readme + "\n",
+                one.toString()
+            );
+            checks.expect(
+                "default mode two undeclared paths reports only the first",
+                1, empty, "FAIL: out-of-scope path: " + readme + "\n",
+                two.toString()
+            );
+            checks.expect(
+                "default mode exact declaration prints only the clean line",
+                0, clean, empty, declared.toString(), exactAllowance.toString()
+            );
+            checks.expect(
+                "default mode unsupported allowance keeps its exact message",
+                1, empty,
+                "FAIL: unsupported ticket-declared allowance: " + neighbor + "\n",
+                one.toString(), unsupportedAllowance.toString()
+            );
+            checks.expect(
+                "default mode neighboring path rejected without declaration",
+                1, empty, "FAIL: out-of-scope path: " + neighbor + "\n",
+                neighborChanged.toString()
+            );
+            checks.expect(
+                "default mode neighboring path rejected with base path declared",
+                1, empty, "FAIL: out-of-scope path: " + neighbor + "\n",
+                neighborChanged.toString(), declaredNeighborAllowance.toString()
+            );
+            checks.expect(
+                "default mode invalid allowance keeps its exact message",
+                1, empty,
+                "FAIL: invalid ticket-declared allowance: ../escape.md\n",
+                one.toString(), invalidAllowance.toString()
+            );
+            checks.expect(
+                "default mode invalid changed path keeps its exact message",
+                1, empty, "FAIL: invalid changed path: harness/../escape.md\n",
+                invalidChanged.toString()
+            );
+            checks.expect(
+                "default mode keeps out-of-scope before a later invalid path",
+                1, empty, "FAIL: out-of-scope path: " + readme + "\n",
+                outOfScopeThenInvalid.toString()
+            );
+            checks.expect(
+                "default mode reports an earlier invalid path before out-of-scope",
+                1, empty, "FAIL: invalid changed path: /absolute.txt\n",
+                invalidThenOutOfScope.toString()
+            );
+            checks.expect(
+                "default mode reports the first invalid changed path",
+                1, empty, "FAIL: invalid changed path: /first.txt\n",
+                twoInvalid.toString()
+            );
+            checks.expect(
+                "default mode no arguments keeps the usage message",
+                2, empty, usageDefault
+            );
+            checks.expect(
+                "default mode unexpected arguments keeps its message",
+                2, empty, "FAIL: unexpected arguments\n",
+                one.toString(), exactAllowance.toString(), "extra"
+            );
+            checks.expect(
+                "report mode prints distinct undeclared paths in changed-path order",
+                1, empty,
+                "FAIL: out-of-scope path: " + readme + "\n"
+                    + "FAIL: out-of-scope path: " + claude + "\n"
+                    + "FAIL: out-of-scope path: " + plan + "\n",
+                "--report-out-of-scope", ordered.toString()
+            );
+            checks.expect(
+                "report mode duplicate changed paths print one line",
+                1, empty,
+                "FAIL: out-of-scope path: " + readme + "\n"
+                    + "FAIL: out-of-scope path: " + claude + "\n",
+                "--report-out-of-scope", duplicated.toString()
+            );
+            checks.expect(
+                "report mode preserves a path with a space and a colon",
+                1, empty,
+                "FAIL: out-of-scope path: " + spaced + "\n"
+                    + "FAIL: out-of-scope path: " + readme + "\n",
+                "--report-out-of-scope", spacedFile.toString()
+            );
+            checks.expect(
+                "report mode with one undeclared path prints the exact single line",
+                1, empty, "FAIL: out-of-scope path: " + readme + "\n",
+                "--report-out-of-scope", readmeOnly.toString()
+            );
+            checks.expect(
+                "report mode with only built-in paths prints the clean line",
+                0, clean, empty,
+                "--report-out-of-scope", builtInOnly.toString()
+            );
+            checks.expect(
+                "report mode with exact declarations prints the clean line",
+                0, clean, empty,
+                "--report-out-of-scope", declaredOnly.toString(),
+                bothDeclaredAllowance.toString()
+            );
+            checks.expect(
+                "report mode with blank-only changed paths prints the clean line",
+                0, clean, empty,
+                "--report-out-of-scope", blankOnly.toString()
+            );
+            checks.expect(
+                "report mode with empty changed paths prints the clean line",
+                0, clean, empty,
+                "--report-out-of-scope", emptyFile.toString()
+            );
+            checks.expect(
+                "report mode strips a leading BOM before reporting",
+                1, empty, "FAIL: out-of-scope path: " + readme + "\n",
+                "--report-out-of-scope", bomChanged.toString()
+            );
+            checks.expect(
+                "report mode accepts a BOM before a built-in path",
+                0, clean, empty,
+                "--report-out-of-scope", bomBuiltIn.toString()
+            );
+            checks.expect(
+                "report mode invalid path wins over an earlier out-of-scope path",
+                1, empty, "FAIL: invalid changed path: /absolute.txt\n",
+                "--report-out-of-scope", outOfScopeThenInvalid.toString()
+            );
+            checks.expect(
+                "report mode reports the earlier invalid path first",
+                1, empty, "FAIL: invalid changed path: /absolute.txt\n",
+                "--report-out-of-scope", invalidThenOutOfScope.toString()
+            );
+            checks.expect(
+                "report mode reports the first invalid changed path",
+                1, empty, "FAIL: invalid changed path: /first.txt\n",
+                "--report-out-of-scope", twoInvalid.toString()
+            );
+            checks.expect(
+                "report mode invalid allowance keeps its exact message",
+                1, empty,
+                "FAIL: invalid ticket-declared allowance: ../escape.md\n",
+                "--report-out-of-scope", readmeAndClaude.toString(),
+                invalidAllowance.toString()
+            );
+            checks.expect(
+                "report mode unsupported allowance keeps its exact message",
+                1, empty,
+                "FAIL: unsupported ticket-declared allowance: " + neighbor + "\n",
+                "--report-out-of-scope", readmeAndClaude.toString(),
+                unsupportedAllowance.toString()
+            );
+            checks.expect(
+                "report mode validates allowances in file order",
+                1, empty,
+                "FAIL: unsupported ticket-declared allowance: " + neighbor + "\n",
+                "--report-out-of-scope", readmeAndClaude.toString(),
+                mixedAllowance.toString()
+            );
+            checks.expect(
+                "report mode rejects a declared neighboring path as unsupported",
+                1, empty,
+                "FAIL: unsupported ticket-declared allowance: " + neighbor + "\n",
+                "--report-out-of-scope", neighborUndeclared.toString(),
+                unsupportedAllowance.toString()
+            );
+            checks.expect(
+                "report mode reports a neighboring path under a declared base path",
+                1, empty, "FAIL: out-of-scope path: " + neighbor + "\n",
+                "--report-out-of-scope", neighborChanged.toString(),
+                declaredNeighborAllowance.toString()
+            );
+            checks.expect(
+                "report mode rejects a wrong arity without file arguments",
+                2, empty, usageReport, "--report-out-of-scope"
+            );
+            checks.expect(
+                "report mode rejects a wrong arity with three file arguments",
+                2, empty, usageReport,
+                "--report-out-of-scope", one.toString(),
+                exactAllowance.toString(), "extra"
+            );
+        } finally {
+            try (var files = Files.walk(dir)) {
+                for (Path path : files.sorted(Comparator.reverseOrder()).toList()) {
+                    Files.deleteIfExists(path);
+                }
+            }
+        }
+        if (checks.failures != 0) {
+            throw new IllegalStateException(
+                "FAIL: " + checks.failures + " commit-scope report protocol check(s)"
+            );
+        }
+        System.out.println("OK: " + checks.total + " commit-scope report protocol checks");
     }
 
     static void testRemovedMigrationMode() throws Exception {

@@ -1,5 +1,6 @@
 import java.io.IOException;
 import java.nio.file.*;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -160,9 +161,22 @@ class CommitScope {
     );
 
     record Result(int status, String message) { }
+    static final String OUT_OF_SCOPE_PREFIX = "FAIL: out-of-scope path: ";
     public static void main(String[] args) throws Exception {
         if (args.length == 1 && args[0].equals("--self-test")) {
             runSelfTests();
+            return;
+        }
+        if (args.length > 0 && args[0].equals("--report-out-of-scope")) {
+            if (args.length < 2 || args.length > 3) {
+                System.err.println(
+                    "usage: commit-scope --report-out-of-scope <changed-paths.txt>"
+                        + " [ticket-declared-allowances.txt]"
+                );
+                System.exit(2);
+            }
+            Path allowances = args.length == 3 ? Path.of(args[2]) : null;
+            emit(reportOutOfScope(Path.of(args[1]), allowances));
             return;
         }
         if (args.length == 0) {
@@ -176,7 +190,10 @@ class CommitScope {
             System.exit(2);
         }
         Path allowances = args.length == 2 ? Path.of(args[1]) : null;
-        Result result = evaluate(Path.of(args[0]), allowances);
+        emit(evaluate(Path.of(args[0]), allowances));
+    }
+
+    static void emit(Result result) {
         if (result.status() == 0) {
             System.out.println(result.message());
         } else {
@@ -185,44 +202,95 @@ class CommitScope {
         }
     }
 
+    static Result validateAllowances(Path allowanceFile, Set<String> declared)
+        throws IOException {
+        if (allowanceFile == null) {
+            return null;
+        }
+        for (String entry : Files.readAllLines(allowanceFile)) {
+            String candidate = entry.trim();
+            if (candidate.isEmpty()) {
+                continue;
+            }
+            if (!isValidPath(candidate)) {
+                return new Result(1, "FAIL: invalid ticket-declared allowance: " + candidate);
+            }
+            if (!isDeclarable(candidate) && !isBuiltInFile(candidate)
+                && !LEARNING_PATH.matcher(candidate).matches()) {
+                return new Result(
+                    1, "FAIL: unsupported ticket-declared allowance: " + candidate
+                );
+            }
+            declared.add(candidate);
+        }
+        return null;
+    }
+
+    static List<String> readChangedPaths(Path changedPathsFile) throws IOException {
+        List<String> paths = new ArrayList<>(Files.readAllLines(changedPathsFile));
+        if (!paths.isEmpty() && paths.get(0).startsWith("\uFEFF")) {
+            paths.set(0, paths.get(0).substring(1));
+        }
+        return paths;
+    }
+
+    static Result checkPathScope(String path, Set<String> declared) {
+        if (!isBuiltIn(path) && !(isDeclarable(path) && declared.contains(path))) {
+            return new Result(1, OUT_OF_SCOPE_PREFIX + path);
+        }
+        return null;
+    }
+
     static Result evaluate(Path changedPathsFile, Path allowanceFile) throws IOException {
         Set<String> declared = new HashSet<>();
-        if (allowanceFile != null) {
-            for (String entry : Files.readAllLines(allowanceFile)) {
-                String candidate = entry.trim();
-                if (candidate.isEmpty()) {
-                    continue;
-                }
-                if (!isValidPath(candidate)) {
-                    return new Result(1, "FAIL: invalid ticket-declared allowance: " + candidate);
-                }
-                if (!isDeclarable(candidate) && !isBuiltInFile(candidate)
-                    && !LEARNING_PATH.matcher(candidate).matches()) {
-                    return new Result(
-                        1, "FAIL: unsupported ticket-declared allowance: " + candidate
-                    );
-                }
-                declared.add(candidate);
-            }
+        Result allowanceResult = validateAllowances(allowanceFile, declared);
+        if (allowanceResult != null) {
+            return allowanceResult;
         }
-
-        List<String> paths = Files.readAllLines(changedPathsFile);
-        for (int i = 0; i < paths.size(); i++) {
-            String path = paths.get(i);
-            if (i == 0 && path.startsWith("\uFEFF")) {
-                path = path.substring(1);
-            }
+        for (String path : readChangedPaths(changedPathsFile)) {
             if (path.isBlank()) {
                 continue;
             }
             if (!isValidPath(path)) {
                 return new Result(1, "FAIL: invalid changed path: " + path);
             }
-            if (!isBuiltIn(path) && !(isDeclarable(path) && declared.contains(path))) {
-                return new Result(1, "FAIL: out-of-scope path: " + path);
+            Result scope = checkPathScope(path, declared);
+            if (scope != null) {
+                return scope;
             }
         }
         return new Result(0, "OK: commit scope clean");
+    }
+
+    static Result reportOutOfScope(Path changedPathsFile, Path allowanceFile) throws IOException {
+        Set<String> declared = new HashSet<>();
+        Result allowanceResult = validateAllowances(allowanceFile, declared);
+        if (allowanceResult != null) {
+            return allowanceResult;
+        }
+        List<String> paths = readChangedPaths(changedPathsFile);
+        for (String path : paths) {
+            if (!path.isBlank() && !isValidPath(path)) {
+                return new Result(1, "FAIL: invalid changed path: " + path);
+            }
+        }
+        List<String> outOfScope = new ArrayList<>();
+        for (String path : paths) {
+            if (path.isBlank() || outOfScope.contains(path)) {
+                continue;
+            }
+            if (checkPathScope(path, declared) != null) {
+                outOfScope.add(path);
+            }
+        }
+        if (outOfScope.isEmpty()) {
+            return new Result(0, "OK: commit scope clean");
+        }
+        List<String> lines = new ArrayList<>();
+        for (String path : outOfScope) {
+            lines.add(OUT_OF_SCOPE_PREFIX + path);
+        }
+        return new Result(1, String.join("\n", lines));
     }
 
     static boolean isValidPath(String path) {
