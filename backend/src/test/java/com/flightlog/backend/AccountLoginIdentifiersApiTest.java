@@ -118,6 +118,25 @@ class AccountLoginIdentifiersApiTest {
             mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(json(body)))
                     .andExpect(status().isBadRequest());
         }
+        for (String username : List.of("bad name", "abc ", " abc", "abc@", "abc\n")) {
+            Map<String, Object> body = Map.of(
+                    "name", "Invalid username", "username", username,
+                    "email", "invalid-username-" + UUID.randomUUID() + "@example.org",
+                    "password", "PilotPassword123!");
+            mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(json(body)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.status").value(400))
+                    .andExpect(jsonPath("$.fieldErrors.username").exists());
+        }
+        for (String email : List.of("junk a@b.co junk", " a@b.co", "a@b.co ", "a@b.co\n")) {
+            Map<String, Object> body = Map.of(
+                    "name", "Invalid email", "username", "invalid-email-" + UUID.randomUUID(),
+                    "email", email, "password", "PilotPassword123!");
+            mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(json(body)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.status").value(400))
+                    .andExpect(jsonPath("$.fieldErrors.email").exists());
+        }
         assertEquals(before, userCount());
     }
 

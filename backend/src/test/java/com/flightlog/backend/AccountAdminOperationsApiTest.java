@@ -82,6 +82,44 @@ class AccountAdminOperationsApiTest {
                         .content(json(with(edit, "email", otherEmail))))
                 .andExpect(status().isConflict());
 
+        String storedEmail = edit.get("email").toString();
+        String storedHash = jdbcTemplate.queryForObject("select password_hash from users where id = ?",
+                String.class, pilot.userId());
+        for (String username : List.of("bad name", "abc ", " abc", "abc@", "abc\n")) {
+            mockMvc.perform(authenticated(put("/api/users/{id}", pilot.userId()), admin)
+                            .content(json(with(edit, "username", username))))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.status").value(400))
+                    .andExpect(jsonPath("$.fieldErrors.username").exists());
+            assertStoredAccount(pilot.userId(), "Renamed Pilot", pilot.username(), storedEmail, "PILOT", storedHash);
+        }
+        for (String email : List.of("junk a@b.co junk", " a@b.co", "a@b.co ", "a@b.co\n")) {
+            mockMvc.perform(authenticated(put("/api/users/{id}", pilot.userId()), admin)
+                            .content(json(with(edit, "email", email))))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.status").value(400))
+                    .andExpect(jsonPath("$.fieldErrors.email").exists());
+            assertStoredAccount(pilot.userId(), "Renamed Pilot", pilot.username(), storedEmail, "PILOT", storedHash);
+        }
+
+        String shortUsername = uniqueUsername(3);
+        String longUsername = uniqueUsername(64);
+        String email254 = uniqueEmail254();
+        mockMvc.perform(authenticated(put("/api/users/{id}", pilot.userId()), admin)
+                        .content(json(with(edit, "username", shortUsername))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.username").value(shortUsername));
+        mockMvc.perform(authenticated(put("/api/users/{id}", pilot.userId()), admin)
+                        .content(json(with(edit, "username", longUsername))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.username").value(longUsername));
+        Map<String, Object> email254Edit = with(edit, "username", longUsername);
+        email254Edit.put("email", email254);
+        mockMvc.perform(authenticated(put("/api/users/{id}", pilot.userId()), admin)
+                        .content(json(email254Edit)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value(email254));
+
         long auditsBefore = auditCountFor(pilot.userId());
         assertFalse(updated.contains("password"));
         List<String> summaries = jdbcTemplate.queryForList(
@@ -212,6 +250,36 @@ class AccountAdminOperationsApiTest {
                 .andExpect(status().isNoContent());
         mockMvc.perform(authenticated(delete("/api/users/{id}", testAdminId()), admin))
                 .andExpect(status().isConflict());
+    }
+
+    private void assertStoredAccount(long userId, String name, String username, String email, String role,
+            String passwordHash) {
+        Map<String, Object> row = jdbcTemplate.queryForMap(
+                "select name, username, email, role, password_hash from users where id = ?", userId);
+        assertEquals(name, row.get("name"));
+        assertEquals(username, row.get("username"));
+        assertEquals(email, row.get("email"));
+        assertEquals(role, row.get("role"));
+        assertEquals(passwordHash, row.get("password_hash"));
+    }
+
+    private String uniqueUsername(int length) {
+        String candidate;
+        do {
+            String hex = UUID.randomUUID().toString().replace("-", "")
+                    + UUID.randomUUID().toString().replace("-", "");
+            candidate = hex.substring(0, length);
+        } while (jdbcTemplate.queryForObject("select count(*) from users where username = ?",
+                Integer.class, candidate) != 0);
+        return candidate;
+    }
+
+    private String uniqueEmail254() {
+        String domain = "@example.org";
+        String prefix = UUID.randomUUID().toString().replace("-", "");
+        String email = prefix + "a".repeat(254 - domain.length() - prefix.length()) + domain;
+        assertEquals(254, email.length());
+        return email;
     }
 
     private long createPilotManagedBy(long userId, String token) throws Exception {

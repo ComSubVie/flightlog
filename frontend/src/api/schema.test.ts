@@ -1032,9 +1032,39 @@ describe('generated response contract types', () => {
 
   it('documents account registration, response, and update schemas', () => {
     const validateRegister = validateComponent('RegisterRequest')
+    const username64 = 'a'.repeat(64)
+    const email254 = `${'a'.repeat(254 - '@example.org'.length)}@example.org`
+    const email255 = `${'a'.repeat(255 - '@example.org'.length)}@example.org`
+    expect(email254).toHaveLength(254)
+    expect(email255).toHaveLength(255)
+    const invalidUsernames = ['bad name', 'abc ', ' abc', 'abc@', 'abc\n']
+    const invalidEmails = ['junk a@b.co junk', ' a@b.co', 'a@b.co ', 'a@b.co\n']
+    const validUsernames = ['abc', 'a._-', username64]
+    const validEmails = ['a@b.co', 'Pilot+Club@Example.Org', email254]
+
+    for (const schemaName of ['RegisterRequest', 'UserUpdateRequest'] as const) {
+      for (const field of ['username', 'email'] as const) {
+        const property = openApi.components.schemas[schemaName].properties?.[field] as
+          { pattern?: unknown } | undefined
+        expect(typeof property?.pattern, `${schemaName}.${field} has a pattern`).toBe('string')
+        const pattern = new RegExp(property?.pattern as string)
+        const invalid = field === 'username' ? invalidUsernames : invalidEmails
+        const valid = field === 'username' ? validUsernames : validEmails
+        for (const value of invalid) {
+          expect(pattern.test(value),
+            `${schemaName}.${field} pattern rejects ${JSON.stringify(value)}`).toBe(false)
+        }
+        for (const value of valid) {
+          expect(pattern.test(value),
+            `${schemaName}.${field} pattern accepts ${JSON.stringify(value)}`).toBe(true)
+        }
+      }
+    }
+
     expect(openApi.components.schemas.RegisterRequest.required).toEqual(
       expect.arrayContaining(['name', 'username', 'email', 'password']),
     )
+    expect(openApi.components.schemas.RegisterRequest.required).not.toContain('role')
     expect(validateRegister({
       name: 'Pilot Name', username: 'pilot-name', email: 'pilot+club@example.org',
       password: 'PilotPassword123!', role: null,
@@ -1046,6 +1076,30 @@ describe('generated response contract types', () => {
     expect(validateRegister({
       name: 'Pilot Name', username: 'pilot-name', password: 'PilotPassword123!',
     }), 'registration without email is invalid').toBe(false)
+    expect(validateRegister({
+      name: 'Pilot Name', username: 'pilot-name', email: null, password: 'PilotPassword123!',
+    }), 'registration email is not nullable').toBe(false)
+    const baseRegister = {
+      name: 'Pilot Name', username: 'abc', email: 'a@b.co', password: 'PilotPassword123!',
+    }
+    expect(validateRegister(baseRegister), 'registration at minimum boundaries').toBe(true)
+    expect(validateRegister({ ...baseRegister, username: username64, email: email254 }),
+      'registration at maximum lengths').toBe(true)
+    expect(validateRegister({ ...baseRegister, role: 'PILOT' }), 'registration with role').toBe(true)
+    for (const username of invalidUsernames) {
+      expect(validateRegister({ ...baseRegister, username }),
+        `invalid registration username ${JSON.stringify(username)}`).toBe(false)
+    }
+    for (const email of invalidEmails) {
+      expect(validateRegister({ ...baseRegister, email }),
+        `invalid registration email ${JSON.stringify(email)}`).toBe(false)
+    }
+    for (const username of ['ab', 'a'.repeat(65)]) {
+      expect(validateRegister({ ...baseRegister, username }),
+        `registration username length ${username.length}`).toBe(false)
+    }
+    expect(validateRegister({ ...baseRegister, email: email255 }), 'registration email length 255')
+      .toBe(false)
 
     const validateUser = validateComponent('UserResponse')
     expect(openApi.components.schemas.UserResponse.required).toEqual(
@@ -1056,11 +1110,39 @@ describe('generated response contract types', () => {
     expect(validateUser({ id: 1, username: 'pilot-name', name: 'Pilot Name', role: 'PILOT' })).toBe(false)
 
     const validateUpdate = validateComponent('UserUpdateRequest')
+    expect(openApi.components.schemas.UserUpdateRequest.required).toEqual(
+      expect.arrayContaining(['name', 'username', 'role']),
+    )
+    expect(openApi.components.schemas.UserUpdateRequest.required).not.toContain('email')
+    expect(openApi.components.schemas.UserUpdateRequest.required).not.toContain('password')
     expect(validateUpdate({ name: 'Pilot Name', username: 'pilot-name', email: null, role: 'PILOT' }))
       .toBe(true)
     expect(validateUpdate({ name: 'Pilot Name', username: 'pilot-name', role: 'PILOT' })).toBe(true)
     expect(validateUpdate({ name: 'Pilot Name', username: 'pilot-name', email: null, role: 'PILOT',
       password: 'ChangedPassword123!' })).toBe(true)
+    const baseUpdate = { name: 'Pilot Name', username: 'abc', role: 'PILOT' }
+    expect(validateUpdate(baseUpdate), 'update without optional fields').toBe(true)
+    expect(validateUpdate({ ...baseUpdate, email: 'a@b.co' }), 'update with email').toBe(true)
+    expect(validateUpdate({ ...baseUpdate, username: username64, email: email254 }),
+      'update at maximum lengths').toBe(true)
+    for (const field of ['name', 'username', 'role'] as const) {
+      const body: Record<string, unknown> = { ...baseUpdate }
+      delete body[field]
+      expect(validateUpdate(body), `update missing required ${field}`).toBe(false)
+    }
+    for (const username of invalidUsernames) {
+      expect(validateUpdate({ ...baseUpdate, username }),
+        `invalid update username ${JSON.stringify(username)}`).toBe(false)
+    }
+    for (const email of invalidEmails) {
+      expect(validateUpdate({ ...baseUpdate, email }),
+        `invalid update email ${JSON.stringify(email)}`).toBe(false)
+    }
+    for (const username of ['ab', 'a'.repeat(65)]) {
+      expect(validateUpdate({ ...baseUpdate, username }),
+        `update username length ${username.length}`).toBe(false)
+    }
+    expect(validateUpdate({ ...baseUpdate, email: email255 }), 'update email length 255').toBe(false)
   })
 
   it('types and validates pilot image operations, binary media schemas, and backup pilot images', () => {
