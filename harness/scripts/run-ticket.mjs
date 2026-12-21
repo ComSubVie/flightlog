@@ -4221,6 +4221,9 @@ function check(runArg) {
 
     const nonMarkdown = changed.filter((p) => !p.endsWith(".md"));
     const commands = [];
+    s.profile.checks.forEach((c, i) =>
+      commands.push({ name: `profile-${i + 1}`, cwd: c.cwd, argv: c.argv }),
+    );
     if (nonMarkdown.some((p) => p.startsWith("backend/"))) {
       commands.push(
         { name: "backend-test", cwd: "backend", argv: ["./gradlew", "test"] },
@@ -4265,9 +4268,6 @@ function check(runArg) {
         cwd: ".",
         argv: ["git", "diff", "--check", s.baselineSha],
       },
-    );
-    s.profile.checks.forEach((c, i) =>
-      commands.push({ name: `profile-${i + 1}`, cwd: c.cwd, argv: c.argv }),
     );
     for (const item of commands) {
       index += 1;
