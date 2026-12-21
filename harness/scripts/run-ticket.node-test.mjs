@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { BASE, SCRIPT, TRAILER, LIGHT, FULL, HANDOFF, env, sh, g, cli, write, fixture, ticketText, begin, state, ok, fails, manualFixture, assertValidRunTimestamp, committedFullRun, approvalFor, humanAcceptanceRecord, finalizedManualRecord, mergedManualFixture, amendmentTicketText, humanRecordText, explicitAcceptanceRecord, captureRunEvidence, fullPassCommit, multiPassCommitted } from "./run-ticket-test-helpers.mjs";
+import { REAL, BASE, SCRIPT, TRAILER, LIGHT, FULL, HANDOFF, env, sh, g, cli, write, fixture, ticketText, begin, state, ok, fails, manualFixture, assertValidRunTimestamp, committedFullRun, approvalFor, humanAcceptanceRecord, finalizedManualRecord, mergedManualFixture, amendmentTicketText, humanRecordText, explicitAcceptanceRecord, captureRunEvidence, fullPassCommit, multiPassCommitted, EXT_A, EXT_B, extList, extProfile, extendGate } from "./run-ticket-test-helpers.mjs";
 
 function shellQuote(value) {
   return `'${String(value).replace(/'/g, "'\\''")}'`;
@@ -155,6 +155,128 @@ function logLines(logPath, needle) {
     .readFileSync(logPath, "utf8")
     .split("\n")
     .filter((line) => line.includes(needle));
+}
+
+const COMMIT_SCOPE_LOG = "harness/runs/commit-scope-calls.log";
+
+function javaStringLiteral(value) {
+  return JSON.stringify(value);
+}
+
+function gateCallRecorderSource(logRel) {
+  return `
+    private static void recordGateCall(String[] args) throws IOException {
+        Path log = Path.of(${javaStringLiteral(logRel)});
+        Files.createDirectories(log.getParent());
+        StringBuilder record = new StringBuilder("CALL ").append(args.length).append('\\n');
+        for (String arg : args) {
+            record.append("ARG ").append(arg).append('\\n');
+        }
+        for (int i = 0; i < args.length; i++) {
+            if (args[i].startsWith("--")) {
+                continue;
+            }
+            Path file = Path.of(args[i]);
+            String data = Files.isRegularFile(file)
+                ? java.util.Base64.getEncoder().encodeToString(Files.readAllBytes(file))
+                : "-";
+            record.append("DATA ").append(i).append(' ').append(data).append('\\n');
+        }
+        Files.writeString(
+            log,
+            record.toString(),
+            StandardOpenOption.CREATE,
+            StandardOpenOption.APPEND
+        );
+    }
+`;
+}
+
+// Derives the fixture gate from the real gate source with one logging statement in main.
+function loggingCommitScopeSource(logRel = COMMIT_SCOPE_LOG) {
+  const source = fs.readFileSync(
+    path.join(REAL, "harness", "gates", "commit-scope.java"),
+    "utf8",
+  );
+  const anchor = "    public static void main(String[] args) throws Exception {\n";
+  assert.ok(source.includes(anchor), "commit-scope main anchor");
+  const logged = source.replace(
+    anchor,
+    `${anchor}        recordGateCall(args);\n`,
+  );
+  const end = logged.lastIndexOf("}");
+  return `${logged.slice(0, end)}${gateCallRecorderSource(logRel)}}\n`;
+}
+
+function scriptedCommitScopeSource({
+  report = { status: 0, stdout: "OK: commit scope clean\n", stderr: "" },
+  confirm = { status: 0, stdout: "OK: commit scope clean\n", stderr: "" },
+  logRel = COMMIT_SCOPE_LOG,
+} = {}) {
+  return `import java.io.IOException;
+import java.nio.file.*;
+
+class CommitScope {
+    public static void main(String[] args) throws Exception {
+        recordGateCall(args);
+        boolean reportMode = args.length > 0 && args[0].equals("--report-out-of-scope");
+        int status = reportMode ? ${report.status} : ${confirm.status};
+        System.out.print(
+            reportMode ? ${javaStringLiteral(report.stdout)} : ${javaStringLiteral(confirm.stdout)}
+        );
+        System.err.print(
+            reportMode ? ${javaStringLiteral(report.stderr)} : ${javaStringLiteral(confirm.stderr)}
+        );
+        if (status != 0) {
+            System.exit(status);
+        }
+    }
+${gateCallRecorderSource(logRel)}}
+`;
+}
+
+function readGateCalls(fx, logRel = COMMIT_SCOPE_LOG) {
+  const logPath = path.join(fx, logRel);
+  if (!fs.existsSync(logPath)) {
+    return [];
+  }
+  const calls = [];
+  let current = null;
+  for (const line of fs.readFileSync(logPath, "utf8").split("\n")) {
+    if (line === "") {
+      continue;
+    }
+    if (line.startsWith("CALL ")) {
+      current = { args: [], data: {} };
+      calls.push(current);
+    } else if (line.startsWith("ARG ")) {
+      current.args.push(line.slice(4));
+    } else if (line.startsWith("DATA ")) {
+      const rest = line.slice(5);
+      const space = rest.indexOf(" ");
+      const index = Number(rest.slice(0, space));
+      const data = rest.slice(space + 1);
+      current.data[current.args[index]] =
+        data === "-" ? null : Buffer.from(data, "base64").toString("utf8");
+    }
+  }
+  return calls;
+}
+
+function assertStartRejectedCleanly(fx, envOverride, pattern) {
+  const result = runCli(fx, envOverride, ["start", "Dev-T1"]);
+  fails(result, pattern);
+  assert.equal(g(fx, "branch", "--show-current"), "main");
+  assert.equal(g(fx, "branch", "--list", "Dev-T1"), "");
+  const runs = path.join(fx, "harness", "runs");
+  const entries = fs.existsSync(runs)
+    ? fs
+        .readdirSync(runs)
+        .filter((name) => name !== path.basename(COMMIT_SCOPE_LOG))
+    : [];
+  assert.deepEqual(entries, []);
+  assert.equal(g(fx, "status", "--porcelain", "--untracked-files=all"), "");
+  return result;
 }
 
 function manualFixtureWithGates(gateOverrides) {
@@ -2248,4 +2370,408 @@ test("cached gate invocations preserve output, logs, scope decisions and reposit
     ).length,
     0,
   );
+});
+
+test("scope check discovers all out-of-scope paths in at most two gate calls", () => {
+  const envOpts = { TMPDIR: gateTempRoot() };
+  const fx = fixture({
+    gateOverrides: { "commit-scope": loggingCommitScopeSource() },
+  });
+  const started = runCli(fx, envOpts, ["start", "Dev-T1"]);
+  ok(started);
+  const run = /^run: (.+)$/m.exec(started.stdout)[1];
+  assert.equal(g(fx, "branch", "--show-current"), "Dev-T1");
+  assert.equal(state(fx, run).status, "active");
+  const calls = readGateCalls(fx);
+  assert.equal(calls.length, 2);
+  const expectedPaths = [
+    "README.md",
+    "harness/plan.md",
+    "harness/tickets/Dev-T1.md",
+    "harness/tickets/done/Dev-T1.md",
+  ];
+  const changedLines = `${expectedPaths.join("\n")}\n`;
+  const [discovery, confirmation] = calls;
+  assert.equal(discovery.args.length, 3);
+  assert.equal(discovery.args[0], "--report-out-of-scope");
+  assert.match(
+    discovery.args[1],
+    /\/harness\/runs\/\.scope-[^/]+\/changed\.txt$/,
+  );
+  assert.match(discovery.args[2], /\/harness\/runs\/\.scope-[^/]+\/allowances\.txt$/);
+  assert.equal(discovery.data[discovery.args[1]], changedLines);
+  assert.equal(discovery.data[discovery.args[2]], "");
+  assert.equal(confirmation.args.length, 2);
+  assert.equal(confirmation.args[0], discovery.args[1]);
+  assert.equal(confirmation.args[1], discovery.args[2]);
+  assert.equal(confirmation.data[confirmation.args[0]], changedLines);
+  assert.equal(confirmation.data[confirmation.args[1]], changedLines);
+  assert.deepEqual(
+    fs
+      .readdirSync(path.join(fx, "harness", "runs"))
+      .filter((name) => name.startsWith(".scope-")),
+    [],
+  );
+
+  const cleanFx = fixture({
+    gateOverrides: {
+      "commit-scope": scriptedCommitScopeSource({
+        report: { status: 0, stdout: "OK: commit scope clean\n", stderr: "" },
+        confirm: {
+          status: 1,
+          stdout: "",
+          stderr: "FAIL: confirmation must not run\n",
+        },
+      }),
+    },
+  });
+  const cleanStarted = runCli(cleanFx, { TMPDIR: gateTempRoot() }, [
+    "start",
+    "Dev-T1",
+  ]);
+  ok(cleanStarted);
+  const cleanRun = /^run: (.+)$/m.exec(cleanStarted.stdout)[1];
+  assert.equal(state(cleanFx, cleanRun).status, "active");
+  const cleanCalls = readGateCalls(cleanFx);
+  assert.equal(cleanCalls.length, 1);
+  assert.equal(cleanCalls[0].args.length, 3);
+  assert.equal(cleanCalls[0].args[0], "--report-out-of-scope");
+  assert.equal(cleanCalls[0].data[cleanCalls[0].args[2]], "");
+});
+
+test("scope report declares only gate-reported paths and fails closed on confirmation failure", () => {
+  const omittedFx = fixture({
+    gateOverrides: {
+      "commit-scope": scriptedCommitScopeSource({
+        report: {
+          status: 1,
+          stdout: "",
+          stderr: "FAIL: out-of-scope path: README.md\n",
+        },
+        confirm: {
+          status: 1,
+          stdout: "",
+          stderr: "FAIL: out-of-scope path: harness/plan.md\n",
+        },
+      }),
+    },
+  });
+  const omitted = assertStartRejectedCleanly(
+    omittedFx,
+    { TMPDIR: gateTempRoot() },
+    /commit-scope gate: FAIL: out-of-scope path: harness\/plan\.md/,
+  );
+  assert.equal(
+    omitted.out.trim(),
+    "FAIL: commit-scope gate: FAIL: out-of-scope path: harness/plan.md",
+  );
+  const omissionCalls = readGateCalls(omittedFx);
+  assert.equal(omissionCalls.length, 2);
+  assert.equal(omissionCalls[0].args[0], "--report-out-of-scope");
+  assert.equal(omissionCalls[1].args.length, 2);
+  assert.equal(omissionCalls[1].args[0], omissionCalls[0].args[1]);
+  assert.equal(omissionCalls[1].args[1], omissionCalls[0].args[2]);
+  assert.equal(
+    omissionCalls[1].data[omissionCalls[1].args[1]],
+    "README.md\n",
+  );
+
+  const unsupportedPath = "tools/fixture-scripted-unsupported.txt";
+  const unsupportedFx = fixture({
+    profile: { ...FULL, paths: [unsupportedPath] },
+    gateOverrides: {
+      "commit-scope": scriptedCommitScopeSource({
+        report: {
+          status: 1,
+          stdout: "",
+          stderr: `FAIL: out-of-scope path: ${unsupportedPath}\n`,
+        },
+        confirm: {
+          status: 1,
+          stdout: "",
+          stderr: `FAIL: unsupported ticket-declared allowance: ${unsupportedPath}\n`,
+        },
+      }),
+    },
+  });
+  const unsupported = assertStartRejectedCleanly(
+    unsupportedFx,
+    { TMPDIR: gateTempRoot() },
+    new RegExp(
+      `commit-scope gate: FAIL: unsupported ticket-declared allowance: ${unsupportedPath.replace(/[./]/g, "\\$&")}`,
+    ),
+  );
+  assert.equal(
+    unsupported.out.trim(),
+    `FAIL: commit-scope gate: FAIL: unsupported ticket-declared allowance: ${unsupportedPath}`,
+  );
+  const unsupportedCalls = readGateCalls(unsupportedFx);
+  assert.equal(unsupportedCalls.length, 2);
+  assert.equal(unsupportedCalls[0].args[0], "--report-out-of-scope");
+  assert.equal(unsupportedCalls[1].args.length, 2);
+  assert.equal(
+    unsupportedCalls[1].data[unsupportedCalls[1].args[1]],
+    `${unsupportedPath}\n`,
+  );
+});
+
+test("scope report rejects malformed, duplicate, unrequested and out-of-order reports", () => {
+  const unexpectedPattern =
+    /commit-scope gate: unexpected gate result from out-of-scope report/;
+  const malformedPattern =
+    /commit-scope gate: malformed out-of-scope report/;
+  const cases = [
+    [
+      "unexpected clean output",
+      { status: 0, stdout: "OK: commit scope clean\nExtra output\n", stderr: "" },
+      unexpectedPattern,
+    ],
+    [
+      "exit 2",
+      {
+        status: 2,
+        stdout: "",
+        stderr:
+          "usage: commit-scope <changed-paths.txt> [ticket-declared-allowances.txt]\n",
+      },
+      unexpectedPattern,
+    ],
+    ["empty stderr", { status: 1, stdout: "", stderr: "" }, malformedPattern],
+    [
+      "non-prefix line",
+      { status: 1, stdout: "", stderr: "FAIL: something else: README.md\n" },
+      malformedPattern,
+    ],
+    [
+      "empty path suffix",
+      { status: 1, stdout: "", stderr: "FAIL: out-of-scope path: \n" },
+      malformedPattern,
+    ],
+    [
+      "duplicate path",
+      {
+        status: 1,
+        stdout: "",
+        stderr:
+          "FAIL: out-of-scope path: README.md\nFAIL: out-of-scope path: README.md\n",
+      },
+      malformedPattern,
+    ],
+    [
+      "unrequested path",
+      {
+        status: 1,
+        stdout: "",
+        stderr: "FAIL: out-of-scope path: harness/roles/unrequested.md\n",
+      },
+      malformedPattern,
+    ],
+    [
+      "out-of-order paths",
+      {
+        status: 1,
+        stdout: "",
+        stderr:
+          "FAIL: out-of-scope path: harness/plan.md\nFAIL: out-of-scope path: README.md\n",
+      },
+      malformedPattern,
+    ],
+    [
+      "unterminated report line",
+      { status: 1, stdout: "", stderr: "FAIL: out-of-scope path: README.md" },
+      malformedPattern,
+    ],
+  ];
+  for (const [name, report, pattern] of cases) {
+    const fx = fixture({
+      gateOverrides: {
+        "commit-scope": scriptedCommitScopeSource({
+          report,
+          confirm: {
+            status: 1,
+            stdout: "",
+            stderr: "FAIL: confirmation must not run\n",
+          },
+        }),
+      },
+    });
+    const result = assertStartRejectedCleanly(
+      fx,
+      { TMPDIR: gateTempRoot() },
+      pattern,
+    );
+    assert.match(result.out, /^FAIL: commit-scope gate: /m, name);
+    const calls = readGateCalls(fx);
+    assert.equal(calls.length, 1, name);
+    assert.equal(calls[0].args.length, 3, name);
+    assert.equal(calls[0].args[0], "--report-out-of-scope", name);
+  }
+});
+
+test("scope rejections keep exact messages for undeclared, unsupported, neighboring, invalid and symlink paths", () => {
+  const { fx: manualFx, run: manualRun } = manualFixtureWithGates({
+    "commit-scope": loggingCommitScopeSource(),
+  });
+  const manualEnv = { TMPDIR: gateTempRoot() };
+  const entry = g(manualFx, "rev-parse", "HEAD");
+  write(manualFx, "harness/roles/forbidden.md", "out of scope\n");
+  g(manualFx, "add", "harness/roles/forbidden.md");
+  g(manualFx, "commit", "-q", "-m", "out of scope");
+  const final = g(manualFx, "rev-parse", "HEAD");
+  fails(
+    runCli(manualFx, manualEnv, [
+      "manual-manifest",
+      manualRun,
+      "1",
+      entry,
+      final,
+    ]),
+    /commit-scope gate failed; manifest retained: FAIL: out-of-scope path: harness\/roles\/forbidden\.md/,
+  );
+  const manualLog = fs.readFileSync(
+    path.join(manualFx, manualRun, "run.log"),
+    "utf8",
+  );
+  assert.ok(
+    manualLog.includes(
+      `implementation commit-scope gate pass 1: java harness/gates/commit-scope.java ${manualRun}/changed-paths-1.txt ${manualRun}/allowances.txt; exit 1; FAIL: out-of-scope path: harness/roles/forbidden.md`,
+    ),
+    manualLog,
+  );
+  const manualCalls = readGateCalls(manualFx);
+  assert.equal(manualCalls.length, 1);
+  assert.deepEqual(manualCalls[0].args, [
+    `${manualRun}/changed-paths-1.txt`,
+    `${manualRun}/allowances.txt`,
+  ]);
+  assert.ok(!manualCalls[0].args.includes("--report-out-of-scope"));
+
+  for (const unsupportedPath of [
+    "tools/unlisted-unsupported.txt",
+    "harness/gates/CommitScopeTest.java.bak",
+  ]) {
+    const fx = fixture({
+      profile: { ...FULL, paths: [unsupportedPath] },
+      gateOverrides: { "commit-scope": loggingCommitScopeSource() },
+    });
+    const result = assertStartRejectedCleanly(
+      fx,
+      { TMPDIR: gateTempRoot() },
+      new RegExp(
+        `commit-scope gate: FAIL: unsupported ticket-declared allowance: ${unsupportedPath.replace(/[./]/g, "\\$&")}`,
+      ),
+    );
+    assert.equal(
+      result.out.trim(),
+      `FAIL: commit-scope gate: FAIL: unsupported ticket-declared allowance: ${unsupportedPath}`,
+    );
+    const calls = readGateCalls(fx);
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0].args[0], "--report-out-of-scope");
+    assert.equal(calls[1].args.length, 2);
+    assert.equal(calls[1].args[0], calls[0].args[1]);
+    assert.equal(calls[1].args[1], calls[0].args[2]);
+    const changedLines = `${[
+      unsupportedPath,
+      "harness/plan.md",
+      "harness/tickets/Dev-T1.md",
+      "harness/tickets/done/Dev-T1.md",
+    ].join("\n")}\n`;
+    assert.equal(calls[0].data[calls[0].args[1]], changedLines);
+    assert.equal(calls[1].data[calls[1].args[1]], changedLines);
+  }
+
+  const invalidFx = fixture({
+    profile: { ...FULL, paths: ["learnings/../escape.md"] },
+    gateOverrides: { "commit-scope": loggingCommitScopeSource() },
+  });
+  const invalid = assertStartRejectedCleanly(
+    invalidFx,
+    { TMPDIR: gateTempRoot() },
+    /FAIL: unsafe path: "learnings\/\.\.\/escape\.md"/,
+  );
+  assert.match(invalid.out, /unsafe path/);
+  assert.equal(readGateCalls(invalidFx).length, 0);
+
+  const symlinkFx = fixture({
+    profile: { ...FULL, paths: ["docs-link.md"] },
+    gateOverrides: { "commit-scope": loggingCommitScopeSource() },
+  });
+  assertStartRejectedCleanly(
+    symlinkFx,
+    { TMPDIR: gateTempRoot() },
+    /FAIL: symlinks are not allowed: docs-link\.md/,
+  );
+  assert.equal(readGateCalls(symlinkFx).length, 0);
+});
+
+test("ticket-assigned gate extension probes keep the default two-argument protocol", () => {
+  const envOpts = { TMPDIR: gateTempRoot() };
+  const loaded = loggingCommitScopeSource();
+  const fx = fixture({
+    ticket: ticketText(
+      "Dev-T1",
+      "First",
+      extProfile(),
+      extList([EXT_A, EXT_B]),
+    ),
+    gateOverrides: { "commit-scope": loaded },
+  });
+  const started = runCli(fx, envOpts, ["start", "Dev-T1"]);
+  ok(started);
+  const run = /^run: (.+)$/m.exec(started.stdout)[1];
+  const s = state(fx, run);
+  assert.equal(s.status, "active");
+  assert.deepEqual(s.pendingGateExtensions, [EXT_A, EXT_B]);
+  const runLog = fs.readFileSync(path.join(fx, run, "run.log"), "utf8");
+  assert.match(
+    runLog,
+    /pending ticket-assigned gate extensions: tools\/fixture-extension-a\.txt, tools\/fixture-extension-b\.txt/,
+  );
+  const startCalls = readGateCalls(fx);
+  assert.equal(startCalls.length, 6);
+  const probes = startCalls.slice(0, 4);
+  for (const [index, entry] of [EXT_A, EXT_B].entries()) {
+    const emptyProbe = probes[index * 2];
+    const declaredProbe = probes[index * 2 + 1];
+    for (const probe of [emptyProbe, declaredProbe]) {
+      assert.equal(probe.args.length, 2);
+      assert.ok(!probe.args.includes("--report-out-of-scope"));
+    }
+    assert.equal(emptyProbe.args[0], declaredProbe.args[0]);
+    assert.equal(emptyProbe.data[emptyProbe.args[0]], `${entry}\n`);
+    assert.equal(emptyProbe.data[emptyProbe.args[1]], "");
+    assert.equal(declaredProbe.data[declaredProbe.args[0]], `${entry}\n`);
+    assert.equal(declaredProbe.data[declaredProbe.args[1]], `${entry}\n`);
+  }
+  assert.equal(startCalls[4].args[0], "--report-out-of-scope");
+  assert.equal(startCalls[5].args.length, 2);
+
+  write(
+    fx,
+    "harness/gates/commit-scope.java",
+    extendGate(loaded, [EXT_A, EXT_B]),
+  );
+  write(fx, EXT_A, "a\n");
+  write(fx, EXT_B, "b\n");
+  ok(runCli(fx, envOpts, ["check", run]));
+  assert.equal(state(fx, run).check.ok, true);
+  const later = readGateCalls(fx).slice(startCalls.length);
+  assert.equal(later.length, 6);
+  const checkProbes = later.slice(0, 4);
+  for (const [index, entry] of [EXT_A, EXT_B].entries()) {
+    const undeclaredProbe = checkProbes[index * 2];
+    const declaredProbe = checkProbes[index * 2 + 1];
+    for (const probe of [undeclaredProbe, declaredProbe]) {
+      assert.equal(probe.args.length, 2);
+      assert.ok(!probe.args.includes("--report-out-of-scope"));
+    }
+    assert.equal(undeclaredProbe.args[0], declaredProbe.args[0]);
+    assert.equal(undeclaredProbe.data[undeclaredProbe.args[0]], `${entry}\n`);
+    assert.equal(undeclaredProbe.data[undeclaredProbe.args[1]], "");
+    assert.equal(declaredProbe.data[declaredProbe.args[0]], `${entry}\n`);
+    assert.equal(declaredProbe.data[declaredProbe.args[1]], `${entry}\n`);
+  }
+  assert.equal(later[4].args[0], "--report-out-of-scope");
+  assert.equal(later[5].args.length, 2);
 });

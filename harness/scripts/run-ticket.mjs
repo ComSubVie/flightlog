@@ -872,33 +872,94 @@ function preflight(branch) {
 }
 
 // Runs the commit-scope gate. A path is declared as an allowance only after the gate reports it
-// out of scope, so the gate alone decides what is built in and what is declarable.
+// out of scope, so the gate alone decides what is built in and what is declarable. One report
+// pass collects every out-of-scope path; a clean result or one confirmation pass finishes.
 function gateScope(paths) {
+  const CLEAN = "OK: commit scope clean\n";
+  const OUT_OF_SCOPE = "FAIL: out-of-scope path: ";
   const runs = path.join(ROOT, "harness", "runs");
   fs.mkdirSync(runs, { recursive: true });
   const dir = fs.mkdtempSync(path.join(runs, ".scope-"));
+  const gateText = (result) =>
+    (result.stderr || result.stdout || String(result.error ?? "")).trim();
+  const fail = (reason, result) => {
+    const text = gateText(result);
+    die(`commit-scope gate: ${reason}${text ? `: ${text}` : ""}`);
+  };
+  const unexpected = (reason, result) => {
+    const exit = result.status === null ? "unavailable" : result.status;
+    fail(`${reason} (exit ${exit})`, result);
+  };
+  const malformed = (reason, result) =>
+    fail(`malformed out-of-scope report: ${reason}`, result);
   try {
     const changed = path.join(dir, "changed.txt");
     const allowances = path.join(dir, "allowances.txt");
     fs.writeFileSync(changed, `${paths.join("\n")}\n`);
-    const allowed = [];
-    for (;;) {
-      fs.writeFileSync(allowances, allowed.map((p) => `${p}\n`).join(""));
-      const result = cachedGate("harness/gates/commit-scope.java", [
-        changed,
-        allowances,
-      ]);
-      if (result.status === 0) {
+    fs.writeFileSync(allowances, "");
+    const discovery = cachedGate("harness/gates/commit-scope.java", [
+      "--report-out-of-scope",
+      changed,
+      allowances,
+    ]);
+    if (!discovery.error && discovery.status === 0) {
+      if (discovery.stdout === CLEAN && discovery.stderr === "") {
         return;
       }
-      const match = /out-of-scope path: (.+)/.exec(result.stderr);
-      if (match && !allowed.includes(match[1].trim())) {
-        allowed.push(match[1].trim());
-        continue;
+      unexpected("unexpected gate result from out-of-scope report", discovery);
+    }
+    if (discovery.error || discovery.status !== 1) {
+      unexpected("unexpected gate result from out-of-scope report", discovery);
+    }
+    if (discovery.stdout !== "") {
+      unexpected("unexpected gate result from out-of-scope report", discovery);
+    }
+    if (!discovery.stderr.endsWith("\n")) {
+      malformed("report is not line-terminated", discovery);
+    }
+    const lines = discovery.stderr.split("\n");
+    lines.pop();
+    if (lines.length === 0 || lines.some((line) => line === "")) {
+      malformed("empty or blank report line", discovery);
+    }
+    const reported = [];
+    for (const line of lines) {
+      if (!line.startsWith(OUT_OF_SCOPE)) {
+        malformed("line without the out-of-scope prefix", discovery);
       }
+      const reportedPath = line.slice(OUT_OF_SCOPE.length);
+      if (reportedPath === "") {
+        malformed("empty out-of-scope path", discovery);
+      }
+      if (reported.includes(reportedPath)) {
+        malformed(`duplicate out-of-scope path ${reportedPath}`, discovery);
+      }
+      if (!paths.includes(reportedPath)) {
+        malformed(`unrequested out-of-scope path ${reportedPath}`, discovery);
+      }
+      reported.push(reportedPath);
+    }
+    const expected = paths
+      .filter((p, i) => paths.indexOf(p) === i)
+      .filter((p) => reported.includes(p));
+    if (
+      reported.length !== expected.length ||
+      reported.some((p, i) => p !== expected[i])
+    ) {
+      malformed("out-of-scope paths are not in changed-path order", discovery);
+    }
+    fs.writeFileSync(allowances, reported.map((p) => `${p}\n`).join(""));
+    const confirmation = cachedGate("harness/gates/commit-scope.java", [
+      changed,
+      allowances,
+    ]);
+    if (confirmation.error || confirmation.status !== 0) {
       die(
-        `commit-scope gate: ${(result.stderr || result.stdout || String(result.error)).trim()}`,
+        `commit-scope gate: ${(confirmation.stderr || confirmation.stdout || String(confirmation.error)).trim()}`,
       );
+    }
+    if (confirmation.stdout !== CLEAN || confirmation.stderr !== "") {
+      unexpected("unexpected gate result from scope confirmation", confirmation);
     }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
