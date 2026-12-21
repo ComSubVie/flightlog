@@ -28,7 +28,7 @@ The shared product specification owns common behavior; backend and frontend SPEC
 ## Finding and fix rules
 
 - A finding is a contradiction between approved documents or a statement falsified by a bounded, reproducible repository fact.
-- Fix only a trivial typo or stale command/path confirmed by the owning manifest. Contradictory behavior or uncertain product policy requires a ticket or a decision-needed report; do not choose a policy.
+- Fix only a trivial typo or a stale command, path, script name, or example confirmed by the owning manifest or the repository tree. Contradictory behavior or uncertain product policy requires a ticket or a decision-needed report; do not choose a policy.
 
 ## Commands and verification
 
