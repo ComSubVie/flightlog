@@ -1609,6 +1609,43 @@ class CommitScopeTest extends CommitScope {
             "Feature-T33 existing control: unrelated path denied",
             List.of("unrelated/file.txt"), List.of(), 1
         ));
+        List<String> devT47Paths = List.of(
+            "tools/flight_log_md_convert.py",
+            "tools/test_flight_log_md_convert.py"
+        );
+        for (String path : devT47Paths) {
+            addExactPathFixtures(tests, path,
+                "Dev-T47 converter exact path declared: " + path,
+                "Dev-T47 converter exact path undeclared: " + path);
+            for (String broad : List.of("tools/", "tools/*", "tools/**")) {
+                tests.add(new Fixture(
+                    "Dev-T47 broad declaration rejected: " + broad + " for " + path,
+                    List.of(path), List.of(broad), 1
+                ));
+            }
+        }
+        tests.add(new Fixture(
+            "Dev-T47 all exact converter paths declared together",
+            devT47Paths, devT47Paths, 0
+        ));
+        for (String neighbor : List.of(
+            "tools/flight_log_md_convert_extra.py",
+            "tools/flight_log_md_convert.py.bak",
+            "tools/test_flight_log_md_convert_extra.py"
+        )) {
+            tests.add(new Fixture(
+                "Dev-T47 neighboring path rejected: " + neighbor,
+                List.of(neighbor), devT47Paths, 1
+            ));
+            tests.add(new Fixture(
+                "Dev-T47 neighboring path rejected even when declared: " + neighbor,
+                List.of(neighbor), List.of(neighbor), 1
+            ));
+        }
+        tests.add(new Fixture(
+            "Dev-T47 tools directory allowance rejected",
+            devT47Paths, List.of("tools/"), 1
+        ));
         return tests;
     }
 }

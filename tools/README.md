@@ -20,6 +20,92 @@ python3 tools/test_battery_log_convert.py
 
 The tests use synthetic SQLite fixtures only and leave temporary files outside tracked paths.
 
+# Markdown flight log converter
+
+`tools/flight_log_md_convert.py` converts annual Markdown flight logs into FlightLog flight-history CSV files for preview and import on `/data-transfer`. It also writes `locations.txt` and `models.txt` summaries. It uses only the Python standard library. It never contacts FlightLog, never applies changes, never reads unrelated files, and never creates missing pilots, airfields, models, or batteries.
+
+## Usage
+
+```text
+python3 tools/flight_log_md_convert.py --mapping <mapping.json> --output-dir <dir> [--timezone <IANA zone>] <input.md> [<input.md> ...]
+```
+
+`--timezone` defaults to `Europe/Vienna`. The tool converts each local date and start time to a UTC `takeoffAt` value ending in `Z`. An ambiguous local time uses the earlier offset. A nonexistent local time skips its row with a warning. An unknown timezone name fails before any output is written.
+
+The tool writes one CSV file per input file into the output directory. The file name uses the input file stem with `.csv` in place of the Markdown extension. It also writes `locations.txt` and `models.txt`. Each summary has one normalized name per line, sorted case-insensitively and deduplicated. A matched location or model uses its mapped display name. An unmatched location uses its normalized heading name.
+
+## Mapping JSON
+
+The mapping file supplies existing FlightLog stable keys and display names.
+
+```json
+{
+  "defaultPilot": { "key": "pilot-default", "name": "Default Pilot" },
+  "papaPilot": { "key": "pilot-papa", "name": "Papa Pilot" },
+  "airfields": [
+    {
+      "key": "field-alpha",
+      "name": "Field Alpha",
+      "locations": ["Alpha Strip"]
+    }
+  ],
+  "models": [{ "key": "model-edge", "name": "Edge 540", "aliases": ["Edge"] }],
+  "batteries": [
+    {
+      "key": "bat-heavy",
+      "name": "Pack Heavy",
+      "modelKey": "model-edge",
+      "labels": ["4S 2200 Heavy"]
+    }
+  ]
+}
+```
+
+`defaultPilot`, `airfields`, and `models` are required. `papaPilot` and `batteries` are optional. Each pilot has a nonblank `key` and `name`. Each airfield has a nonblank `key`, `name`, and optional `locations` string aliases. Each model has a nonblank `key`, `name`, and optional `aliases` string aliases. Each battery has a nonblank `key`, `name`, `modelKey` that resolves to a mapped model, and optional `labels` string aliases. The entry `name` is always a match alias. Keys must be nonblank and at most 80 characters. Duplicate keys, duplicate normalized aliases that resolve to different entries, unresolved battery model keys, missing required properties, wrong JSON types, and invalid JSON fail before any output is written.
+
+## Tolerated Markdown grammar
+
+Date headings use `##` with `YYYY-MM-DD` or a single-digit month or day. The tool normalizes the date to zero-padded ISO text and rejects impossible calendar dates. An empty `##` heading is ignored. A `###` heading is always a location heading. A date heading and a location heading may appear in either order. A location heading may carry a trailing coordinate parenthetical such as `(47.3, 9.9)`; the tool removes it before matching. Location and model aliases match case-insensitively after Unicode NFC normalization, trimming, and internal whitespace collapse.
+
+Each list item uses one of two forms:
+
+```text
+<start> <duration> <details>
+<start>-<end> <details>
+```
+
+Start and end times use hours and minutes with `:` or `;`. Durations accept `Nmin`, `M:SSmin`, and `M:SS`. A colon duration is minutes and seconds, so `5:30min` and `5:30` are 330 seconds. A time range uses the positive difference in seconds. A negative range, a zero duration, or an unparseable time or duration skips the row with a warning.
+
+The details text may use whitespace-surrounded `-`, en dash, or em dash as segment separators. A leading separator after the duration is ignored. A standalone `Papa` token selects `papaPilot` and is removed from the text; without a mapped `papaPilot` the row skips with a warning. The longest mapped model name or alias prefix matches case-insensitively. After the model matches, mapped batteries for that model match their `name` and `labels` aliases in the remaining text, longest alias first. Unmatched detail text stays in the event. An empty event sets `eventIsNull` to `true`; an event over 2000 characters skips the row with a warning.
+
+## Output files
+
+Each CSV file has the exact 15-column FlightLog flight-history header `key`, `pilotKey`, `airfieldKey`, `modelKey`, `batteryKeys`, `takeoffAt`, `durationSeconds`, `takeoffLandingCount`, `event`, `eventIsNull`, `batteryConnectionMode`, `pilotName`, `airfieldName`, `modelName`, `batteryNames`. Records use UTF-8, LF line endings, no BOM, and RFC 4180 quoting. Text cells use the documented FlightLog leading-character apostrophe protection for `=`, `+`, `-`, `@`, tab, carriage return, and a leading literal apostrophe. Battery columns are JSON string arrays. `takeoffLandingCount` is `1` and `batteryConnectionMode` is empty. Each flight key is a deterministic lowercase UUID derived from the parsed flight identity.
+
+Accepted rows check same-model overlaps across all input files in argument order using half-open intervals. A later overlapping row skips with a warning. A duplicate derived flight key skips with a warning.
+
+The tool prints a deterministic summary of written files and per-input skipped-row counts to standard output. It prints each skipped row to standard error as `warning: <input-basename>:<line>: <reason>` without echoing the log line or private values. The tool exits `0` after writing outputs even when rows are skipped.
+
+## Errors
+
+Missing or unreadable inputs, invalid mapping data, invalid timezone values, duplicate output names, existing output paths, output write failures, and invalid arguments fail with exit code `1`, an `error: ` message on standard error, and no traceback. The tool never overwrites an existing file and leaves no new partial output file after a fatal failure. Run `python3 tools/flight_log_md_convert.py --help` for all options.
+
+## Workflow
+
+1. Write a mapping file with existing FlightLog stable keys and display names. Do not commit the mapping or generated files.
+2. Run the converter against the Markdown logs.
+3. Review `locations.txt` and `models.txt` and fix missing mappings before repeating the run if needed.
+4. Open `/data-transfer` as ADMIN or a managing PILOT and preview each generated CSV before importing it.
+5. Delete the mapping file and generated CSV and summary files when done.
+
+## Tests
+
+```text
+python3 tools/test_flight_log_md_convert.py
+```
+
+The tests use synthetic Markdown and mapping fixtures in temporary directories only. They do not read real flight logs, mapping files, or FlightLog data.
+
 # Aeroclub sync tool
 
 `tools/aeroclub_sync.py` prepares Aeroclub modelflight clubs for the existing FlightLog Merge workflow. It reads an ADMIN version-1 backup and the Aeroclub club list. You review each club and record decisions. The tool then writes a JSON file for `/data-transfer` Merge.
