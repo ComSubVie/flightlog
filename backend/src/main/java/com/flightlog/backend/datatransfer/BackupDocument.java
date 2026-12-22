@@ -15,6 +15,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -207,22 +208,257 @@ public record BackupDocument(
         }
     }
 
-    @JsonPropertyOrder({"key", "name", "buildDate", "type", "status", "pilotKeys", "batteryCompatibility"})
+    @JsonPropertyOrder({"key", "name", "buildDate", "type", "status", "pilotKeys", "batteryCompatibility",
+            "wingspanMm", "lengthMm", "weightGrams", "manufacturer", "sourceUrl", "notes"})
     @Schema(requiredProperties = {
-            "key", "name", "buildDate", "type", "status", "pilotKeys", "batteryCompatibility"
+            "key", "name", "buildDate", "type", "status", "pilotKeys", "batteryCompatibility",
+            "wingspanMm", "lengthMm", "weightGrams", "manufacturer", "sourceUrl", "notes"
     })
-    public record ModelRecord(
-            String key,
-            String name,
-            @Schema(types = {"string", "null"}, format = "date")
-            LocalDate buildDate,
-            ModelType type,
-            ModelStatus status,
-            List<String> pilotKeys,
-            @Schema(types = {"object", "null"})
-            BatteryCompatibilityResponse batteryCompatibility) {
-        public ModelRecord {
-            pilotKeys = List.copyOf(pilotKeys);
+    public static class ModelRecord {
+        private String key;
+        private String name;
+        private LocalDate buildDate;
+        private ModelType type;
+        private ModelStatus status;
+        private List<String> pilotKeys = List.of();
+        private BatteryCompatibilityResponse batteryCompatibility;
+        private Integer wingspanMm;
+        private Integer lengthMm;
+        private BigDecimal weightGrams;
+        private String manufacturer;
+        private String sourceUrl;
+        private String notes;
+        private boolean wingspanMmPresent;
+        private boolean lengthMmPresent;
+        private boolean weightGramsPresent;
+        private boolean manufacturerPresent;
+        private boolean sourceUrlPresent;
+        private boolean notesPresent;
+
+        public ModelRecord() {
+        }
+
+        @JsonProperty
+        public String key() {
+            return key;
+        }
+
+        @JsonProperty
+        public String name() {
+            return name;
+        }
+
+        @JsonProperty
+        @Schema(types = {"string", "null"}, format = "date")
+        public LocalDate buildDate() {
+            return buildDate;
+        }
+
+        @JsonProperty
+        public ModelType type() {
+            return type;
+        }
+
+        @JsonProperty
+        public ModelStatus status() {
+            return status;
+        }
+
+        @JsonProperty
+        @Schema(types = {"array"})
+        public List<String> pilotKeys() {
+            return pilotKeys;
+        }
+
+        @JsonProperty
+        @Schema(types = {"object", "null"})
+        public BatteryCompatibilityResponse batteryCompatibility() {
+            return batteryCompatibility;
+        }
+
+        @JsonProperty
+        @Schema(types = {"integer", "null"}, format = "int32", minimum = "1", maximum = "2147483647",
+                description = "Wingspan in whole millimetres, from 1 through 2147483647, or null when not recorded.")
+        public Integer wingspanMm() {
+            return wingspanMm;
+        }
+
+        @JsonProperty
+        @Schema(types = {"integer", "null"}, format = "int32", minimum = "1", maximum = "2147483647",
+                description = "Length in whole millimetres, from 1 through 2147483647, or null when not recorded.")
+        public Integer lengthMm() {
+            return lengthMm;
+        }
+
+        @JsonProperty
+        @Schema(types = {"number", "null"}, minimum = "0", exclusiveMinimum = true,
+                description = "Empty weight in grams, greater than zero, or null when not recorded; it excludes "
+                        + "the battery and uses an empty fuel tank for IC engines.")
+        public BigDecimal weightGrams() {
+            return weightGrams;
+        }
+
+        @JsonProperty
+        @Schema(types = {"string", "null"}, maxLength = com.flightlog.backend.model.ModelMetadata.MANUFACTURER_MAX_LENGTH,
+                description = "Trimmed manufacturer or 3D-print designer, or null when not recorded.")
+        public String manufacturer() {
+            return manufacturer;
+        }
+
+        @JsonProperty
+        @Schema(types = {"string", "null"}, format = "uri",
+                maxLength = com.flightlog.backend.model.ModelMetadata.SOURCE_URL_MAX_LENGTH,
+                description = "Trimmed source product page URL, or null when not recorded.")
+        public String sourceUrl() {
+            return sourceUrl;
+        }
+
+        @JsonProperty
+        @Schema(types = {"string", "null"}, maxLength = com.flightlog.backend.model.ModelMetadata.NOTES_MAX_LENGTH,
+                description = "Trimmed free-text notes, or null when not recorded.")
+        public String notes() {
+            return notes;
+        }
+
+        public boolean wingspanMmPresent() {
+            return wingspanMmPresent;
+        }
+
+        public boolean lengthMmPresent() {
+            return lengthMmPresent;
+        }
+
+        public boolean weightGramsPresent() {
+            return weightGramsPresent;
+        }
+
+        public boolean manufacturerPresent() {
+            return manufacturerPresent;
+        }
+
+        public boolean sourceUrlPresent() {
+            return sourceUrlPresent;
+        }
+
+        public boolean notesPresent() {
+            return notesPresent;
+        }
+
+        @JsonSetter
+        public void setKey(String value) {
+            key = value;
+        }
+
+        @JsonSetter
+        public void setName(String value) {
+            name = value;
+        }
+
+        @JsonSetter
+        public void setBuildDate(LocalDate value) {
+            buildDate = value;
+        }
+
+        @JsonSetter
+        public void setType(ModelType value) {
+            type = value;
+        }
+
+        @JsonSetter
+        public void setStatus(ModelStatus value) {
+            status = value;
+        }
+
+        @JsonSetter
+        public void setPilotKeys(List<String> value) {
+            pilotKeys = value == null ? List.of() : List.copyOf(value);
+        }
+
+        @JsonSetter
+        public void setBatteryCompatibility(BatteryCompatibilityResponse value) {
+            batteryCompatibility = value;
+        }
+
+        @JsonSetter
+        @JsonDeserialize(using = BackupModelMetadataValidator.StrictIntegerDeserializer.class)
+        public void setWingspanMm(Integer value) {
+            wingspanMmPresent = true;
+            wingspanMm = value;
+        }
+
+        @JsonSetter
+        @JsonDeserialize(using = BackupModelMetadataValidator.StrictIntegerDeserializer.class)
+        public void setLengthMm(Integer value) {
+            lengthMmPresent = true;
+            lengthMm = value;
+        }
+
+        @JsonSetter
+        @JsonDeserialize(using = BackupModelMetadataValidator.StrictDecimalDeserializer.class)
+        public void setWeightGrams(BigDecimal value) {
+            weightGramsPresent = true;
+            weightGrams = value;
+        }
+
+        @JsonSetter
+        @JsonDeserialize(using = BackupModelMetadataValidator.StrictTextDeserializer.class)
+        public void setManufacturer(String value) {
+            manufacturerPresent = true;
+            manufacturer = value;
+        }
+
+        @JsonSetter
+        @JsonDeserialize(using = BackupModelMetadataValidator.StrictTextDeserializer.class)
+        public void setSourceUrl(String value) {
+            sourceUrlPresent = true;
+            sourceUrl = value;
+        }
+
+        @JsonSetter
+        @JsonDeserialize(using = BackupModelMetadataValidator.StrictTextDeserializer.class)
+        public void setNotes(String value) {
+            notesPresent = true;
+            notes = value;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            if (!(other instanceof ModelRecord value)) {
+                return false;
+            }
+            return identityEquals(value) && associationEquals(value)
+                    && numberMetadataEquals(value) && textMetadataEquals(value);
+        }
+
+        private boolean identityEquals(ModelRecord value) {
+            return java.util.Objects.equals(key, value.key)
+                    && java.util.Objects.equals(name, value.name)
+                    && java.util.Objects.equals(buildDate, value.buildDate)
+                    && type == value.type;
+        }
+
+        private boolean associationEquals(ModelRecord value) {
+            return status == value.status
+                    && java.util.Objects.equals(pilotKeys, value.pilotKeys)
+                    && java.util.Objects.equals(batteryCompatibility, value.batteryCompatibility);
+        }
+
+        private boolean numberMetadataEquals(ModelRecord value) {
+            return java.util.Objects.equals(wingspanMm, value.wingspanMm)
+                    && java.util.Objects.equals(lengthMm, value.lengthMm)
+                    && java.util.Objects.equals(weightGrams, value.weightGrams);
+        }
+
+        private boolean textMetadataEquals(ModelRecord value) {
+            return java.util.Objects.equals(manufacturer, value.manufacturer)
+                    && java.util.Objects.equals(sourceUrl, value.sourceUrl)
+                    && java.util.Objects.equals(notes, value.notes);
+        }
+
+        @Override
+        public int hashCode() {
+            return java.util.Objects.hash(key, name, buildDate, type, status, pilotKeys, batteryCompatibility,
+                    wingspanMm, lengthMm, weightGrams, manufacturer, sourceUrl, notes);
         }
     }
 

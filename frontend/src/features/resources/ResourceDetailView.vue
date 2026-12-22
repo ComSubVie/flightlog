@@ -118,6 +118,7 @@
               </template>
               <span v-else class="cell-text health-unknown">Unknown</span>
             </strong>
+            <strong v-else-if="item.href"><a :href="item.href" target="_blank" rel="noopener noreferrer">{{ item.value }}</a></strong>
             <strong v-else>{{ item.value }}</strong>
           </div>
         </div>
@@ -510,6 +511,25 @@
                   <option v-for="status in modelStatuses" :key="status" :value="status">{{ humanize(status) }}</option>
                 </select>
               </FormField>
+              <FormField label="Wingspan (mm)" field-id="edit-model-wingspan" :error="editFieldErrors.wingspanMm">
+                <input id="edit-model-wingspan" v-model="editDraft.wingspanMm" class="form-control" type="number" min="1" max="2147483647" step="1" />
+              </FormField>
+              <FormField label="Length (mm)" field-id="edit-model-length" :error="editFieldErrors.lengthMm">
+                <input id="edit-model-length" v-model="editDraft.lengthMm" class="form-control" type="number" min="1" max="2147483647" step="1" />
+              </FormField>
+              <FormField label="Empty weight (g)" field-id="edit-model-weight" :error="editFieldErrors.weightGrams"
+                hint="Empty weight must be greater than zero, excludes the battery, and uses an empty fuel tank for IC engines.">
+                <input id="edit-model-weight" v-model="editDraft.weightGrams" class="form-control" type="number" min="0" step="any" />
+              </FormField>
+              <FormField label="Manufacturer" field-id="edit-model-manufacturer" :error="editFieldErrors.manufacturer">
+                <input id="edit-model-manufacturer" v-model.trim="editDraft.manufacturer" class="form-control" maxlength="120" />
+              </FormField>
+              <FormField label="Source URL" field-id="edit-model-source-url" :error="editFieldErrors.sourceUrl">
+                <input id="edit-model-source-url" v-model.trim="editDraft.sourceUrl" class="form-control" type="url" maxlength="2048" />
+              </FormField>
+              <FormField label="Notes" field-id="edit-model-notes" :error="editFieldErrors.notes" class="form-field-full">
+                <textarea id="edit-model-notes" v-model.trim="editDraft.notes" class="form-control" maxlength="2000" />
+              </FormField>
               <fieldset class="form-field form-field-full guide-fields">
                 <legend class="field-label">Optional battery compatibility guide</legend>
                 <p class="field-hint">Inclusive bounds for the complete combination. Leave any bound blank for no limit.</p>
@@ -733,6 +753,12 @@ const modelDraftChanged = computed(() => {
     || nullableDraftNumber(editDraft.maxCapacity) !== (guide?.maxCapacity ?? null)
     || nullableDraftNumber(editDraft.minWeightGrams) !== (guide?.minWeightGrams ?? null)
     || nullableDraftNumber(editDraft.maxWeightGrams) !== (guide?.maxWeightGrams ?? null)
+    || nullableDraftNumber(editDraft.wingspanMm) !== (model.wingspanMm ?? null)
+    || nullableDraftNumber(editDraft.lengthMm) !== (model.lengthMm ?? null)
+    || nullableDraftNumber(editDraft.weightGrams) !== (model.weightGrams ?? null)
+    || String(editDraft.manufacturer ?? '').trim() !== (model.manufacturer ?? '')
+    || String(editDraft.sourceUrl ?? '').trim() !== (model.sourceUrl ?? '')
+    || String(editDraft.notes ?? '').trim() !== (model.notes ?? '')
     || editImageFile.value !== null
 })
 const batteryDraftChanged = computed(() => {
@@ -909,15 +935,24 @@ interface DetailField {
   label: string
   value: string
   health?: unknown
+  href?: string
 }
 const detailFields = computed<DetailField[]>(() => {
   const item = record.value as Record<string, unknown> | null
   if (!item) return []
-  const values: Record<Exclude<ResourceKind, 'batteries'>, Array<[string, unknown]>> = {
+  const modelItem = item as ModelResponse
+  const sourceUrlHref = safeSourceUrl(modelItem.sourceUrl)
+  const values: Record<Exclude<ResourceKind, 'batteries'>, Array<[string, unknown, string?]>> = {
     pilots: [['Registration', item.registration || 'Not registered'], ['Assigned managers', pilotManagers.value.length]],
-    models: [['Pilots', ((item as ModelResponse).pilots ?? []).map((pilot) => pilot.name).join(', ')],
+    models: [['Pilots', (modelItem.pilots ?? []).map((pilot) => pilot.name).join(', ')],
       ['Type', humanize(String(item.type ?? 'OTHER'))], ['Build date', item.buildDate || 'Not recorded'],
-      ['Battery guide', guideSummary((item as ModelResponse).batteryCompatibility)]],
+      ['Battery guide', guideSummary(modelItem.batteryCompatibility)],
+      ['Wingspan', modelItem.wingspanMm == null ? 'Not recorded' : `${modelItem.wingspanMm} mm`],
+      ['Length', modelItem.lengthMm == null ? 'Not recorded' : `${modelItem.lengthMm} mm`],
+      ['Empty weight', modelItem.weightGrams == null ? 'Not recorded' : `${modelItem.weightGrams} g`],
+      ['Manufacturer', modelItem.manufacturer ?? 'Not recorded'],
+      ['Source URL', modelItem.sourceUrl ?? 'Not recorded', sourceUrlHref || undefined],
+      ['Notes', modelItem.notes ?? 'Not recorded']],
     airfields: [['Coordinates', `${item.latitude}, ${item.longitude}`],
       ['Elevation', item.elevationMeters == null ? 'Not recorded' : `${item.elevationMeters} m above sea level`],
       ['Flying types', ((item as AirfieldResponse).types ?? []).map(humanize).join(', ') || 'Not recorded']],
@@ -936,7 +971,9 @@ const detailFields = computed<DetailField[]>(() => {
     ]
   }
   return values[kind.value as Exclude<ResourceKind, 'batteries'>]
-    .map(([label, value]) => ({ label, value: String(value ?? '—') }))
+    .map(([label, value, href]) => href
+      ? { label, value: String(value ?? '—'), href }
+      : { label, value: String(value ?? '—') })
 })
 const airfieldMadbId = computed(() => (record.value as AirfieldResponse | null)?.madbId ?? '')
 const aeroclub = computed(() => (record.value as AirfieldResponse | null)?.aeroclub ?? null)
@@ -998,6 +1035,17 @@ function safeExternalUrl(value: unknown): string {
     const url = new URL(value.trim())
     return (url.protocol === 'http:' || url.protocol === 'https:')
       && !url.username && !url.password ? url.href : ''
+  } catch {
+    return ''
+  }
+}
+
+function safeSourceUrl(value: unknown): string {
+  if (typeof value !== 'string' || value.trim() === '') return ''
+  try {
+    const url = new URL(value.trim())
+    return (url.protocol === 'http:' || url.protocol === 'https:')
+      && !url.username && !url.password ? value.trim() : ''
   } catch {
     return ''
   }
@@ -1329,6 +1377,8 @@ function beginEdit(): void {
     minCells: guide?.minCells ?? '', maxCells: guide?.maxCells ?? '',
     minCapacity: guide?.minCapacity ?? '', maxCapacity: guide?.maxCapacity ?? '',
     minWeightGrams: guide?.minWeightGrams ?? '', maxWeightGrams: guide?.maxWeightGrams ?? '',
+    wingspanMm: (item as ModelResponse).wingspanMm ?? '', lengthMm: (item as ModelResponse).lengthMm ?? '',
+    sourceUrl: (item as ModelResponse).sourceUrl ?? '', notes: (item as ModelResponse).notes ?? '',
     elevationMeters: (item as AirfieldResponse).elevationMeters ?? '',
     websiteUrl: (item as AirfieldResponse).websiteUrl ?? '', madbId: (item as AirfieldResponse).madbId ?? '' })
   editAirfieldTypes.value = [...((item as AirfieldResponse).types ?? [])]
@@ -1491,7 +1541,13 @@ async function saveModel(): Promise<boolean> {
       maxCapacity: nullableDraftNumber(editDraft.maxCapacity),
       minWeightGrams: nullableDraftNumber(editDraft.minWeightGrams),
       maxWeightGrams: nullableDraftNumber(editDraft.maxWeightGrams),
-    } } as ModelUpdateRequest)
+    },
+    wingspanMm: nullableDraftNumber(editDraft.wingspanMm),
+    lengthMm: nullableDraftNumber(editDraft.lengthMm),
+    weightGrams: nullableDraftNumber(editDraft.weightGrams),
+    manufacturer: String(editDraft.manufacturer ?? '').trim() || null,
+    sourceUrl: String(editDraft.sourceUrl ?? '').trim() || null,
+    notes: String(editDraft.notes ?? '').trim() || null } as ModelUpdateRequest)
   imageVersion.value++
   if (!editImageFile.value) return true
   try {

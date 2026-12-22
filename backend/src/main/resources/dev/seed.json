@@ -36,7 +36,13 @@
       "buildDate": "2024-04-12",
       "status": "READY",
       "type": "PLANE",
-      "pilotKeys": ["pilot-mara"]
+      "pilotKeys": ["pilot-mara"],
+      "wingspanMm": 1500,
+      "lengthMm": 1080,
+      "weightGrams": 1330.5,
+      "manufacturer": "E-flite",
+      "sourceUrl": "https://www.horizonhobby.com/product/apprentice-sts-15m",
+      "notes": "Trainer model with SAFE technology."
     },
     {
       "key": "model-mini",

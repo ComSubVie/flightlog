@@ -48,6 +48,25 @@
                 <option v-for="status in modelStatuses" :key="status" :value="status">{{ humanize(status) }}</option>
               </select>
             </FormField>
+            <FormField label="Wingspan (mm)" field-id="model-wingspan" :error="fieldErrors.wingspanMm">
+              <input id="model-wingspan" v-model.number="form.wingspanMm" class="form-control" type="number" min="1" max="2147483647" step="1" />
+            </FormField>
+            <FormField label="Length (mm)" field-id="model-length" :error="fieldErrors.lengthMm">
+              <input id="model-length" v-model.number="form.lengthMm" class="form-control" type="number" min="1" max="2147483647" step="1" />
+            </FormField>
+            <FormField label="Empty weight (g)" field-id="model-weight" :error="fieldErrors.weightGrams"
+              hint="Empty weight must be greater than zero, excludes the battery, and uses an empty fuel tank for IC engines.">
+              <input id="model-weight" v-model.number="form.emptyWeightGrams" class="form-control" type="number" min="0" step="any" />
+            </FormField>
+            <FormField label="Manufacturer" field-id="model-manufacturer" :error="fieldErrors.manufacturer">
+              <input id="model-manufacturer" v-model.trim="form.modelManufacturer" class="form-control" maxlength="120" />
+            </FormField>
+            <FormField label="Source URL" field-id="model-source-url" :error="fieldErrors.sourceUrl">
+              <input id="model-source-url" v-model.trim="form.modelSourceUrl" class="form-control" type="url" maxlength="2048" />
+            </FormField>
+            <FormField label="Notes" field-id="model-notes" :error="fieldErrors.notes" class="form-field-full">
+              <textarea id="model-notes" v-model.trim="form.modelNotes" class="form-control" maxlength="2000" />
+            </FormField>
             <fieldset class="form-field form-field-full guide-fields">
               <legend class="field-label">Optional battery compatibility guide</legend>
               <p class="field-hint">Inclusive bounds for the complete combination. Leave any bound blank for no limit.</p>
@@ -324,7 +343,9 @@ const form = reactive({ name: '', description: '', registration: '', latitude: '
   manufacturer: '', batteryType: '', cycles: '' as number | '',
   purchaseDate: '', weightGrams: '' as number | '', minCells: '' as number | '', maxCells: '' as number | '',
   minCapacity: '' as number | '', maxCapacity: '' as number | '', minWeightGrams: '' as number | '',
-  maxWeightGrams: '' as number | '', modelId: 0, airfieldId: 0, batteryIds: [] as string[],
+  maxWeightGrams: '' as number | '', wingspanMm: '' as number | '', lengthMm: '' as number | '',
+  emptyWeightGrams: '' as number | '', modelManufacturer: '', modelSourceUrl: '', modelNotes: '',
+  modelId: 0, airfieldId: 0, batteryIds: [] as string[],
   batteryConnectionMode: '' as '' | 'SERIES' | 'PARALLEL', showAllBatteries: false,
   takeoffAt: '', durationSeconds: 300, takeoffLandingCount: 1, event: '' })
 const createHeading = computed(() => `Add ${resourceLabels[props.kind].singular}`)
@@ -448,7 +469,8 @@ function resetForm(): void {
     buildDate: '', status: 'BUILDING', type: '', cellCount: 3, capacity: 2200, cRating: '', chargeCRating: '',
     maxDischargeCRating: '', manufacturer: '', batteryType: '', cycles: '', purchaseDate: '',
     weightGrams: '', minCells: '', maxCells: '', minCapacity: '', maxCapacity: '',
-    minWeightGrams: '', maxWeightGrams: '', modelId: 0, airfieldId: 0, batteryIds: [],
+    minWeightGrams: '', maxWeightGrams: '', wingspanMm: '', lengthMm: '', emptyWeightGrams: '',
+    modelManufacturer: '', modelSourceUrl: '', modelNotes: '', modelId: 0, airfieldId: 0, batteryIds: [],
     batteryConnectionMode: '', showAllBatteries: false,
     takeoffAt: new Date(Date.now() - new Date().getTimezoneOffset() * 60_000)
       .toISOString().slice(0, 16), durationSeconds: 300, takeoffLandingCount: 1, event: '' })
@@ -615,7 +637,12 @@ async function saveModel(): Promise<boolean> {
   if (createdModelId.value === null) {
     const model = await flightlogApi.models.create({ pilotId: form.pilotId, name: form.name,
       buildDate: form.buildDate || undefined, status: form.status, type: form.type as ModelType,
-      batteryCompatibility: batteryGuideRequest() ?? undefined })
+      batteryCompatibility: batteryGuideRequest() ?? undefined,
+      wingspanMm: nullableNumber(form.wingspanMm), lengthMm: nullableNumber(form.lengthMm),
+      weightGrams: nullableNumber(form.emptyWeightGrams),
+      manufacturer: form.modelManufacturer.trim() || null,
+      sourceUrl: form.modelSourceUrl.trim() || null,
+      notes: form.modelNotes.trim() || null })
     createdModelId.value = model.id ?? null
   }
   if (!imageFile.value || createdModelId.value === null) return true

@@ -158,6 +158,16 @@ public class DevSeedValidator {
         model.pilotKeys().forEach(pilotKey ->
                 require(pilots.containsKey(pilotKey) || references.pilots().contains(pilotKey), MODELS, key,
                         "pilotKeys references an unknown pilot key"));
+        validateModelMetadata(key, model);
+    }
+
+    private void validateModelMetadata(String key, DevSeedData.Model model) {
+        try {
+            com.flightlog.backend.model.ModelMetadata.normalize(model.metadataInput());
+        } catch (RuntimeException exception) {
+            throw new IllegalStateException("Dev dataset invalid: " + MODELS + " record '" + key
+                    + "': model metadata is invalid");
+        }
     }
 
     private void validateBatteries(Map<String, DevSeedData.Battery> batteries,

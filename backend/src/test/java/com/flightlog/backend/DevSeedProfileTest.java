@@ -61,6 +61,10 @@ import org.springframework.test.web.servlet.client.RestTestClient;
 class DevSeedProfileTest {
     private static final Path TEST_DATA = Path.of("src/test/resources/dev/seed.json");
     private static final ObjectMapper MAPPER = new ObjectMapper().registerModule(new JavaTimeModule());
+    private static final List<String> MODEL_METADATA_FIELDS = List.of(
+            "wingspanMm", "lengthMm", "weightGrams", "manufacturer", "sourceUrl", "notes");
+    private static final String MODEL_METADATA_DIAGNOSTIC =
+            "Dev dataset invalid: models record 'model-one': model metadata is invalid";
 
     @Test
     void bundledMainSeedStartsAndPersistsItsTwoFlightsAndModels() throws Exception {
@@ -160,6 +164,8 @@ class DevSeedProfileTest {
                 assertModelPublicFields(plane, modelIds.get("E-flite Apprentice STS 1.5m"),
                         "E-flite Apprentice STS 1.5m", Map.of(pilotIds.get("Mara Feldner"),
                         "Mara Feldner"));
+                assertPopulatedModelMetadata(plane);
+                assertPopulatedModelMetadata(findByName(modelReadable, "E-flite Apprentice STS 1.5m"));
                 assertEquals("READY", requiredText(drone, "status"));
                 assertEquals("DRONE", requiredText(drone, "type"));
                 assertTrue(drone.path("buildDate").isNull());
@@ -169,6 +175,8 @@ class DevSeedProfileTest {
                 assertModelPublicFields(drone, modelIds.get("DJI Mini 4 Pro"), "DJI Mini 4 Pro",
                         Map.of(pilotIds.get("Mara Feldner"), "Mara Feldner",
                                 pilotIds.get("Eva Moser"), "Eva Moser"));
+                assertNullModelMetadata(drone);
+                assertNullModelMetadata(findByName(modelReadable, "DJI Mini 4 Pro"));
 
                 JsonNode maraBattery = findByName(batteryPage, "Guide Battery Feldner");
                 JsonNode sharedBattery = findByName(batteryPage, "Guide Shared Battery Feldner");
@@ -317,10 +325,12 @@ class DevSeedProfileTest {
             assertEquals("PLANE", sparrow.path("type").asText());
             assertEquals("READY", sparrow.path("status").asText());
             assertEquals("2024-04-12", sparrow.path("buildDate").asText());
+            assertNullModelMetadata(sparrow);
             assertEquals(Set.of(pilotIds.get("Blake Example")), modelPilotIds(glider));
             assertEquals("OTHER", glider.path("type").asText());
             assertEquals("BUILDING", glider.path("status").asText());
             assertTrue(glider.path("buildDate").isNull());
+            assertNullModelMetadata(glider);
             assertEquals(Set.of("Sparrow Pack", "Glider Pack"), names(batteryPage));
             assertEquals("ACTIVE", findByName(batteryPage, "Sparrow Pack").path("status").asText());
             assertEquals("ACTIVE", findByName(batteryPage, "Glider Pack").path("status").asText());
@@ -853,6 +863,37 @@ class DevSeedProfileTest {
             ObjectNode battery = (ObjectNode) node.path("batteries").get(0);
             battery.remove("pilotKey");
         }, "exactly one of pilotKey or pilotKeys"));
+        cases.add(new InvalidCase("model wingspan zero", modelMetadata("wingspanMm", 0),
+                MODEL_METADATA_DIAGNOSTIC));
+        cases.add(new InvalidCase("model wingspan above maximum", modelMetadata("wingspanMm", 2147483648L),
+                MODEL_METADATA_DIAGNOSTIC));
+        cases.add(new InvalidCase("model wingspan fractional", modelMetadata("wingspanMm", 1500.5),
+                MODEL_METADATA_DIAGNOSTIC));
+        cases.add(new InvalidCase("model length zero", modelMetadata("lengthMm", 0),
+                MODEL_METADATA_DIAGNOSTIC));
+        cases.add(new InvalidCase("model length above maximum", modelMetadata("lengthMm", 2147483648L),
+                MODEL_METADATA_DIAGNOSTIC));
+        cases.add(new InvalidCase("model length fractional", modelMetadata("lengthMm", 1080.25),
+                MODEL_METADATA_DIAGNOSTIC));
+        cases.add(new InvalidCase("model weight zero", modelMetadata("weightGrams", 0),
+                MODEL_METADATA_DIAGNOSTIC));
+        cases.add(new InvalidCase("model weight negative", modelMetadata("weightGrams", -12.5),
+                MODEL_METADATA_DIAGNOSTIC));
+        cases.add(new InvalidCase("model weight non-numeric", modelMetadata("weightGrams", "not-a-number"),
+                "Dev dataset JSON is invalid near models.record.weightGrams"));
+        cases.add(new InvalidCase("model manufacturer too long",
+                modelMetadata("manufacturer", "m".repeat(121)), MODEL_METADATA_DIAGNOSTIC));
+        cases.add(new InvalidCase("model source url ipv4",
+                modelMetadata("sourceUrl", "https://192.168.1.10/product"), MODEL_METADATA_DIAGNOSTIC));
+        cases.add(new InvalidCase("model source url credentials",
+                modelMetadata("sourceUrl", "https://pilot:secret@example.com/product"),
+                MODEL_METADATA_DIAGNOSTIC));
+        cases.add(new InvalidCase("model source url relative",
+                modelMetadata("sourceUrl", "/product/apprentice"), MODEL_METADATA_DIAGNOSTIC));
+        cases.add(new InvalidCase("model source url too long",
+                modelMetadata("sourceUrl", "https://example.com/" + "a".repeat(2030)), MODEL_METADATA_DIAGNOSTIC));
+        cases.add(new InvalidCase("model notes too long",
+                modelMetadata("notes", "n".repeat(2001)), MODEL_METADATA_DIAGNOSTIC));
 
         for (InvalidCase invalidCase : cases) {
             JsonNode value = base.deepCopy();
@@ -900,6 +941,19 @@ class DevSeedProfileTest {
             DevSeedData conflictingData = MAPPER.treeToValue(conflictingSeed, DevSeedData.class);
             org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
                     () -> service.importData(conflictingData));
+            for (Consumer<JsonNode> invalidMetadata : List.of(
+                    modelMetadata("wingspanMm", 0),
+                    modelMetadata("lengthMm", 2147483648L),
+                    modelMetadata("weightGrams", -1),
+                    modelMetadata("manufacturer", "m".repeat(121)),
+                    modelMetadata("sourceUrl", "https://192.168.1.10/product"),
+                    modelMetadata("notes", "n".repeat(2001)))) {
+                JsonNode invalidSeed = readTestFixture().deepCopy();
+                invalidMetadata.accept(invalidSeed);
+                DevSeedData invalidMetadataData = MAPPER.treeToValue(invalidSeed, DevSeedData.class);
+                org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                        () -> service.importData(invalidMetadataData));
+            }
             assertEquals(usersBefore, context.getBean(UserAccountRepository.class).count());
             assertEquals(pilotsBefore, context.getBean(PilotRepository.class).count());
             assertEquals(modelsBefore, context.getBean(AircraftModelRepository.class).count());
@@ -1163,6 +1217,27 @@ class DevSeedProfileTest {
             assertTrue(pilot.get("name").isTextual(), "Nested model pilot name must be present and textual");
             assertEquals(expectedPilots.get(pilotId), pilot.get("name").textValue());
         }
+    }
+
+    private void assertPopulatedModelMetadata(JsonNode model) {
+        assertEquals(1500L, requiredLong(model, "wingspanMm"));
+        assertEquals(1080L, requiredLong(model, "lengthMm"));
+        assertEquals(1330.5, requiredNumber(model, "weightGrams"), 0.00001);
+        assertEquals("E-flite", requiredText(model, "manufacturer"));
+        assertEquals("https://www.horizonhobby.com/product/apprentice-sts-15m",
+                requiredText(model, "sourceUrl"));
+        assertEquals("Trainer model with SAFE technology.", requiredText(model, "notes"));
+    }
+
+    private void assertNullModelMetadata(JsonNode model) {
+        for (String field : MODEL_METADATA_FIELDS) {
+            assertTrue(model.has(field), "Model response must include " + field);
+            assertTrue(model.get(field).isNull(), "Seeded model " + field + " must be null");
+        }
+    }
+
+    private static Consumer<JsonNode> modelMetadata(String field, Object value) {
+        return node -> ((ObjectNode) node.path("models").get(0)).set(field, MAPPER.valueToTree(value));
     }
 
     private void assertFlightPublicFields(JsonNode flight, long modelId, long pilotId, long airfieldId,

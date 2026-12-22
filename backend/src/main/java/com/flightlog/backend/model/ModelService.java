@@ -37,10 +37,14 @@ public class ModelService {
     public ModelResponse create(ModelRequest request) {
         accessPolicy.requirePilotManager(request.pilotId());
         validateBatteryCompatibility(request.batteryCompatibility());
+        ModelMetadata.Values metadata = ModelMetadata.normalize(new ModelMetadata.Input(
+                request.wingspanMm(), request.lengthMm(), request.weightGrams(), request.manufacturer(),
+                request.sourceUrl(), request.notes()));
         Pilot pilot = findPilot(request.pilotId());
         AircraftModel model = modelRepository.save(new AircraftModel(pilot, request.name(), request.buildDate(),
                 request.status(), request.type()));
         model.setBatteryCompatibility(request.batteryCompatibility());
+        model.setMetadata(metadata);
         auditService.record(EntityType.MODEL, model.getId(), "MODEL_CREATED", "Model created");
         return ModelResponse.from(model);
     }
@@ -66,8 +70,12 @@ public class ModelService {
         AircraftModel model = findModel(id);
         requireAssociatedPilotManager(model);
         validateBatteryCompatibility(request.batteryCompatibility());
+        ModelMetadata.Values metadata = ModelMetadata.normalize(new ModelMetadata.Input(
+                request.wingspanMm(), request.lengthMm(), request.weightGrams(), request.manufacturer(),
+                request.sourceUrl(), request.notes()));
         model.update(request.name(), request.buildDate(), request.status(), request.type(),
                 request.batteryCompatibility());
+        model.setMetadata(metadata);
         auditService.record(EntityType.MODEL, id, "MODEL_UPDATED", "Model updated");
         return ModelResponse.from(model);
     }

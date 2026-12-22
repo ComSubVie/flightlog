@@ -113,13 +113,20 @@ class BackupDirectoryRecordMapper {
     }
 
     private BackupDocument.ModelRecord model(AircraftModel model, BackupReferenceIndex references) {
-        return new BackupDocument.ModelRecord(
-                references.key(model),
-                model.getName(),
-                model.getBuildDate(),
-                model.getType(),
-                model.getStatus(),
-                references.sortedKeys(model.getPilots(), EntityType.PILOT),
-                model.getBatteryCompatibility());
+        BackupDocument.ModelRecord record = new BackupDocument.ModelRecord();
+        record.setKey(references.key(model));
+        record.setName(model.getName());
+        record.setBuildDate(model.getBuildDate());
+        record.setType(model.getType());
+        record.setStatus(model.getStatus());
+        record.setPilotKeys(references.sortedKeys(model.getPilots(), EntityType.PILOT));
+        record.setBatteryCompatibility(model.getBatteryCompatibility());
+        record.setWingspanMm(model.getWingspanMm());
+        record.setLengthMm(model.getLengthMm());
+        record.setWeightGrams(model.getWeightGrams());
+        record.setManufacturer(model.getManufacturer());
+        record.setSourceUrl(model.getSourceUrl());
+        record.setNotes(model.getNotes());
+        return record;
     }
 }

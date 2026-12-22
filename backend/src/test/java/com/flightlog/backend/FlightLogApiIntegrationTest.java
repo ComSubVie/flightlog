@@ -2,6 +2,7 @@ package com.flightlog.backend;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -45,8 +46,10 @@ import org.junit.jupiter.api.AfterAll;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -98,6 +101,10 @@ class FlightLogApiIntegrationTest {
             Map.entry("409.same-model-overlap", 409));
     private static final Set<String> OBSERVED_CORRECTION_RESPONSE_TRIGGERS = ConcurrentHashMap.newKeySet();
     private static final AtomicLong FLIGHT_START_SEQUENCE = new AtomicLong();
+    private static final List<String> MODEL_METADATA_FIELDS = List.of(
+            "wingspanMm", "lengthMm", "weightGrams", "manufacturer", "sourceUrl", "notes");
+    private static final byte[] MODEL_METADATA_PNG = java.util.Base64.getDecoder().decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/fXcAAAAASUVORK5CYII=");
 
     @AfterAll
     static void correctionResponseTriggerCoverageIsComplete() {
@@ -873,8 +880,12 @@ class FlightLogApiIntegrationTest {
         Map<String, List<String>> nullableFields = Map.ofEntries(
                 Map.entry("PilotRequest", List.of("description", "registration")),
                 Map.entry("PilotResponse", List.of("description", "registration")),
-                Map.entry("ModelRequest", List.of("buildDate", "batteryCompatibility")),
-                Map.entry("ModelResponse", List.of("buildDate", "batteryCompatibility")),
+                Map.entry("ModelRequest", List.of("buildDate", "batteryCompatibility", "wingspanMm",
+                        "lengthMm", "weightGrams", "manufacturer", "sourceUrl", "notes")),
+                Map.entry("ModelUpdateRequest", List.of("buildDate", "batteryCompatibility", "wingspanMm",
+                        "lengthMm", "weightGrams", "manufacturer", "sourceUrl", "notes")),
+                Map.entry("ModelResponse", List.of("buildDate", "batteryCompatibility", "wingspanMm",
+                        "lengthMm", "weightGrams", "manufacturer", "sourceUrl", "notes")),
                 Map.entry("BatteryRequest", List.of("weightGrams")),
                 Map.entry("BatteryResponse", List.of("weightGrams")),
                 Map.entry("AirfieldRequest", List.of("elevationMeters", "types", "websiteUrl", "madbId")),
@@ -2382,13 +2393,12 @@ class FlightLogApiIntegrationTest {
         Map<String, Object> schemas = JsonPath.read(openApi, "$.components.schemas");
         Map<?, ?> modelResponse = (Map<?, ?>) schemas.get("ModelResponse");
         Map<?, ?> modelProperties = (Map<?, ?>) modelResponse.get("properties");
-        assertEquals(Set.of("id", "name", "buildDate", "status", "type", "imageUrl", "pilots",
-                "batteryCompatibility"),
-                modelProperties.keySet());
+        Set<String> modelResponseFields = Set.of("id", "name", "buildDate", "status", "type", "imageUrl",
+                "pilots", "batteryCompatibility", "wingspanMm", "lengthMm", "weightGrams", "manufacturer",
+                "sourceUrl", "notes");
+        assertEquals(modelResponseFields, modelProperties.keySet());
         assertFalse(modelProperties.containsKey("pilotId"));
-        assertEquals(Set.of("id", "name", "buildDate", "status", "type", "imageUrl", "pilots",
-                "batteryCompatibility"),
-                Set.copyOf((List<?>) modelResponse.get("required")));
+        assertEquals(modelResponseFields, Set.copyOf((List<?>) modelResponse.get("required")));
         Map<?, ?> guideProperty = (Map<?, ?>) modelProperties.get("batteryCompatibility");
         assertNullableSchema(guideProperty, "ModelResponse.batteryCompatibility");
         List<?> guideAlternatives = (List<?>) guideProperty.get("anyOf");
@@ -2450,6 +2460,318 @@ class FlightLogApiIntegrationTest {
                 (Map<String, Object>) ((Map<?, ?>) createRequest.get("properties")).get("pilotId");
         assertEquals(List.of("integer", "int64"), schemaTypeAndFormat(createPilotId));
         assertFalse(createPilotId.containsKey("nullable"));
+    }
+
+    @Test
+    void modelMetadataOpenApiSchemasHaveExactPropertiesBoundsAndDescriptions() throws Exception {
+        String document = mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        Map<String, Map<String, Object>> schemas = JsonPath.read(document, "$.components.schemas");
+        Set<String> metadataFields = Set.of("wingspanMm", "lengthMm", "weightGrams", "manufacturer",
+                "sourceUrl", "notes");
+        Set<String> requestNullable = Set.of("buildDate", "batteryCompatibility", "wingspanMm", "lengthMm",
+                "weightGrams", "manufacturer", "sourceUrl", "notes");
+        Map<String, Set<String>> expectedProperties = Map.of(
+                "ModelRequest", Set.of("pilotId", "name", "buildDate", "status", "type",
+                        "batteryCompatibility", "wingspanMm", "lengthMm", "weightGrams", "manufacturer",
+                        "sourceUrl", "notes"),
+                "ModelUpdateRequest", Set.of("name", "buildDate", "status", "type", "batteryCompatibility",
+                        "wingspanMm", "lengthMm", "weightGrams", "manufacturer", "sourceUrl", "notes"),
+                "ModelResponse", Set.of("id", "pilots", "name", "buildDate", "status", "type", "imageUrl",
+                        "batteryCompatibility", "wingspanMm", "lengthMm", "weightGrams", "manufacturer",
+                        "sourceUrl", "notes"),
+                "ModelRecord", Set.of("key", "name", "buildDate", "type", "status", "pilotKeys",
+                        "batteryCompatibility", "wingspanMm", "lengthMm", "weightGrams", "manufacturer",
+                        "sourceUrl", "notes"));
+        Map<String, Set<String>> expectedRequired = Map.of(
+                "ModelRequest", Set.of("pilotId", "name", "status", "type"),
+                "ModelUpdateRequest", Set.of("name", "status", "type"),
+                "ModelResponse", expectedProperties.get("ModelResponse"),
+                "ModelRecord", expectedProperties.get("ModelRecord"));
+        for (String schemaName : List.of("ModelRequest", "ModelUpdateRequest", "ModelResponse", "ModelRecord")) {
+            Map<?, ?> schema = schemas.get(schemaName);
+            Map<?, ?> properties = (Map<?, ?>) schema.get("properties");
+            assertEquals(expectedProperties.get(schemaName), properties.keySet(), schemaName + " properties");
+            assertEquals(expectedRequired.get(schemaName), Set.copyOf((List<?>) schema.get("required")),
+                    schemaName + " required");
+            assertEquals(requestNullable, nullableModelPropertyNames(properties), schemaName + " nullable");
+            assertEquals(metadataFields, metadataFields.stream().filter(properties::containsKey)
+                    .collect(Collectors.toSet()), schemaName + " metadata properties");
+
+            Map<String, String> descriptions = expectedModelMetadataDescriptions(schemaName);
+            boolean requestSchema = schemaName.endsWith("Request");
+            for (String field : List.of("wingspanMm", "lengthMm")) {
+                Map<?, ?> property = (Map<?, ?>) properties.get(field);
+                assertEquals(List.of("integer", "null"), property.get("type"),
+                        schemaName + "." + field + " type");
+                assertEquals("int32", property.get("format"), schemaName + "." + field + " format");
+                assertEquals(1, ((Number) property.get("minimum")).intValue(),
+                        schemaName + "." + field + " minimum");
+                assertEquals(2_147_483_647L, ((Number) property.get("maximum")).longValue(),
+                        schemaName + "." + field + " maximum");
+                assertEquals(descriptions.get(field), property.get("description"),
+                        schemaName + "." + field + " description");
+            }
+            Map<?, ?> weight = (Map<?, ?>) properties.get("weightGrams");
+            assertNullableSchema(weight, schemaName + ".weightGrams");
+            assertStrictlyPositiveProperty(weight);
+            assertEquals(descriptions.get("weightGrams"), weight.get("description"),
+                    schemaName + ".weightGrams description");
+            assertFalse(weight.containsKey("maximum"), schemaName + ".weightGrams maximum");
+            assertFalse(weight.containsKey("multipleOf"), schemaName + ".weightGrams scale");
+            List<?> weightAlternatives = (List<?>) weight.get("anyOf");
+            Map<?, ?> numericBranch = weightAlternatives.stream()
+                    .filter(alternative -> alternative instanceof Map<?, ?> branch
+                            && "number".equals(branch.get("type")))
+                    .map(alternative -> (Map<?, ?>) alternative)
+                    .findFirst().orElseThrow();
+            assertFalse(numericBranch.containsKey("maximum"), schemaName + ".weightGrams branch maximum");
+            assertFalse(numericBranch.containsKey("multipleOf"), schemaName + ".weightGrams branch scale");
+            if (requestSchema) {
+                assertEquals(0, ((Number) weight.get("exclusiveMinimum")).intValue(),
+                        schemaName + ".weightGrams exclusiveMinimum");
+            } else {
+                assertFalse(weight.containsKey("exclusiveMinimum"),
+                        schemaName + ".weightGrams exclusiveMinimum");
+            }
+            Map<?, ?> manufacturer = (Map<?, ?>) properties.get("manufacturer");
+            assertEquals(List.of("string", "null"), manufacturer.get("type"),
+                    schemaName + ".manufacturer type");
+            assertEquals(120, ((Number) manufacturer.get("maxLength")).intValue(),
+                    schemaName + ".manufacturer maxLength");
+            assertFalse(manufacturer.containsKey("format"), schemaName + ".manufacturer format");
+            assertEquals(descriptions.get("manufacturer"), manufacturer.get("description"),
+                    schemaName + ".manufacturer description");
+            Map<?, ?> sourceUrl = (Map<?, ?>) properties.get("sourceUrl");
+            assertEquals(List.of("string", "null"), sourceUrl.get("type"), schemaName + ".sourceUrl type");
+            assertEquals("uri", sourceUrl.get("format"), schemaName + ".sourceUrl format");
+            assertEquals(2048, ((Number) sourceUrl.get("maxLength")).intValue(),
+                    schemaName + ".sourceUrl maxLength");
+            assertEquals(descriptions.get("sourceUrl"), sourceUrl.get("description"),
+                    schemaName + ".sourceUrl description");
+            Map<?, ?> notes = (Map<?, ?>) properties.get("notes");
+            assertEquals(List.of("string", "null"), notes.get("type"), schemaName + ".notes type");
+            assertEquals(2000, ((Number) notes.get("maxLength")).intValue(), schemaName + ".notes maxLength");
+            assertFalse(notes.containsKey("format"), schemaName + ".notes format");
+            assertEquals(descriptions.get("notes"), notes.get("description"), schemaName + ".notes description");
+        }
+    }
+
+    @Test
+    void modelMetadataSerializesExplicitNullsAcrossResponsesAndBackupExport() throws Exception {
+        String admin = loginAdmin();
+        long pilotId = createBoundaryResource("/api/pilots", admin,
+                Map.of("name", "Metadata serialization pilot"));
+        long secondPilotId = createBoundaryResource("/api/pilots", admin,
+                Map.of("name", "Metadata serialization pilot two"));
+        Map<String, Object> emptyBody = new LinkedHashMap<>();
+        emptyBody.put("pilotId", pilotId);
+        emptyBody.put("name", "Metadata empty model");
+        emptyBody.put("status", "READY");
+        emptyBody.put("type", "PLANE");
+        String emptyCreated = mockMvc.perform(authenticated(post("/api/models"), admin).content(json(emptyBody)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long emptyModelId = id(emptyCreated);
+        assertModelMetadataResponse(emptyCreated, "create with omitted metadata", null, null, null, null, null, null);
+        assertModelMetadataResponse(mockMvc.perform(authenticated(get("/api/models/{id}", emptyModelId), admin))
+                        .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(),
+                "get legacy-free empty model", null, null, null, null, null, null);
+
+        Map<String, Object> populatedBody = new LinkedHashMap<>();
+        populatedBody.put("pilotId", pilotId);
+        populatedBody.put("name", "Metadata populated model");
+        populatedBody.put("status", "READY");
+        populatedBody.put("type", "PLANE");
+        String populatedCreated = mockMvc.perform(authenticated(post("/api/models"), admin)
+                        .content(json(populatedBody)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long modelId = id(populatedCreated);
+        assertModelMetadataResponse(populatedCreated, "create populated model", null, null, null, null, null, null);
+
+        String updated = mockMvc.perform(authenticated(put("/api/models/{id}", modelId), admin)
+                        .content("""
+                                {"name":"Metadata populated model","status":"READY","type":"PLANE",
+                                 "wingspanMm":1500,"lengthMm":1200,"weightGrams":1234.5678,
+                                 "manufacturer":"Acme Aero","sourceUrl":"https://example.com/models/1",
+                                 "notes":"Serialized notes"}
+                                """))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertModelMetadataResponse(updated, "update", 1500, 1200, "1234.5678", "Acme Aero",
+                "https://example.com/models/1", "Serialized notes");
+
+        String statusChanged = mockMvc.perform(authenticated(patch("/api/models/{id}/status", modelId), admin)
+                        .content("{\"status\":\"MAINTENANCE_NEEDED\"}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertModelMetadataResponse(statusChanged, "status change", 1500, 1200, "1234.5678", "Acme Aero",
+                "https://example.com/models/1", "Serialized notes");
+
+        String imageUploaded = mockMvc.perform(multipart(HttpMethod.PUT, "/api/models/{id}/image", modelId)
+                        .file(new MockMultipartFile("file", "model.png", "image/png", MODEL_METADATA_PNG))
+                        .header("Authorization", "Bearer " + admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertModelMetadataResponse(imageUploaded, "image upload", 1500, 1200, "1234.5678", "Acme Aero",
+                "https://example.com/models/1", "Serialized notes");
+
+        String imageRemoved = mockMvc.perform(authenticated(delete("/api/models/{id}/image", modelId), admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertModelMetadataResponse(imageRemoved, "image removal", 1500, 1200, "1234.5678", "Acme Aero",
+                "https://example.com/models/1", "Serialized notes");
+
+        String associated = mockMvc.perform(authenticated(post("/api/models/{id}/pilots", modelId), admin)
+                        .content("{\"pilotId\":" + secondPilotId + "}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertModelMetadataResponse(associated, "pilot association", 1500, 1200, "1234.5678", "Acme Aero",
+                "https://example.com/models/1", "Serialized notes");
+
+        String fetched = mockMvc.perform(authenticated(get("/api/models/{id}", modelId), admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertModelMetadataResponse(fetched, "get after operations", 1500, 1200, "1234.5678", "Acme Aero",
+                "https://example.com/models/1", "Serialized notes");
+        String listed = mockMvc.perform(authenticated(get("/api/models").param("size", "100"), admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        List<Map<String, Object>> listedMatches = JsonPath.read(listed,
+                "$.content[?(@.id==" + modelId + ")]");
+        assertEquals(1, listedMatches.size());
+        assertModelMetadataMap(listedMatches.getFirst(), "list populated model", 1500, 1200, "1234.5678",
+                "Acme Aero", "https://example.com/models/1", "Serialized notes");
+        List<Map<String, Object>> listedEmpty = JsonPath.read(listed,
+                "$.content[?(@.id==" + emptyModelId + ")]");
+        assertEquals(1, listedEmpty.size());
+        assertModelMetadataMap(listedEmpty.getFirst(), "list empty model", null, null, null, null, null, null);
+
+        String legacyKey = "legacy-metadata-model-" + UUID.randomUUID();
+        jdbcTemplate.update("""
+                insert into models (version, transfer_key, pilot_id, name, build_date, status, type)
+                values (0, ?, ?, 'Legacy migrated model', '2023-01-01', 'READY', 'PLANE')
+                """, legacyKey, pilotId);
+        Long legacyId = jdbcTemplate.queryForObject("select id from models where transfer_key = ?",
+                Long.class, legacyKey);
+        assertNotNull(legacyId);
+        jdbcTemplate.update("insert into model_pilots (model_id, pilot_id) values (?, ?)", legacyId, pilotId);
+        String legacyResponse = mockMvc.perform(authenticated(get("/api/models/{id}", legacyId), admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertModelMetadataResponse(legacyResponse, "legacy migrated model", null, null, null, null, null, null);
+
+        String populatedKey = jdbcTemplate.queryForObject("select transfer_key from models where id = ?",
+                String.class, modelId);
+        String emptyKey = jdbcTemplate.queryForObject("select transfer_key from models where id = ?",
+                String.class, emptyModelId);
+        String backup = mockMvc.perform(get("/api/data-transfers/backup")
+                        .accept(MediaType.APPLICATION_JSON)
+                        .header("Authorization", "Bearer " + admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertModelMetadataMap(findBackupModelRecord(backup, populatedKey), "backup export populated model",
+                1500, 1200, "1234.5678", "Acme Aero", "https://example.com/models/1", "Serialized notes");
+        assertModelMetadataMap(findBackupModelRecord(backup, emptyKey), "backup export empty model",
+                null, null, null, null, null, null);
+        assertModelMetadataMap(findBackupModelRecord(backup, legacyKey), "backup export legacy model",
+                null, null, null, null, null, null);
+    }
+
+    private Set<String> nullableModelPropertyNames(Map<?, ?> properties) {
+        Set<String> nullable = new java.util.HashSet<>();
+        properties.forEach((name, value) -> {
+            Map<?, ?> property = (Map<?, ?>) value;
+            Object type = property.get("type");
+            boolean nullableType = type instanceof List<?> types && types.contains("null");
+            Object anyOf = property.get("anyOf");
+            boolean nullableBranch = anyOf instanceof List<?> alternatives
+                    && alternatives.stream().anyMatch(alternative -> alternative instanceof Map<?, ?> schema
+                            && "null".equals(schema.get("type")));
+            if (nullableType || nullableBranch) {
+                nullable.add(name.toString());
+            }
+        });
+        return nullable;
+    }
+
+    private Map<String, String> expectedModelMetadataDescriptions(String schemaName) {
+        return switch (schemaName) {
+            case "ModelRequest" -> Map.of(
+                    "wingspanMm", "Optional wingspan in whole millimetres, from 1 through 2147483647. "
+                            + "Omission or null means not recorded.",
+                    "lengthMm", "Optional length in whole millimetres, from 1 through 2147483647. "
+                            + "Omission or null means not recorded.",
+                    "weightGrams", "Optional empty weight in grams, greater than zero; it excludes the "
+                            + "battery and uses an empty fuel tank for IC engines. Omission or null means not "
+                            + "recorded; decimals are preserved exactly.",
+                    "manufacturer", "Optional manufacturer or 3D-print designer, trimmed to at most 120 "
+                            + "characters; blank, null, or omission means not recorded.",
+                    "sourceUrl", "Optional source product page URL, trimmed to at most 2048 characters. It "
+                            + "must be an absolute HTTP(S) URL with a domain-name host and no credentials; IPv4 "
+                            + "and IPv6 hosts are rejected. Blank, null, or omission means not recorded.",
+                    "notes", "Optional free-text notes, trimmed to at most 2000 characters; blank, null, or "
+                            + "omission means not recorded.");
+            case "ModelUpdateRequest" -> Map.of(
+                    "wingspanMm", "Optional wingspan in whole millimetres, from 1 through 2147483647. "
+                            + "Omission or null clears the stored value.",
+                    "lengthMm", "Optional length in whole millimetres, from 1 through 2147483647. "
+                            + "Omission or null clears the stored value.",
+                    "weightGrams", "Optional empty weight in grams, greater than zero; it excludes the "
+                            + "battery and uses an empty fuel tank for IC engines. Omission or null clears the "
+                            + "stored value; decimals are preserved exactly.",
+                    "manufacturer", "Optional manufacturer or 3D-print designer, trimmed to at most 120 "
+                            + "characters; blank, null, or omission clears the stored value.",
+                    "sourceUrl", "Optional source product page URL, trimmed to at most 2048 characters. It "
+                            + "must be an absolute HTTP(S) URL with a domain-name host and no credentials; IPv4 "
+                            + "and IPv6 hosts are rejected. Blank, null, or omission clears the stored value.",
+                    "notes", "Optional free-text notes, trimmed to at most 2000 characters; blank, null, or "
+                            + "omission clears the stored value.");
+            case "ModelResponse", "ModelRecord" -> Map.of(
+                    "wingspanMm", "Wingspan in whole millimetres, from 1 through 2147483647, or null when not "
+                            + "recorded.",
+                    "lengthMm", "Length in whole millimetres, from 1 through 2147483647, or null when not "
+                            + "recorded.",
+                    "weightGrams", "Empty weight in grams, greater than zero, or null when not recorded; it "
+                            + "excludes the battery and uses an empty fuel tank for IC engines.",
+                    "manufacturer", "Trimmed manufacturer or 3D-print designer, or null when not recorded.",
+                    "sourceUrl", "Trimmed source product page URL, or null when not recorded.",
+                    "notes", "Trimmed free-text notes, or null when not recorded.");
+            default -> throw new IllegalArgumentException(schemaName);
+        };
+    }
+
+    private void assertModelMetadataResponse(String json, String context, Integer wingspanMm, Integer lengthMm,
+            String weightGrams, String manufacturer, String sourceUrl, String notes) throws Exception {
+        Map<String, Object> model = JsonPath.read(json, "$");
+        assertModelMetadataMap(model, context, wingspanMm, lengthMm, weightGrams, manufacturer, sourceUrl, notes);
+    }
+
+    private void assertModelMetadataMap(Map<String, Object> model, String context, Integer wingspanMm,
+            Integer lengthMm, String weightGrams, String manufacturer, String sourceUrl, String notes) {
+        for (String field : MODEL_METADATA_FIELDS) {
+            assertTrue(model.containsKey(field), context + " must include explicit " + field + ": " + model);
+        }
+        if (wingspanMm == null) {
+            assertNull(model.get("wingspanMm"), context + " wingspanMm");
+        } else {
+            assertEquals(wingspanMm.intValue(), ((Number) model.get("wingspanMm")).intValue(),
+                    context + " wingspanMm");
+        }
+        if (lengthMm == null) {
+            assertNull(model.get("lengthMm"), context + " lengthMm");
+        } else {
+            assertEquals(lengthMm.intValue(), ((Number) model.get("lengthMm")).intValue(),
+                    context + " lengthMm");
+        }
+        if (weightGrams == null) {
+            assertNull(model.get("weightGrams"), context + " weightGrams");
+        } else {
+            assertEquals(0, new BigDecimal(model.get("weightGrams").toString())
+                    .compareTo(new BigDecimal(weightGrams)), context + " weightGrams");
+        }
+        assertEquals(manufacturer, model.get("manufacturer"), context + " manufacturer");
+        assertEquals(sourceUrl, model.get("sourceUrl"), context + " sourceUrl");
+        assertEquals(notes, model.get("notes"), context + " notes");
+    }
+
+    private Map<String, Object> findBackupModelRecord(String backupJson, String key) {
+        List<Map<String, Object>> matches = JsonPath.read(backupJson,
+                "$.models[?(@.key=='" + key + "')]");
+        assertEquals(1, matches.size(), "Backup export must contain model " + key);
+        return matches.getFirst();
     }
 
     private void assertOperationMetadata(String openApi, String path, String method, String tag, String summary,

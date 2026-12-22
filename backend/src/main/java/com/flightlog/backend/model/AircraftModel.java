@@ -70,6 +70,25 @@ public class AircraftModel extends BaseEntity {
     @Column(columnDefinition = "text")
     private java.math.BigDecimal maxBatteryWeightGrams;
 
+    @Column(name = "wingspan_mm")
+    private Integer wingspanMm;
+
+    @Column(name = "length_mm")
+    private Integer lengthMm;
+
+    @Convert(converter = BigDecimalTextConverter.class)
+    @Column(name = "weight_grams", columnDefinition = "text")
+    private java.math.BigDecimal weightGrams;
+
+    @Column(length = ModelMetadata.MANUFACTURER_MAX_LENGTH)
+    private String manufacturer;
+
+    @Column(name = "source_url", length = ModelMetadata.SOURCE_URL_MAX_LENGTH)
+    private String sourceUrl;
+
+    @Column(length = ModelMetadata.NOTES_MAX_LENGTH)
+    private String notes;
+
     protected AircraftModel() {
     }
 
@@ -130,6 +149,39 @@ public class AircraftModel extends BaseEntity {
         }
         return new BatteryCompatibilityResponse(minBatteryCells, maxBatteryCells, minBatteryCapacity,
                 maxBatteryCapacity, minBatteryWeightGrams, maxBatteryWeightGrams);
+    }
+
+    public Integer getWingspanMm() {
+        return wingspanMm;
+    }
+
+    public Integer getLengthMm() {
+        return lengthMm;
+    }
+
+    public java.math.BigDecimal getWeightGrams() {
+        return weightGrams;
+    }
+
+    public String getManufacturer() {
+        return manufacturer;
+    }
+
+    public String getSourceUrl() {
+        return sourceUrl;
+    }
+
+    public String getNotes() {
+        return notes;
+    }
+
+    public void setMetadata(ModelMetadata.Values metadata) {
+        wingspanMm = metadata.wingspanMm();
+        lengthMm = metadata.lengthMm();
+        weightGrams = metadata.weightGrams();
+        manufacturer = metadata.manufacturer();
+        sourceUrl = metadata.sourceUrl();
+        notes = metadata.notes();
     }
 
     private boolean hasBatteryCompatibility() {

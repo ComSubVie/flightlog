@@ -32,6 +32,7 @@ public class DevSeedModelBatteryImporter {
             List<String> pilotKeys = item.pilotKeys().stream().sorted().toList();
             AircraftModel model = new AircraftModel(pilots.get(pilotKeys.getFirst()), item.name(),
                     item.buildDate(), item.status(), item.type());
+            model.setMetadata(com.flightlog.backend.model.ModelMetadata.normalize(item.metadataInput()));
             model.setTransferKey(item.key());
             pilotKeys.stream().skip(1).map(pilots::get).forEach(model::addPilot);
             models.put(item.key(), modelRepository.saveAndFlush(model));
