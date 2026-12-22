@@ -100,7 +100,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Dev-T44](tickets/done/Dev-T44.md) | done | Resolve broken code links in the legacy merge learning topic | 2026-12-20 | 13909554 |
 | [Dev-T45](tickets/done/Dev-T45.md) | done | Link orphaned authored documentation from the repository index | 2026-12-20 | 6065158 |
 | [Dev-T46](tickets/done/Dev-T46.md) | done | Add navigation structure to dense battery-health requirement blocks | 2026-12-20 | 7642009 |
-| [Dev-T47](tickets/Dev-T47.md) | to-do | Convert Markdown flight logs to flight-import CSV and summaries |  |  |
+| [Dev-T47](tickets/done/Dev-T47.md) | done | Convert Markdown flight logs to flight-import CSV and summaries | 2026-12-22 |  |
 
 ### Features
 
