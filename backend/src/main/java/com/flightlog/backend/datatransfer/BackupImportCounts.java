@@ -31,7 +31,11 @@ class BackupImportCounts {
         Map<String, BackupMergeCounts> result = new LinkedHashMap<>();
         result.put("users", count(incoming.users(), current.users(), BackupDocument.UserRecord::key));
         result.put("pilots", count(incoming.pilots(), current.pilots(), BackupDocument.PilotRecord::key));
-        result.put("models", count(incoming.models(), current.models(), BackupDocument.ModelRecord::key));
+        Map<String, BackupDocument.ModelRecord> oldModels = new HashMap<>();
+        current.models().forEach(model -> oldModels.put(model.key(), model));
+        result.put("models", count(incoming.models().stream()
+                .map(model -> BackupImportResourceApplier.effectiveModel(model, oldModels.get(model.key())))
+                .toList(), current.models(), BackupDocument.ModelRecord::key));
         Map<String, BackupDocument.BatteryRecord> oldBatteries = new HashMap<>();
         current.batteries().forEach(battery -> oldBatteries.put(battery.key(), battery));
         result.put("batteries", count(incoming.batteries().stream()

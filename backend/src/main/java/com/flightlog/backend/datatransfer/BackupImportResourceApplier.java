@@ -34,7 +34,9 @@ class BackupImportResourceApplier {
         Map<String, BackupDocument.ModelRecord> old = map(current.models(), BackupDocument.ModelRecord::key);
         boolean changed = false;
         for (BackupDocument.ModelRecord item : document.models()) {
-            if (item.equals(old.get(item.key()))) {
+            BackupDocument.ModelRecord previous = old.get(item.key());
+            BackupDocument.ModelRecord effective = effectiveModel(item, previous);
+            if (effective.equals(previous)) {
                 continue;
             }
             List<Pilot> associated = item.pilotKeys().stream().map(state.pilots()::get).toList();
@@ -47,10 +49,66 @@ class BackupImportResourceApplier {
             }
             row.replacePilots(associated);
             row.setBatteryCompatibility(toRequest(item.batteryCompatibility()));
+            row.setMetadata(new com.flightlog.backend.model.ModelMetadata.Values(effective.wingspanMm(),
+                    effective.lengthMm(), effective.weightGrams(), effective.manufacturer(),
+                    effective.sourceUrl(), effective.notes()));
             state.models().put(item.key(), repositories.models().saveAndFlush(row));
             changed = true;
         }
         return changed;
+    }
+
+    static BackupDocument.ModelRecord effectiveModel(BackupDocument.ModelRecord item,
+            BackupDocument.ModelRecord previous) {
+        com.flightlog.backend.model.ModelMetadata.Values metadata =
+                com.flightlog.backend.model.ModelMetadata.normalize(new com.flightlog.backend.model.ModelMetadata.Input(
+                        chooseInteger(item.wingspanMmPresent(), item.wingspanMm(),
+                                previous == null ? null : previous.wingspanMm()),
+                        chooseInteger(item.lengthMmPresent(), item.lengthMm(),
+                                previous == null ? null : previous.lengthMm()),
+                        chooseWeight(item, previous),
+                        chooseText(item.manufacturerPresent(), item.manufacturer(),
+                                previous == null ? null : previous.manufacturer()),
+                        chooseText(item.sourceUrlPresent(), item.sourceUrl(),
+                                previous == null ? null : previous.sourceUrl()),
+                        chooseText(item.notesPresent(), item.notes(),
+                                previous == null ? null : previous.notes())));
+        BackupDocument.ModelRecord effective = new BackupDocument.ModelRecord();
+        effective.setKey(item.key());
+        effective.setName(item.name());
+        effective.setBuildDate(item.buildDate());
+        effective.setType(item.type());
+        effective.setStatus(item.status());
+        effective.setPilotKeys(item.pilotKeys());
+        effective.setBatteryCompatibility(item.batteryCompatibility());
+        effective.setWingspanMm(metadata.wingspanMm());
+        effective.setLengthMm(metadata.lengthMm());
+        effective.setWeightGrams(metadata.weightGrams());
+        effective.setManufacturer(metadata.manufacturer());
+        effective.setSourceUrl(metadata.sourceUrl());
+        effective.setNotes(metadata.notes());
+        return effective;
+    }
+
+    private static Integer chooseInteger(boolean present, Integer incoming, Integer previous) {
+        return present ? incoming : previous;
+    }
+
+    private static String chooseText(boolean present, String incoming, String previous) {
+        return present ? incoming : previous;
+    }
+
+    private static BigDecimal chooseWeight(BackupDocument.ModelRecord item,
+            BackupDocument.ModelRecord previous) {
+        if (!item.weightGramsPresent()) {
+            return previous == null ? null : previous.weightGrams();
+        }
+        BigDecimal incoming = item.weightGrams();
+        BigDecimal stored = previous == null ? null : previous.weightGrams();
+        if (incoming != null && stored != null && incoming.compareTo(stored) == 0) {
+            return stored;
+        }
+        return incoming;
     }
 
     private BatteryCompatibilityRequest toRequest(com.flightlog.backend.model.BatteryCompatibilityResponse value) {

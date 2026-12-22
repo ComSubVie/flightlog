@@ -37,6 +37,7 @@ import com.flightlog.backend.model.BatteryCompatibilityRequest;
 import com.flightlog.backend.model.ModelImage;
 import com.flightlog.backend.model.ModelImageProcessor;
 import com.flightlog.backend.model.ModelImageRepository;
+import com.flightlog.backend.model.ModelMetadata;
 import com.flightlog.backend.model.ModelStatus;
 import com.flightlog.backend.model.ModelType;
 import com.flightlog.backend.pilot.Pilot;
@@ -307,7 +308,14 @@ class BackupExportApiTest {
         model.setBatteryCompatibility(new BatteryCompatibilityRequest(
                 new BigDecimal("2"), new BigDecimal("8"), new BigDecimal("900.00"),
                 new BigDecimal("4000.00"), new BigDecimal("50.25"), new BigDecimal("500.75")));
+        model.setMetadata(new ModelMetadata.Values(1500, 900, new BigDecimal("1234.5678"),
+                "Synthetic maker", "https://example.test/models/synthetic", "Synthetic notes\nSecond line"));
         model = modelRepository.saveAndFlush(model);
+
+        AircraftModel emptyModel = new AircraftModel(pilotA, "Synthetic metadata-free model", null,
+                ModelStatus.BUILDING, ModelType.OTHER);
+        emptyModel.setTransferKey("model-empty");
+        modelRepository.saveAndFlush(emptyModel);
 
         Battery batteryA = new Battery(pilotA, "Synthetic active pack", 3, new BigDecimal("2200.00"),
                 new BigDecimal("45.00"));
@@ -470,7 +478,7 @@ class BackupExportApiTest {
         assertEquals(new HashSet<>(fixture.commentKeys()), values(backup.path("comments"), "key"));
         assertEquals(new HashSet<>(fixture.auditKeys()), values(backup.path("auditEntries"), "key"));
         assertEquals(Set.of("pilot-primary", "pilot-history"), values(backup.path("pilots"), "key"));
-        assertEquals(Set.of("model-shared"), values(backup.path("models"), "key"));
+        assertEquals(Set.of("model-shared", "model-empty"), values(backup.path("models"), "key"));
         assertEquals(Set.of("battery-active", "battery-retired"), values(backup.path("batteries"), "key"));
         assertEquals(Set.of("airfield-north"), values(backup.path("airfields"), "key"));
         assertEquals(Set.of("maintenance-inspection"), values(backup.path("maintenanceEntries"), "key"));
@@ -498,6 +506,19 @@ class BackupExportApiTest {
         assertJsonDecimal(new BigDecimal("4000.00"), model.path("batteryCompatibility").path("maxCapacity"));
         assertJsonDecimal(new BigDecimal("50.25"), model.path("batteryCompatibility").path("minWeightGrams"));
         assertJsonDecimal(new BigDecimal("500.75"), model.path("batteryCompatibility").path("maxWeightGrams"));
+        assertEquals(1500, model.path("wingspanMm").asInt());
+        assertEquals(900, model.path("lengthMm").asInt());
+        assertEquals(new BigDecimal("1234.5678"), model.path("weightGrams").decimalValue());
+        assertEquals(4, model.path("weightGrams").decimalValue().scale());
+        assertEquals("Synthetic maker", model.path("manufacturer").asText());
+        assertEquals("https://example.test/models/synthetic", model.path("sourceUrl").asText());
+        assertEquals("Synthetic notes\nSecond line", model.path("notes").asText());
+        JsonNode emptyModel = find(backup.path("models"), "key", "model-empty");
+        for (String field : List.of("wingspanMm", "lengthMm", "weightGrams", "manufacturer", "sourceUrl",
+                "notes")) {
+            assertTrue(emptyModel.has(field), "Exported model must include " + field);
+            assertTrue(emptyModel.get(field).isNull(), "Unset model metadata must be explicit null: " + field);
+        }
 
         JsonNode retired = find(backup.path("batteries"), "key", "battery-retired");
         assertEquals(Set.of("pilot-history"), values(retired.path("pilotKeys")));
@@ -593,7 +614,8 @@ class BackupExportApiTest {
         assertEquals("VIEWER", find(backup.path("users"), "key", "user-viewer").path("role").asText());
         assertEquals(Set.of("key", "username", "name", "email", "passwordHash", "role"), fieldNames(admin));
         assertEquals(Set.of("key", "name", "description", "registration", "managerKeys"), fieldNames(pilot));
-        assertEquals(Set.of("key", "name", "buildDate", "type", "status", "pilotKeys", "batteryCompatibility"),
+        assertEquals(Set.of("key", "name", "buildDate", "type", "status", "pilotKeys", "batteryCompatibility",
+                "wingspanMm", "lengthMm", "weightGrams", "manufacturer", "sourceUrl", "notes"),
                 fieldNames(model));
         assertEquals(Set.of("key", "pilotKeys", "name", "cellCount", "capacity", "cRating",
                 "chargeCRating", "maxDischargeCRating", "manufacturer", "batteryType",
@@ -665,6 +687,54 @@ class BackupExportApiTest {
                 "https://ma-db.com/airfield/not-decimal")) {
             assertFalse(madbPattern.matcher(rejected).matches(),
                     "The export response pattern must reject " + rejected);
+        }
+    }
+
+    private void assertBackupModelMetadataSchema(JsonNode openApi) {
+        JsonNode modelRecord = openApi.at("/components/schemas/ModelRecord");
+        Set<String> modelProperties = Set.of(
+                "key", "name", "buildDate", "type", "status", "pilotKeys", "batteryCompatibility",
+                "wingspanMm", "lengthMm", "weightGrams", "manufacturer", "sourceUrl", "notes");
+        assertEquals(modelProperties, fieldNames(modelRecord.path("properties")));
+        assertEquals(modelProperties, values(modelRecord.path("required")));
+        for (String field : List.of("wingspanMm", "lengthMm")) {
+            JsonNode property = modelRecord.at("/properties/" + field);
+            assertEquals(Set.of("integer", "null"), values(property.path("type")), field);
+            assertEquals("int32", property.path("format").asText(), field);
+            assertEquals(1, property.path("minimum").asInt(), field);
+            assertEquals(2147483647L, property.path("maximum").asLong(), field);
+            String expectedDescription = "wingspanMm".equals(field)
+                    ? "Wingspan in whole millimetres, from 1 through 2147483647, or null when not recorded."
+                    : "Length in whole millimetres, from 1 through 2147483647, or null when not recorded.";
+            assertEquals(expectedDescription, property.path("description").asText(), field);
+        }
+        JsonNode weight = modelRecord.at("/properties/weightGrams");
+        assertEquals(2, weight.path("anyOf").size());
+        assertEquals("number", weight.at("/anyOf/0/type").asText());
+        assertTrue(weight.at("/anyOf/0/not").has("maximum"));
+        assertEquals(0, weight.at("/anyOf/0/not/maximum").asInt());
+        assertEquals("null", weight.at("/anyOf/1/type").asText());
+        assertEquals(0, weight.path("minimum").asInt());
+        assertEquals("Empty weight in grams, greater than zero, or null when not recorded; it excludes the "
+                + "battery and uses an empty fuel tank for IC engines.", weight.path("description").asText());
+        assertNullableModelTextSchema(modelRecord, "manufacturer", 120, null,
+                "Trimmed manufacturer or 3D-print designer, or null when not recorded.");
+        assertNullableModelTextSchema(modelRecord, "sourceUrl", 2048, "uri",
+                "Trimmed source product page URL, or null when not recorded.");
+        assertNullableModelTextSchema(modelRecord, "notes", 2000, null,
+                "Trimmed free-text notes, or null when not recorded.");
+    }
+
+    private void assertNullableModelTextSchema(JsonNode modelRecord, String field, int maxLength, String format,
+            String description) {
+        JsonNode property = modelRecord.at("/properties/" + field);
+        assertEquals(Set.of("string", "null"), values(property.path("type")), field);
+        assertEquals(maxLength, property.path("maxLength").asInt(), field);
+        assertEquals(description, property.path("description").asText(), field);
+        if (format == null) {
+            assertFalse(property.has("format"), field + " must not declare a format.");
+        } else {
+            assertEquals(format, property.path("format").asText(), field);
         }
     }
 
@@ -742,6 +812,7 @@ class BackupExportApiTest {
         assertEquals("#/components/schemas/BatteryCompatibilityResponse",
                 nullableCompatibility.get(0).path("$ref").asText());
         assertEquals("null", nullableCompatibility.get(1).path("type").asText());
+        assertBackupModelMetadataSchema(openApi);
         JsonNode historicalRemoved = openApi.at(
                 "/components/schemas/HistoricalTargetRecord/properties/removed");
         assertEquals("boolean", historicalRemoved.path("type").asText());
@@ -892,10 +963,17 @@ class BackupExportApiTest {
             }
             case "models" -> {
                 assertExactFields(record, Set.of(
-                        "key", "name", "buildDate", "type", "status", "pilotKeys", "batteryCompatibility"));
+                        "key", "name", "buildDate", "type", "status", "pilotKeys", "batteryCompatibility",
+                        "wingspanMm", "lengthMm", "weightGrams", "manufacturer", "sourceUrl", "notes"));
                 assertTextFields(record, "key", "name", "type", "status");
                 assertTextOrNull(record, "buildDate");
                 assertStringArray(record, "pilotKeys");
+                assertIntegerOrNull(record, "wingspanMm");
+                assertIntegerOrNull(record, "lengthMm");
+                assertNumberOrNull(record, "weightGrams");
+                assertTextOrNull(record, "manufacturer");
+                assertTextOrNull(record, "sourceUrl");
+                assertTextOrNull(record, "notes");
                 JsonNode guide = record.get("batteryCompatibility");
                 assertTrue(guide != null && (guide.isObject() || guide.isNull()),
                         "batteryCompatibility must be an object or null.");

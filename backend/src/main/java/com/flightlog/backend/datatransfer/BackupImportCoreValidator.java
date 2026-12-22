@@ -24,6 +24,7 @@ class BackupImportCoreValidator {
     void validate(BackupDocument document, BackupMergeState state) {
         validateAirfields(document, state);
         batteryValidator.validate(document);
+        BackupModelMetadataValidator.validate(document);
         validateBackupRecords(document, state);
         validateFlightOverlaps(document, state);
     }
@@ -45,8 +46,11 @@ class BackupImportCoreValidator {
                 .map(flight -> new FlightOverlapValidator.FlightInterval(flight.getTransferKey(),
                         flight.getModel().getTransferKey(), flight.getTakeoffAt(), flight.getDurationSeconds()))
                 .collect(Collectors.toCollection(java.util.ArrayList::new));
-        incoming.values().forEach(flight -> resulting.add(new FlightOverlapValidator.FlightInterval(flight.key(),
-                flight.modelKey(), requiredTakeoff(flight), requiredDuration(flight))));
+        incoming.values().forEach(flight -> {
+            requireTakeoff(flight);
+            resulting.add(new FlightOverlapValidator.FlightInterval(flight.key(), flight.modelKey(),
+                    flight.takeoffAt(), requiredDuration(flight)));
+        });
         FlightOverlapValidator.requireNoOverlap(resulting);
     }
 
@@ -95,11 +99,10 @@ class BackupImportCoreValidator {
         }
     }
 
-    private java.time.Instant requiredTakeoff(BackupDocument.FlightRecord flight) {
+    private void requireTakeoff(BackupDocument.FlightRecord flight) {
         if (flight.takeoffAt() == null) {
             throw com.flightlog.backend.common.web.ApiException.badRequest("Versioned flight data is invalid");
         }
-        return flight.takeoffAt();
     }
 
     private Integer requiredDuration(BackupDocument.FlightRecord flight) {
@@ -118,7 +121,9 @@ class BackupImportCoreValidator {
                 document.pilots().stream().map(pilot -> new DevSeedData.Pilot(pilot.key(), pilot.name(),
                         pilot.description(), pilot.registration(), pilot.managerKeys())).toList(),
                 document.models().stream().map(model -> new DevSeedData.Model(model.key(), model.name(),
-                        model.buildDate(), model.status(), model.type(), model.pilotKeys())).toList(),
+                        model.buildDate(), model.status(), model.type(), model.pilotKeys(), model.wingspanMm(),
+                        model.lengthMm(), model.weightGrams(), model.manufacturer(), model.sourceUrl(),
+                        model.notes())).toList(),
                 document.batteries().stream().map(battery -> new DevSeedData.Battery(battery.key(),
                         null, battery.pilotKeys(), battery.name(), battery.cellCount(), battery.capacity(),
                         battery.cRating(), battery.cycles(), battery.purchaseDate(), battery.status())).toList(),

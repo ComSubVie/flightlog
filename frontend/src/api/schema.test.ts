@@ -140,6 +140,7 @@ type CompatibilityGuideResponse = Schemas['BatteryCompatibilityResponse']
 type ModelUpdateRequest = Schemas['ModelUpdateRequest']
 type ModelRequest = Schemas['ModelRequest']
 type ModelResponse = Schemas['ModelResponse']
+type ModelRecord = Schemas['ModelRecord']
 type BatteryRequest = Schemas['BatteryRequest']
 type BatteryUpdateRequest = Schemas['BatteryUpdateRequest']
 type BatteryPilotRequest = Schemas['BatteryPilotRequest']
@@ -733,14 +734,58 @@ describe('generated response contract types', () => {
       .toEqualTypeOf<'minCells' | 'maxCells' | 'minCapacity' | 'maxCapacity' | 'minWeightGrams' | 'maxWeightGrams'>()
     expectTypeOf<CompatibilityGuideRequest['minCells']>().toEqualTypeOf<number | null | undefined>()
     expectTypeOf<CompatibilityGuideRequest['minWeightGrams']>().toEqualTypeOf<number | null | undefined>()
-    expectTypeOf<OptionalKeys<ModelRequest>>().toEqualTypeOf<'batteryCompatibility' | 'buildDate'>()
+    expectTypeOf<OptionalKeys<ModelRequest>>().toEqualTypeOf<
+      | 'batteryCompatibility'
+      | 'buildDate'
+      | 'wingspanMm'
+      | 'lengthMm'
+      | 'weightGrams'
+      | 'manufacturer'
+      | 'sourceUrl'
+      | 'notes'
+    >()
     expectTypeOf<ModelRequest['batteryCompatibility']>()
       .toEqualTypeOf<CompatibilityGuideRequest | null | undefined>()
-    expectTypeOf<OptionalKeys<ModelUpdateRequest>>().toEqualTypeOf<'batteryCompatibility' | 'buildDate'>()
+    expectTypeOf<ModelRequest['wingspanMm']>().toEqualTypeOf<number | null | undefined>()
+    expectTypeOf<ModelRequest['lengthMm']>().toEqualTypeOf<number | null | undefined>()
+    expectTypeOf<ModelRequest['weightGrams']>().toEqualTypeOf<number | null | undefined>()
+    expectTypeOf<ModelRequest['manufacturer']>().toEqualTypeOf<string | null | undefined>()
+    expectTypeOf<ModelRequest['sourceUrl']>().toEqualTypeOf<string | null | undefined>()
+    expectTypeOf<ModelRequest['notes']>().toEqualTypeOf<string | null | undefined>()
+    expectTypeOf<OptionalKeys<ModelUpdateRequest>>().toEqualTypeOf<
+      | 'batteryCompatibility'
+      | 'buildDate'
+      | 'wingspanMm'
+      | 'lengthMm'
+      | 'weightGrams'
+      | 'manufacturer'
+      | 'sourceUrl'
+      | 'notes'
+    >()
     expectTypeOf<ModelUpdateRequest['batteryCompatibility']>()
       .toEqualTypeOf<CompatibilityGuideRequest | null | undefined>()
+    expectTypeOf<ModelUpdateRequest['wingspanMm']>().toEqualTypeOf<number | null | undefined>()
+    expectTypeOf<ModelUpdateRequest['lengthMm']>().toEqualTypeOf<number | null | undefined>()
+    expectTypeOf<ModelUpdateRequest['weightGrams']>().toEqualTypeOf<number | null | undefined>()
+    expectTypeOf<ModelUpdateRequest['manufacturer']>().toEqualTypeOf<string | null | undefined>()
+    expectTypeOf<ModelUpdateRequest['sourceUrl']>().toEqualTypeOf<string | null | undefined>()
+    expectTypeOf<ModelUpdateRequest['notes']>().toEqualTypeOf<string | null | undefined>()
     expectTypeOf<OptionalKeys<ModelResponse>>().toEqualTypeOf<never>()
     expectTypeOf<ModelResponse['batteryCompatibility']>().toEqualTypeOf<CompatibilityGuideResponse | null>()
+    expectTypeOf<ModelResponse['wingspanMm']>().toEqualTypeOf<number | null>()
+    expectTypeOf<ModelResponse['lengthMm']>().toEqualTypeOf<number | null>()
+    expectTypeOf<ModelResponse['weightGrams']>().toEqualTypeOf<number | null>()
+    expectTypeOf<ModelResponse['manufacturer']>().toEqualTypeOf<string | null>()
+    expectTypeOf<ModelResponse['sourceUrl']>().toEqualTypeOf<string | null>()
+    expectTypeOf<ModelResponse['notes']>().toEqualTypeOf<string | null>()
+    expectTypeOf<OptionalKeys<ModelRecord>>().toEqualTypeOf<never>()
+    expectTypeOf<ModelRecord['batteryCompatibility']>().toEqualTypeOf<CompatibilityGuideResponse | null>()
+    expectTypeOf<ModelRecord['wingspanMm']>().toEqualTypeOf<number | null>()
+    expectTypeOf<ModelRecord['lengthMm']>().toEqualTypeOf<number | null>()
+    expectTypeOf<ModelRecord['weightGrams']>().toEqualTypeOf<number | null>()
+    expectTypeOf<ModelRecord['manufacturer']>().toEqualTypeOf<string | null>()
+    expectTypeOf<ModelRecord['sourceUrl']>().toEqualTypeOf<string | null>()
+    expectTypeOf<ModelRecord['notes']>().toEqualTypeOf<string | null>()
     expectTypeOf<OptionalKeys<CompatibilityGuideResponse>>().toEqualTypeOf<never>()
     expectTypeOf<CompatibilityGuideResponse['maxWeightGrams']>().toEqualTypeOf<number | null>()
     expectTypeOf<BatteryRequest['weightGrams']>().toEqualTypeOf<number | null | undefined>()
@@ -974,6 +1019,7 @@ describe('generated response contract types', () => {
     const modelResponse = {
       id: 1, pilots: [{ id: 1, name: 'Test pilot' }], name: 'Test model', buildDate: null,
       status: 'READY', type: 'PLANE', imageUrl: '/api/models/1/image', batteryCompatibility: null,
+      wingspanMm: null, lengthMm: null, weightGrams: null, manufacturer: null, sourceUrl: null, notes: null,
     }
     expect(openApi.components.schemas.ModelResponse.required?.includes('batteryCompatibility') ?? false)
       .toBe(true)
@@ -1027,6 +1073,195 @@ describe('generated response contract types', () => {
     }
     for (const mode of ['UNKNOWN', 'series']) {
       expect(validateFlightResponse({ ...flightResponse, batteryConnectionMode: mode }), mode).toBe(false)
+    }
+  })
+
+  it('validates optional nullable model metadata across requests, responses, and backup records', () => {
+    const modelSchemaNames = ['ModelRequest', 'ModelUpdateRequest', 'ModelResponse', 'ModelRecord'] as const
+    type ModelSchemaName = (typeof modelSchemaNames)[number]
+    type MetadataField =
+      | 'wingspanMm' | 'lengthMm' | 'weightGrams' | 'manufacturer' | 'sourceUrl' | 'notes'
+    const metadataFields: MetadataField[] = [
+      'wingspanMm', 'lengthMm', 'weightGrams', 'manufacturer', 'sourceUrl', 'notes',
+    ]
+    const expectedProperties: Record<ModelSchemaName, string[]> = {
+      ModelRequest: [
+        'batteryCompatibility', 'buildDate', 'lengthMm', 'manufacturer', 'name', 'notes', 'pilotId',
+        'sourceUrl', 'status', 'type', 'weightGrams', 'wingspanMm',
+      ],
+      ModelUpdateRequest: [
+        'batteryCompatibility', 'buildDate', 'lengthMm', 'manufacturer', 'name', 'notes', 'sourceUrl',
+        'status', 'type', 'weightGrams', 'wingspanMm',
+      ],
+      ModelResponse: [
+        'batteryCompatibility', 'buildDate', 'id', 'imageUrl', 'lengthMm', 'manufacturer', 'name',
+        'notes', 'pilots', 'sourceUrl', 'status', 'type', 'weightGrams', 'wingspanMm',
+      ],
+      ModelRecord: [
+        'batteryCompatibility', 'buildDate', 'key', 'lengthMm', 'manufacturer', 'name', 'notes',
+        'pilotKeys', 'sourceUrl', 'status', 'type', 'weightGrams', 'wingspanMm',
+      ],
+    }
+    const expectedRequired: Record<ModelSchemaName, string[]> = {
+      ModelRequest: ['name', 'pilotId', 'status', 'type'],
+      ModelUpdateRequest: ['name', 'status', 'type'],
+      ModelResponse: [
+        'batteryCompatibility', 'buildDate', 'id', 'imageUrl', 'lengthMm', 'manufacturer', 'name',
+        'notes', 'pilots', 'sourceUrl', 'status', 'type', 'weightGrams', 'wingspanMm',
+      ],
+      ModelRecord: [
+        'batteryCompatibility', 'buildDate', 'key', 'lengthMm', 'manufacturer', 'name', 'notes',
+        'pilotKeys', 'sourceUrl', 'status', 'type', 'weightGrams', 'wingspanMm',
+      ],
+    }
+    const wingspanDescription = 'Optional wingspan in whole millimetres, from 1 through 2147483647.'
+    const lengthDescription = 'Optional length in whole millimetres, from 1 through 2147483647.'
+    const weightDescriptionPrefix = 'Optional empty weight in grams, greater than zero; it excludes the battery and uses an empty fuel tank for IC engines.'
+    const manufacturerDescription = 'Optional manufacturer or 3D-print designer, trimmed to at most 120 characters;'
+    const sourceUrlDescription = 'Optional source product page URL, trimmed to at most 2048 characters. It must be an absolute HTTP(S) URL with a domain-name host and no credentials; IPv4 and IPv6 hosts are rejected.'
+    const notesDescription = 'Optional free-text notes, trimmed to at most 2000 characters;'
+    const expectedDescriptions: Record<ModelSchemaName, Record<MetadataField, string>> = {
+      ModelRequest: {
+        wingspanMm: `${wingspanDescription} Omission or null means not recorded.`,
+        lengthMm: `${lengthDescription} Omission or null means not recorded.`,
+        weightGrams: `${weightDescriptionPrefix} Omission or null means not recorded; decimals are preserved exactly.`,
+        manufacturer: `${manufacturerDescription} blank, null, or omission means not recorded.`,
+        sourceUrl: `${sourceUrlDescription} Blank, null, or omission means not recorded.`,
+        notes: `${notesDescription} blank, null, or omission means not recorded.`,
+      },
+      ModelUpdateRequest: {
+        wingspanMm: `${wingspanDescription} Omission or null clears the stored value.`,
+        lengthMm: `${lengthDescription} Omission or null clears the stored value.`,
+        weightGrams: `${weightDescriptionPrefix} Omission or null clears the stored value; decimals are preserved exactly.`,
+        manufacturer: `${manufacturerDescription} blank, null, or omission clears the stored value.`,
+        sourceUrl: `${sourceUrlDescription} Blank, null, or omission clears the stored value.`,
+        notes: `${notesDescription} blank, null, or omission clears the stored value.`,
+      },
+      ModelResponse: {
+        wingspanMm: 'Wingspan in whole millimetres, from 1 through 2147483647, or null when not recorded.',
+        lengthMm: 'Length in whole millimetres, from 1 through 2147483647, or null when not recorded.',
+        weightGrams: 'Empty weight in grams, greater than zero, or null when not recorded; it excludes the battery and uses an empty fuel tank for IC engines.',
+        manufacturer: 'Trimmed manufacturer or 3D-print designer, or null when not recorded.',
+        sourceUrl: 'Trimmed source product page URL, or null when not recorded.',
+        notes: 'Trimmed free-text notes, or null when not recorded.',
+      },
+      ModelRecord: {
+        wingspanMm: 'Wingspan in whole millimetres, from 1 through 2147483647, or null when not recorded.',
+        lengthMm: 'Length in whole millimetres, from 1 through 2147483647, or null when not recorded.',
+        weightGrams: 'Empty weight in grams, greater than zero, or null when not recorded; it excludes the battery and uses an empty fuel tank for IC engines.',
+        manufacturer: 'Trimmed manufacturer or 3D-print designer, or null when not recorded.',
+        sourceUrl: 'Trimmed source product page URL, or null when not recorded.',
+        notes: 'Trimmed free-text notes, or null when not recorded.',
+      },
+    }
+
+    for (const schemaName of modelSchemaNames) {
+      const owner = openApi.components.schemas[schemaName]
+      expect(Object.keys(owner.properties ?? {}).sort(), `${schemaName} properties`)
+        .toEqual(expectedProperties[schemaName])
+      expect([...(owner.required ?? [])].sort(), `${schemaName} required`)
+        .toEqual([...expectedRequired[schemaName]].sort())
+      for (const field of metadataFields) {
+        const property = owner.properties?.[field] as Record<string, unknown> | undefined
+        expect(property?.description, `${schemaName}.${field} description`)
+          .toBe(expectedDescriptions[schemaName][field])
+        if (field === 'wingspanMm' || field === 'lengthMm') {
+          expect(property, `${schemaName}.${field} shape`).toMatchObject({
+            type: ['integer', 'null'],
+            format: 'int32',
+            minimum: 1,
+            maximum: 2_147_483_647,
+          })
+        } else if (field === 'weightGrams') {
+          expect(property?.anyOf, `${schemaName}.${field} positive-only schema`).toEqual([
+            { type: 'number', not: { maximum: 0 } },
+            { type: 'null' },
+          ])
+          expect(property, `${schemaName}.${field} unbounded`).not.toHaveProperty('maximum')
+        } else if (field === 'manufacturer') {
+          expect(property, `${schemaName}.${field} shape`)
+            .toMatchObject({ type: ['string', 'null'], maxLength: 120 })
+        } else if (field === 'sourceUrl') {
+          expect(property, `${schemaName}.${field} shape`)
+            .toMatchObject({ type: ['string', 'null'], format: 'uri', maxLength: 2048 })
+        } else {
+          expect(property, `${schemaName}.${field} shape`)
+            .toMatchObject({ type: ['string', 'null'], maxLength: 2000 })
+        }
+      }
+    }
+
+    const assertMetadataValidation = (
+      validate: (value: unknown) => boolean,
+      base: Record<string, unknown>,
+      label: string,
+    ) => {
+      const validateWith = (overrides: Record<string, unknown>) => validate({ ...base, ...overrides })
+      expect(validate(base), `${label} omitted metadata`).toBe(true)
+      expect(validateWith({
+        wingspanMm: null, lengthMm: null, weightGrams: null,
+        manufacturer: null, sourceUrl: null, notes: null,
+      }), `${label} null metadata`).toBe(true)
+      expect(validateWith({
+        wingspanMm: 1, lengthMm: 2_147_483_647, weightGrams: 0.0000001,
+        manufacturer: 'm'.repeat(120), sourceUrl: 'https://example.test/model', notes: 'n'.repeat(2000),
+      }), `${label} boundary metadata`).toBe(true)
+      expect(validateWith({ weightGrams: 1234.5678 }), `${label} decimal weight`).toBe(true)
+      expect(validateWith({ weightGrams: 1_000_000_000_000.5 }), `${label} large decimal weight`).toBe(true)
+
+      for (const field of ['wingspanMm', 'lengthMm'] as const) {
+        for (const value of [0, -1, 1.5, 2_147_483_648, '1']) {
+          expect(validateWith({ [field]: value }), `${label} invalid ${field} ${value}`).toBe(false)
+        }
+      }
+      for (const value of [0, -0.0000001, '1']) {
+        expect(validateWith({ weightGrams: value }), `${label} invalid weightGrams ${value}`).toBe(false)
+      }
+      for (const value of ['m'.repeat(121), 42]) {
+        expect(validateWith({ manufacturer: value }), `${label} invalid manufacturer`).toBe(false)
+      }
+      for (const value of ['n'.repeat(2001), 42]) {
+        expect(validateWith({ notes: value }), `${label} invalid notes`).toBe(false)
+      }
+      const urlPrefix = 'https://example.test/'
+      const url2048 = `${urlPrefix}${'a'.repeat(2048 - urlPrefix.length)}`
+      expect(url2048).toHaveLength(2048)
+      expect(validateWith({ sourceUrl: 'http://example.test/model' }), `${label} http source URL`).toBe(true)
+      expect(validateWith({ sourceUrl: url2048 }), `${label} 2048-char source URL`).toBe(true)
+      for (const value of [`${url2048}a`, 'not a url', '/relative/model', 42]) {
+        expect(validateWith({ sourceUrl: value }), `${label} invalid sourceUrl ${String(value).slice(0, 32)}`)
+          .toBe(false)
+      }
+    }
+
+    const requestBase = { pilotId: 1, name: 'Test model', status: 'READY', type: 'PLANE' }
+    for (const schemaName of ['ModelRequest', 'ModelUpdateRequest'] as const) {
+      assertMetadataValidation(validateComponent(schemaName), requestBase, schemaName)
+    }
+
+    const responseBase = {
+      id: 1, pilots: [{ id: 1, name: 'Test pilot' }], name: 'Test model', buildDate: null,
+      status: 'READY', type: 'PLANE', imageUrl: '/api/models/1/image', batteryCompatibility: null,
+      wingspanMm: null, lengthMm: null, weightGrams: null,
+      manufacturer: null, sourceUrl: null, notes: null,
+    }
+    const recordBase = {
+      key: 'model-1', name: 'Test model', buildDate: null, type: 'PLANE', status: 'READY',
+      pilotKeys: ['pilot-1'], batteryCompatibility: null,
+      wingspanMm: null, lengthMm: null, weightGrams: null,
+      manufacturer: null, sourceUrl: null, notes: null,
+    }
+    for (const [schemaName, base] of [
+      ['ModelResponse', responseBase],
+      ['ModelRecord', recordBase],
+    ] as const) {
+      const validate = validateComponent(schemaName)
+      assertMetadataValidation(validate, base, schemaName)
+      for (const field of metadataFields) {
+        const missing: Record<string, unknown> = { ...base }
+        delete missing[field]
+        expect(validate(missing), `${schemaName} missing required ${field}`).toBe(false)
+      }
     }
   })
 

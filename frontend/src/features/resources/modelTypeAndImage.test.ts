@@ -78,6 +78,9 @@ const pageOf = <T,>(content: T[]) => ({ ...emptyPage, content, totalElements: co
 
 const model = { id: 7, pilots: [{ id: 3, name: 'Sam Pilot' }, { id: 4, name: 'Alex Pilot' }], name: 'Ridge Glider', buildDate: '2024-05-01', status: 'READY', type: 'PLANE',
   imageUrl: '/api/models/7/image' }
+const modelMetadata = { wingspanMm: 2400, lengthMm: 1180, weightGrams: 1234.5, manufacturer: 'Glider Works',
+  sourceUrl: 'https://example.com/glider?ref=1', notes: 'Line one\nLine two' }
+const modelWithMetadata = { ...model, ...modelMetadata }
 const pilot = { id: 3, name: 'Sam Pilot', managerIds: [1], imageUrl: '/api/pilots/3/image' }
 const battery: BatteryResponse = { id: 12, pilots: [{ id: 3, name: 'Sam Pilot' }], name: 'Active pack', cellCount: 3, capacity: 2200,
   cRating: 45, chargeCRating: null, maxDischargeCRating: null, manufacturer: null, batteryType: null,
@@ -428,7 +431,8 @@ describe('model create form', () => {
     await flushPromises()
 
     expect(mocks.createModel).toHaveBeenCalledWith({ pilotId: 3, name: 'Ridge Glider', buildDate: undefined,
-      status: 'BUILDING', type: 'DRONE' })
+      status: 'BUILDING', type: 'DRONE', wingspanMm: null, lengthMm: null, weightGrams: null,
+      manufacturer: null, sourceUrl: null, notes: null })
     expect(mocks.uploadImage).not.toHaveBeenCalled()
     expect(wrapper.emitted('saved')).toHaveLength(1)
     expect(wrapper.emitted('close')).toHaveLength(1)
@@ -481,6 +485,70 @@ describe('model create form', () => {
     expect(wrapper.text()).toContain('The image must be 5 MiB or smaller.')
     expect(wrapper.find('[data-testid="image-preview"]').exists()).toBe(false)
   })
+
+  it('exposes metadata fields with labels, ids, and documented constraints', async () => {
+    const wrapper = mount(ResourceEditor, { props: { open: true, kind: 'models' } })
+    await flushPromises()
+    for (const [id, label] of [
+      ['model-wingspan', 'Wingspan (mm)'],
+      ['model-length', 'Length (mm)'],
+      ['model-weight', 'Empty weight (g)'],
+      ['model-manufacturer', 'Manufacturer'],
+      ['model-source-url', 'Source URL'],
+      ['model-notes', 'Notes'],
+    ] as const) {
+      expect(wrapper.get(`label[for="${id}"]`).text()).toBe(label)
+      expect(wrapper.find(`#${id}`).exists()).toBe(true)
+    }
+    for (const id of ['model-wingspan', 'model-length']) {
+      expect(wrapper.get(`#${id}`).attributes()).toMatchObject({
+        type: 'number', min: '1', max: '2147483647', step: '1',
+      })
+    }
+    expect(wrapper.get('#model-weight').attributes()).toMatchObject({
+      type: 'number', min: '0', step: 'any',
+    })
+    const weightHint = wrapper.get('#model-weight').element.parentElement?.textContent ?? ''
+    expect(weightHint).toContain('Empty weight must be greater than zero')
+    expect(weightHint).toContain('excludes the battery')
+    expect(weightHint).toContain('empty fuel tank for IC engines')
+    expect(wrapper.get('#model-manufacturer').attributes('maxlength')).toBe('120')
+    expect(wrapper.get('#model-source-url').attributes()).toMatchObject({
+      type: 'url', maxlength: '2048',
+    })
+    expect(wrapper.get('#model-notes').element.tagName).toBe('TEXTAREA')
+    expect(wrapper.get('#model-notes').attributes('maxlength')).toBe('2000')
+  })
+
+  it('submits blank metadata as null and trims text and URL metadata', async () => {
+    mocks.createModel.mockClear()
+    const blank = mount(ResourceEditor, { props: { open: true, kind: 'models' } })
+    await flushPromises()
+    await fillCreate(blank, 'PLANE')
+    await blank.get('form').trigger('submit')
+    await flushPromises()
+    expect(mocks.createModel).toHaveBeenLastCalledWith(expect.objectContaining({
+      wingspanMm: null, lengthMm: null, weightGrams: null,
+      manufacturer: null, sourceUrl: null, notes: null,
+    }))
+
+    const filled = mount(ResourceEditor, { props: { open: true, kind: 'models' } })
+    await flushPromises()
+    await fillCreate(filled, 'PLANE')
+    await filled.get('#model-wingspan').setValue('2400')
+    await filled.get('#model-length').setValue('1180')
+    await filled.get('#model-weight').setValue('1234.5')
+    await filled.get('#model-manufacturer').setValue('  Glider Works  ')
+    await filled.get('#model-source-url').setValue('  https://example.com/glider?ref=1  ')
+    await filled.get('#model-notes').setValue('  First line\nSecond line  ')
+    await filled.get('form').trigger('submit')
+    await flushPromises()
+    expect(mocks.createModel).toHaveBeenLastCalledWith(expect.objectContaining({
+      wingspanMm: 2400, lengthMm: 1180, weightGrams: 1234.5,
+      manufacturer: 'Glider Works', sourceUrl: 'https://example.com/glider?ref=1',
+      notes: 'First line\nSecond line',
+    }))
+  })
 })
 
 describe('model detail and edit form', () => {
@@ -489,6 +557,10 @@ describe('model detail and edit form', () => {
     await flushPromises()
     await openEditModal(detail)
     return detail
+  }
+
+  function detailCell(detail: ReturnType<typeof mount>, label: string) {
+    return detail.findAll('.detail-cell').find((item) => item.get('span').text().trim() === label)
   }
 
   it('shows the type and the model image from imageUrl', async () => {
@@ -514,7 +586,7 @@ describe('model detail and edit form', () => {
       status: 'READY', type: 'DRONE', batteryCompatibility: {
         minCells: null, maxCells: null, minCapacity: null, maxCapacity: null,
         minWeightGrams: null, maxWeightGrams: null,
-      } })
+      }, wingspanMm: null, lengthMm: null, weightGrams: null, manufacturer: null, sourceUrl: null, notes: null })
     expect(mocks.uploadImage).not.toHaveBeenCalled()
     expect(mocks.removeImage).not.toHaveBeenCalled()
   })
@@ -554,6 +626,214 @@ describe('model detail and edit form', () => {
 
     expect(detail.text()).toContain('The details were saved, but the image could not be uploaded')
     expect(detail.text()).toContain('Image must not exceed 16 megapixels')
+  })
+
+  it('exposes metadata fields in the edit dialog with labels, ids, and documented constraints', async () => {
+    const detail = await openEdit()
+    for (const [id, label] of [
+      ['edit-model-wingspan', 'Wingspan (mm)'],
+      ['edit-model-length', 'Length (mm)'],
+      ['edit-model-weight', 'Empty weight (g)'],
+      ['edit-model-manufacturer', 'Manufacturer'],
+      ['edit-model-source-url', 'Source URL'],
+      ['edit-model-notes', 'Notes'],
+    ] as const) {
+      expect(detail.get(`label[for="${id}"]`).text()).toBe(label)
+      expect(detail.find(`#${id}`).exists()).toBe(true)
+    }
+    for (const id of ['edit-model-wingspan', 'edit-model-length']) {
+      expect(detail.get(`#${id}`).attributes()).toMatchObject({
+        type: 'number', min: '1', max: '2147483647', step: '1',
+      })
+    }
+    expect(detail.get('#edit-model-weight').attributes()).toMatchObject({
+      type: 'number', min: '0', step: 'any',
+    })
+    const weightHint = detail.get('#edit-model-weight').element.parentElement?.textContent ?? ''
+    expect(weightHint).toContain('Empty weight must be greater than zero')
+    expect(weightHint).toContain('excludes the battery')
+    expect(weightHint).toContain('empty fuel tank for IC engines')
+    expect(detail.get('#edit-model-manufacturer').attributes('maxlength')).toBe('120')
+    expect(detail.get('#edit-model-source-url').attributes()).toMatchObject({
+      type: 'url', maxlength: '2048',
+    })
+    expect(detail.get('#edit-model-notes').element.tagName).toBe('TEXTAREA')
+    expect(detail.get('#edit-model-notes').attributes('maxlength')).toBe('2000')
+  })
+
+  it('prefills saved metadata and leaves null metadata blank in the edit dialog', async () => {
+    mocks.getModel.mockResolvedValueOnce(modelWithMetadata)
+    const saved = await openEdit()
+    expect((saved.get('#edit-model-wingspan').element as HTMLInputElement).value).toBe('2400')
+    expect((saved.get('#edit-model-length').element as HTMLInputElement).value).toBe('1180')
+    expect((saved.get('#edit-model-weight').element as HTMLInputElement).value).toBe('1234.5')
+    expect((saved.get('#edit-model-manufacturer').element as HTMLInputElement).value).toBe('Glider Works')
+    expect((saved.get('#edit-model-source-url').element as HTMLInputElement).value)
+      .toBe('https://example.com/glider?ref=1')
+    expect((saved.get('#edit-model-notes').element as HTMLTextAreaElement).value).toBe('Line one\nLine two')
+    saved.unmount()
+
+    mocks.getModel.mockResolvedValue({ ...model, wingspanMm: null, lengthMm: null, weightGrams: null,
+      manufacturer: null, sourceUrl: null, notes: null })
+    const blank = await openEdit()
+    for (const selector of ['#edit-model-wingspan', '#edit-model-length', '#edit-model-weight',
+      '#edit-model-manufacturer', '#edit-model-source-url', '#edit-model-notes']) {
+      expect((blank.get(selector).element as HTMLInputElement | HTMLTextAreaElement).value, selector).toBe('')
+    }
+    blank.unmount()
+  })
+
+  it('enables Save changes when only a new metadata field changes', async () => {
+    const changes = [
+      ['#edit-model-wingspan', '2500'],
+      ['#edit-model-length', '1200'],
+      ['#edit-model-weight', '1300.5'],
+      ['#edit-model-manufacturer', 'Another Maker'],
+      ['#edit-model-source-url', 'https://example.com/other'],
+      ['#edit-model-notes', 'Different notes'],
+    ] as const
+    for (const [selector, value] of changes) {
+      mocks.getModel.mockResolvedValue(modelWithMetadata)
+      const detail = await openEdit()
+      const saveButton = () => detail.get('[role="dialog"]').findAll('button')
+        .find((button) => button.text() === 'Save changes')!
+      expect(saveButton().attributes('disabled'), selector).toBeDefined()
+      await detail.get(selector).setValue(value)
+      expect(saveButton().attributes('disabled'), selector).toBeUndefined()
+      detail.unmount()
+    }
+  })
+
+  it('saves trimmed metadata, closes the dialog, refreshes the display, and restores focus', async () => {
+    const updated = { ...modelWithMetadata, wingspanMm: 2500, manufacturer: 'New Maker',
+      sourceUrl: 'https://example.com/new', notes: 'Updated notes' }
+    mocks.getModel.mockResolvedValueOnce(modelWithMetadata).mockResolvedValue(updated)
+    mocks.updateModel.mockClear()
+    mocks.updateModel.mockResolvedValue(updated)
+    const detail = mount(ResourceDetailView, { attachTo: document.body,
+      global: { stubs: { RouterLink: linkStub } } })
+    mountedBatteryDetails.push(detail)
+    await flushPromises()
+    await openEditModal(detail)
+    await detail.get('#edit-model-wingspan').setValue('2500')
+    await detail.get('#edit-model-manufacturer').setValue('  New Maker  ')
+    await detail.get('#edit-model-source-url').setValue('  https://example.com/new  ')
+    await detail.get('#edit-model-notes').setValue('  Updated notes  ')
+    await detail.get('[role="dialog"] form').trigger('submit')
+    await flushPromises()
+
+    expect(mocks.updateModel).toHaveBeenCalledWith(7, {
+      name: 'Ridge Glider', buildDate: '2024-05-01', status: 'READY', type: 'PLANE',
+      batteryCompatibility: { minCells: null, maxCells: null, minCapacity: null, maxCapacity: null,
+        minWeightGrams: null, maxWeightGrams: null },
+      wingspanMm: 2500, lengthMm: 1180, weightGrams: 1234.5, manufacturer: 'New Maker',
+      sourceUrl: 'https://example.com/new', notes: 'Updated notes',
+    })
+    expect(detail.find('[role="dialog"]').exists()).toBe(false)
+    expect(detailCell(detail, 'Wingspan')?.get('strong').text()).toBe('2500 mm')
+    expect(detailCell(detail, 'Manufacturer')?.get('strong').text()).toBe('New Maker')
+    expect(detailCell(detail, 'Source URL')?.get('a').text()).toBe('https://example.com/new')
+    expect(detailCell(detail, 'Notes')?.get('strong').text()).toBe('Updated notes')
+    expect(document.activeElement).toBe(detail.find('button[aria-label="Edit details"]').element)
+  })
+
+  it('submits blank metadata updates as null and refreshes displayed metadata', async () => {
+    const cleared = { ...model, wingspanMm: null, lengthMm: null, weightGrams: null,
+      manufacturer: null, sourceUrl: null, notes: 'Edited note' }
+    mocks.getModel.mockResolvedValueOnce(modelWithMetadata).mockResolvedValue(cleared)
+    mocks.updateModel.mockClear()
+    mocks.updateModel.mockResolvedValue(cleared)
+    const detail = await openEdit()
+    await detail.get('#edit-model-wingspan').setValue('')
+    await detail.get('#edit-model-length').setValue('')
+    await detail.get('#edit-model-weight').setValue('')
+    await detail.get('#edit-model-manufacturer').setValue('   ')
+    await detail.get('#edit-model-source-url').setValue('   ')
+    await detail.get('#edit-model-notes').setValue('  Edited note  ')
+    await detail.get('[role="dialog"] form').trigger('submit')
+    await flushPromises()
+
+    expect(mocks.updateModel).toHaveBeenCalledWith(7, expect.objectContaining({
+      wingspanMm: null, lengthMm: null, weightGrams: null,
+      manufacturer: null, sourceUrl: null, notes: 'Edited note',
+    }))
+    for (const label of ['Wingspan', 'Length', 'Empty weight', 'Manufacturer', 'Source URL']) {
+      expect(detailCell(detail, label)?.get('strong').text(), label).toBe('Not recorded')
+    }
+    expect(detailCell(detail, 'Notes')?.get('strong').text()).toBe('Edited note')
+    detail.unmount()
+  })
+
+  it('keeps the metadata draft and displays a server field error', async () => {
+    mocks.getModel.mockResolvedValueOnce(modelWithMetadata)
+    mocks.updateModel.mockClear()
+    mocks.updateModel.mockRejectedValueOnce(new ApiError(400, 'Validation failed', {
+      sourceUrl: 'Source URL must use a domain-name host.',
+    }))
+    const detail = await openEdit()
+    await detail.get('#edit-model-source-url').setValue('https://192.168.0.1/product')
+    await detail.get('#edit-model-notes').setValue('Draft note')
+    await detail.get('[role="dialog"] form').trigger('submit')
+    await flushPromises()
+
+    expect(detail.find('[role="dialog"]').exists()).toBe(true)
+    expect(detail.get('#edit-model-source-url').element.parentElement?.textContent)
+      .toContain('Source URL must use a domain-name host.')
+    expect((detail.get('#edit-model-source-url').element as HTMLInputElement).value)
+      .toBe('https://192.168.0.1/product')
+    expect((detail.get('#edit-model-notes').element as HTMLTextAreaElement).value).toBe('Draft note')
+    expect(detailCell(detail, 'Source URL')?.get('a').text()).toBe(modelMetadata.sourceUrl)
+    detail.unmount()
+  })
+
+  it('cancels metadata edits without a mutation request and restores focus', async () => {
+    mocks.getModel.mockResolvedValueOnce(modelWithMetadata)
+    mocks.updateModel.mockClear()
+    const detail = mount(ResourceDetailView, { attachTo: document.body,
+      global: { stubs: { RouterLink: linkStub } } })
+    mountedBatteryDetails.push(detail)
+    await flushPromises()
+    await openEditModal(detail)
+    await detail.get('#edit-model-wingspan').setValue('9999')
+    await detail.get('#edit-model-manufacturer').setValue('Draft Maker')
+    const cancel = detail.get('[role="dialog"]').findAll('button')
+      .find((button) => button.text() === 'Cancel')
+    expect(cancel).toBeDefined()
+    await cancel!.trigger('click')
+    await flushPromises()
+
+    expect(mocks.updateModel).not.toHaveBeenCalled()
+    expect(detail.find('[role="dialog"]').exists()).toBe(false)
+    expect(detailCell(detail, 'Wingspan')?.get('strong').text()).toBe('2400 mm')
+    expect(detailCell(detail, 'Manufacturer')?.get('strong').text()).toBe('Glider Works')
+    expect(document.activeElement).toBe(detail.find('button[aria-label="Edit details"]').element)
+  })
+
+  it('shows formatted metadata, a safe external source link, and Not recorded for nulls', async () => {
+    mocks.getModel.mockResolvedValue(modelWithMetadata)
+    const detail = mount(ResourceDetailView, { global: { stubs: { RouterLink: linkStub } } })
+    mountedBatteryDetails.push(detail)
+    await flushPromises()
+    expect(detailCell(detail, 'Wingspan')?.get('strong').text()).toBe('2400 mm')
+    expect(detailCell(detail, 'Length')?.get('strong').text()).toBe('1180 mm')
+    expect(detailCell(detail, 'Empty weight')?.get('strong').text()).toBe('1234.5 g')
+    expect(detailCell(detail, 'Manufacturer')?.get('strong').text()).toBe('Glider Works')
+    const link = detailCell(detail, 'Source URL')!.get('a')
+    expect(link.text()).toBe('https://example.com/glider?ref=1')
+    expect(link.attributes('href')).toBe('https://example.com/glider?ref=1')
+    expect(link.attributes('target')).toBe('_blank')
+    expect(link.attributes('rel')).toBe('noopener noreferrer')
+    expect(detailCell(detail, 'Notes')?.get('strong').text()).toBe('Line one\nLine two')
+
+    mocks.getModel.mockResolvedValue({ ...model, wingspanMm: null, lengthMm: null, weightGrams: null,
+      manufacturer: null, sourceUrl: null, notes: null })
+    const nulls = mount(ResourceDetailView, { global: { stubs: { RouterLink: linkStub } } })
+    mountedBatteryDetails.push(nulls)
+    await flushPromises()
+    for (const label of ['Wingspan', 'Length', 'Empty weight', 'Manufacturer', 'Source URL', 'Notes']) {
+      expect(detailCell(nulls, label)?.get('strong').text(), label).toBe('Not recorded')
+    }
+    expect(detailCell(nulls, 'Source URL')?.find('a').exists()).toBe(false)
   })
 })
 

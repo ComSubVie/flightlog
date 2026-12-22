@@ -393,6 +393,50 @@ describe('shared model association editor', () => {
   })
 })
 
+describe('model metadata detail visibility', () => {
+  const metadataModel = {
+    ...modelShared,
+    wingspanMm: 2400, lengthMm: 1180, weightGrams: 1234.5,
+    manufacturer: 'Glider Works', sourceUrl: 'https://Example.COM/Product/Glider-1?ref=A',
+    notes: 'Line one\nLine two',
+  }
+  const emptyMetadataModel = {
+    ...modelShared, wingspanMm: null, lengthMm: null, weightGrams: null,
+    manufacturer: null, sourceUrl: null, notes: null,
+  }
+
+  it('shows formatted metadata, a safe source link, and Not recorded to every role that reads the model', async () => {
+    for (const role of ['ADMIN', 'PILOT', 'VIEWER'] as const) {
+      mocks.role = role
+      mocks.getModel.mockResolvedValue(metadataModel)
+      const wrapper = trackedMount(ResourceDetailView, { global: { stubs: { RouterLink: linkStub } } })
+      await flushPromises()
+      const cell = (label: string) => wrapper.findAll('.detail-cell')
+        .find((item) => item.get('span').text().trim() === label)
+      expect(cell('Wingspan')?.get('strong').text(), role).toBe('2400 mm')
+      expect(cell('Length')?.get('strong').text(), role).toBe('1180 mm')
+      expect(cell('Empty weight')?.get('strong').text(), role).toBe('1234.5 g')
+      expect(cell('Manufacturer')?.get('strong').text(), role).toBe('Glider Works')
+      const link = cell('Source URL')?.get('a')
+      expect(link?.text(), role).toBe(metadataModel.sourceUrl)
+      expect(link?.attributes('href'), role).toBe(metadataModel.sourceUrl)
+      expect(link?.attributes('target'), role).toBe('_blank')
+      expect(link?.attributes('rel'), role).toBe('noopener noreferrer')
+      expect(cell('Notes')?.get('strong').text(), role).toBe('Line one\nLine two')
+
+      mocks.getModel.mockResolvedValue(emptyMetadataModel)
+      const empty = trackedMount(ResourceDetailView, { global: { stubs: { RouterLink: linkStub } } })
+      await flushPromises()
+      const emptyCell = (label: string) => empty.findAll('.detail-cell')
+        .find((item) => item.get('span').text().trim() === label)
+      for (const label of ['Wingspan', 'Length', 'Empty weight', 'Manufacturer', 'Source URL', 'Notes']) {
+        expect(emptyCell(label)?.get('strong').text(), `${role} ${label}`).toBe('Not recorded')
+      }
+      expect(emptyCell('Source URL')?.find('a').exists()).toBe(false)
+    }
+  })
+})
+
 describe('complete async selector references', () => {
   it('creates for a pilot on a later page after all profiles load', async () => {
     const wrapper = trackedMount(ResourceEditor, { props: { open: true, kind: 'models' } })
@@ -411,6 +455,7 @@ describe('complete async selector references', () => {
     await flushPromises()
     expect(mocks.createModel).toHaveBeenCalledWith({
       pilotId: 2, name: 'Shared Glider', buildDate: undefined, status: 'BUILDING', type: 'PLANE',
+      wingspanMm: null, lengthMm: null, weightGrams: null, manufacturer: null, sourceUrl: null, notes: null,
     })
   })
 

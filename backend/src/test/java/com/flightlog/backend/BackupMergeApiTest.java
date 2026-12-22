@@ -13,10 +13,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.json.JsonMapper;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.flightlog.backend.airfield.Airfield;
@@ -44,6 +46,7 @@ import com.flightlog.backend.model.AircraftModelRepository;
 import com.flightlog.backend.model.ModelImage;
 import com.flightlog.backend.model.ModelImageRepository;
 import com.flightlog.backend.model.ModelImageProcessor;
+import com.flightlog.backend.model.ModelMetadata;
 import com.flightlog.backend.model.ModelStatus;
 import com.flightlog.backend.model.ModelType;
 import com.flightlog.backend.pilot.Pilot;
@@ -100,7 +103,16 @@ import org.springframework.transaction.support.TransactionTemplate;
 class BackupMergeApiTest {
     private static final ObjectMapper MAPPER = JsonMapper.builder().addModule(new JavaTimeModule())
             .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS).build();
+    private static final ObjectMapper EXACT_MAPPER = exactMapper();
     private static final String PASSWORD = "SnapshotAdmin2026!";
+
+    private static ObjectMapper exactMapper() {
+        ObjectMapper mapper = JsonMapper.builder().addModule(new JavaTimeModule())
+                .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+                .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build();
+        mapper.setNodeFactory(JsonNodeFactory.withExactBigDecimals(true));
+        return mapper;
+    }
 
     @Autowired
     private MockMvc mockMvc;
@@ -410,6 +422,20 @@ class BackupMergeApiTest {
             }
         }
         throw new AssertionError("Battery not found: " + key);
+    }
+
+    private JsonNode findModel(JsonNode snapshot, String key) {
+        for (JsonNode model : snapshot.path("models")) {
+            if (key.equals(model.path("key").asText())) {
+                return model;
+            }
+        }
+        throw new AssertionError("Model not found: " + key);
+    }
+
+    private AircraftModel modelByKey(String key) {
+        return models.findAll().stream().filter(row -> key.equals(row.getTransferKey()))
+                .findFirst().orElseThrow();
     }
 
     @Test
@@ -1081,6 +1107,363 @@ class BackupMergeApiTest {
         assertEquals(40.0, airfieldByKey(key).getElevationMeters());
     }
 
+    @Test
+    void modelMetadataBackupMergeReplaceAndValidationUsePublicEndpoints() throws Exception {
+        String token = login("snapshot-admin", PASSWORD);
+        Pilot pilot = pilots.saveAndFlush(new Pilot("Model metadata backup pilot", null, null));
+        String pilotKey = pilot.getTransferKey();
+        AircraftModel model = new AircraftModel(pilot, "Model metadata backup", LocalDate.of(2024, 2, 3),
+                ModelStatus.READY, ModelType.PLANE);
+        model.setMetadata(new ModelMetadata.Values(1500, 900, new BigDecimal("1234.5678"),
+                "Backup maker", "https://example.test/models/backup", "First line\nSecond line"));
+        model = models.saveAndFlush(model);
+        String key = model.getTransferKey();
+        long modelId = model.getId();
+        byte[] imageBytes = normalizedTestImage(0x557799);
+        ModelImage image = new ModelImage(model, imageBytes);
+        image.setTransferKey("image-" + key);
+        images.saveAndFlush(image);
+        AircraftModel empty = new AircraftModel(pilot, "Model metadata empty", null,
+                ModelStatus.BUILDING, ModelType.OTHER);
+        empty = models.saveAndFlush(empty);
+        String emptyKey = empty.getTransferKey();
+        List<String> metadataFields = List.of("wingspanMm", "lengthMm", "weightGrams", "manufacturer",
+                "sourceUrl", "notes");
+
+        String originalJson = export(token);
+        JsonNode original = EXACT_MAPPER.readTree(originalJson);
+        JsonNode originalExact = EXACT_MAPPER.readTree(originalJson);
+        JsonNode exported = findModel(originalExact, key);
+        for (String field : metadataFields) {
+            assertTrue(exported.has(field), "Exported model must include " + field);
+        }
+        assertEquals(1500, exported.get("wingspanMm").intValue());
+        assertEquals(900, exported.get("lengthMm").intValue());
+        assertEquals(new BigDecimal("1234.5678"), exported.get("weightGrams").decimalValue());
+        assertEquals("Backup maker", exported.get("manufacturer").asText());
+        assertEquals("https://example.test/models/backup", exported.get("sourceUrl").asText());
+        assertEquals("First line\nSecond line", exported.get("notes").asText());
+        JsonNode exportedEmpty = findModel(originalExact, emptyKey);
+        for (String field : metadataFields) {
+            assertTrue(exportedEmpty.has(field), "Exported model must include " + field);
+            assertTrue(exportedEmpty.get(field).isNull(), "Unset model metadata must be explicit null: " + field);
+        }
+
+        ObjectNode scaleOnly = (ObjectNode) original.deepCopy();
+        ((ObjectNode) findModel(scaleOnly, key)).put("weightGrams", new BigDecimal("1234.56780"));
+        String scaleInput = MAPPER.writeValueAsString(scaleOnly);
+        assertEquals(5, findModel(EXACT_MAPPER.readTree(scaleInput), key).get("weightGrams").decimalValue()
+                .scale(), "incoming weight must differ only by decimal scale");
+        long versionBeforeScale = models.findById(modelId).orElseThrow().getVersion();
+        long auditsBeforeScale = audits.count();
+        JsonNode scalePreview = MAPPER.readTree(preview(scaleInput, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        JsonNode scaleCounts = scalePreview.path("collections").path("models");
+        assertEquals(0, scaleCounts.path("create").intValue());
+        assertEquals(0, scaleCounts.path("update").intValue());
+        assertEquals(original.path("models").size(), scaleCounts.path("noOp").intValue());
+        JsonNode scaleImport = MAPPER.readTree(importFile(scaleInput, token,
+                scalePreview.path("previewToken").asText()).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        assertEquals(0, scaleImport.path("collections").path("models").path("update").intValue());
+        assertEquals(versionBeforeScale, models.findById(modelId).orElseThrow().getVersion());
+        assertEquals(auditsBeforeScale, audits.count());
+        assertEquals(exported, findModel(EXACT_MAPPER.readTree(export(token)), key));
+        assertEquals(new BigDecimal("1234.5678"), modelByKey(key).getWeightGrams(),
+                "stored decimal scale must be preserved");
+
+        String legacyInput = omitModelMetadata(originalJson);
+        JsonNode legacyPreview = MAPPER.readTree(preview(legacyInput, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        JsonNode legacyCounts = legacyPreview.path("collections").path("models");
+        assertEquals(0, legacyCounts.path("create").intValue());
+        assertEquals(0, legacyCounts.path("update").intValue());
+        assertEquals(original.path("models").size(), legacyCounts.path("noOp").intValue());
+        importFile(legacyInput, token, legacyPreview.path("previewToken").asText())
+                .andExpect(status().isOk());
+        assertEquals(exported, findModel(EXACT_MAPPER.readTree(export(token)), key),
+                "omitted older version-1 model fields preserve matched Merge values");
+        assertExportedModelMetadata(token, key, 1500, 900, new BigDecimal("1234.5678"), "Backup maker",
+                "https://example.test/models/backup", "First line\nSecond line");
+
+        ObjectNode unmatched = (ObjectNode) EXACT_MAPPER.readTree(legacyInput);
+        ObjectNode unmatchedRecord = ((ObjectNode) findModel(unmatched, key)).deepCopy();
+        String unmatchedKey = key + "-unmatched";
+        unmatchedRecord.put("key", unmatchedKey);
+        unmatchedRecord.put("name", "Unmatched old model");
+        ((com.fasterxml.jackson.databind.node.ArrayNode) unmatched.path("models")).add(unmatchedRecord);
+        String unmatchedInput = MAPPER.writeValueAsString(unmatched);
+        JsonNode unmatchedPreview = MAPPER.readTree(preview(unmatchedInput, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        JsonNode unmatchedCounts = unmatchedPreview.path("collections").path("models");
+        assertEquals(1, unmatchedCounts.path("create").intValue());
+        assertEquals(0, unmatchedCounts.path("update").intValue());
+        assertEquals(original.path("models").size(), unmatchedCounts.path("noOp").intValue());
+        importFile(unmatchedInput, token, unmatchedPreview.path("previewToken").asText())
+                .andExpect(status().isOk());
+        JsonNode unmatchedExported = findModel(EXACT_MAPPER.readTree(export(token)), unmatchedKey);
+        for (String field : metadataFields) {
+            assertTrue(unmatchedExported.has(field), "Exported model must include " + field);
+            assertTrue(unmatchedExported.get(field).isNull(),
+                    "Unmatched Merge model with omitted metadata must default to null: " + field);
+        }
+
+        ObjectNode clear = (ObjectNode) original.deepCopy();
+        ObjectNode clearModel = (ObjectNode) findModel(clear, key);
+        for (String field : metadataFields) {
+            clearModel.putNull(field);
+        }
+        String clearInput = MAPPER.writeValueAsString(clear);
+        JsonNode clearPreview = MAPPER.readTree(preview(clearInput, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        assertEquals(1, clearPreview.path("collections").path("models").path("update").intValue());
+        importFile(clearInput, token, clearPreview.path("previewToken").asText()).andExpect(status().isOk());
+        assertExportedModelMetadata(token, key, null, null, null, null, null, null);
+        assertStoredModelMetadata(key, null, null, null, null, null, null);
+
+        JsonNode restorePreview = MAPPER.readTree(preview(originalJson, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        assertEquals(1, restorePreview.path("collections").path("models").path("update").intValue());
+        importFile(originalJson, token, restorePreview.path("previewToken").asText()).andExpect(status().isOk());
+        assertExportedModelMetadata(token, key, 1500, 900, new BigDecimal("1234.5678"), "Backup maker",
+                "https://example.test/models/backup", "First line\nSecond line");
+
+        ObjectNode blank = (ObjectNode) original.deepCopy();
+        ObjectNode blankModel = (ObjectNode) findModel(blank, key);
+        blankModel.put("manufacturer", "   ");
+        blankModel.put("sourceUrl", " \t ");
+        blankModel.put("notes", "\n  ");
+        String blankInput = MAPPER.writeValueAsString(blank);
+        JsonNode blankPreview = MAPPER.readTree(preview(blankInput, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        assertEquals(1, blankPreview.path("collections").path("models").path("update").intValue());
+        importFile(blankInput, token, blankPreview.path("previewToken").asText()).andExpect(status().isOk());
+        assertExportedModelMetadata(token, key, 1500, 900, new BigDecimal("1234.5678"), null, null, null);
+
+        JsonNode blankRestorePreview = MAPPER.readTree(preview(originalJson, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        importFile(originalJson, token, blankRestorePreview.path("previewToken").asText())
+                .andExpect(status().isOk());
+        assertExportedModelMetadata(token, key, 1500, 900, new BigDecimal("1234.5678"), "Backup maker",
+                "https://example.test/models/backup", "First line\nSecond line");
+
+        ObjectNode trimmed = (ObjectNode) original.deepCopy();
+        ObjectNode trimmedModel = (ObjectNode) findModel(trimmed, key);
+        trimmedModel.put("wingspanMm", 2147483647);
+        trimmedModel.put("lengthMm", 1);
+        trimmedModel.put("weightGrams", new BigDecimal("0.0000001"));
+        trimmedModel.put("manufacturer", "  Trimmed maker  ");
+        trimmedModel.put("sourceUrl", "  https://example.test/Trimmed/Path?q=1  ");
+        trimmedModel.put("notes", "  First line\nSecond line  ");
+        String trimmedInput = MAPPER.writeValueAsString(trimmed);
+        JsonNode trimmedPreview = MAPPER.readTree(preview(trimmedInput, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        assertEquals(1, trimmedPreview.path("collections").path("models").path("update").intValue());
+        importFile(trimmedInput, token, trimmedPreview.path("previewToken").asText()).andExpect(status().isOk());
+        assertExportedModelMetadata(token, key, 2147483647, 1, new BigDecimal("0.0000001"), "Trimmed maker",
+                "https://example.test/Trimmed/Path?q=1", "First line\nSecond line");
+        assertStoredModelMetadata(key, 2147483647, 1, new BigDecimal("0.0000001"), "Trimmed maker",
+                "https://example.test/Trimmed/Path?q=1", "First line\nSecond line");
+
+        String trimmedExportJson = export(token);
+        JsonNode trimmedExport = EXACT_MAPPER.readTree(trimmedExportJson);
+        ObjectNode trimmedScale = (ObjectNode) EXACT_MAPPER.readTree(trimmedExportJson);
+        ((ObjectNode) findModel(trimmedScale, key)).put("weightGrams", new BigDecimal("0.00000010"));
+        String trimmedScaleInput = MAPPER.writeValueAsString(trimmedScale);
+        BigDecimal trimmedScaleIncoming = findModel(EXACT_MAPPER.readTree(trimmedScaleInput), key)
+                .get("weightGrams").decimalValue();
+        assertEquals(0, new BigDecimal("0.0000001").compareTo(trimmedScaleIncoming));
+        assertFalse(new BigDecimal("0.0000001").equals(trimmedScaleIncoming),
+                "incoming weight must differ only by decimal scale");
+        long versionBeforeTrimmedScale = models.findById(modelByKey(key).getId()).orElseThrow().getVersion();
+        long auditsBeforeTrimmedScale = audits.count();
+        JsonNode trimmedScalePreview = MAPPER.readTree(preview(trimmedScaleInput, token)
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        JsonNode trimmedScaleCounts = trimmedScalePreview.path("collections").path("models");
+        assertEquals(0, trimmedScaleCounts.path("create").intValue());
+        assertEquals(0, trimmedScaleCounts.path("update").intValue());
+        assertEquals(trimmedExport.path("models").size(), trimmedScaleCounts.path("noOp").intValue());
+        JsonNode trimmedScaleImport = MAPPER.readTree(importFile(trimmedScaleInput, token,
+                trimmedScalePreview.path("previewToken").asText()).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        assertEquals(0, trimmedScaleImport.path("collections").path("models").path("update").intValue());
+        assertEquals(versionBeforeTrimmedScale, models.findById(modelByKey(key).getId()).orElseThrow().getVersion());
+        assertEquals(auditsBeforeTrimmedScale, audits.count());
+        assertEquals(new BigDecimal("0.0000001"), modelByKey(key).getWeightGrams());
+        assertEquals(findModel(trimmedExport, key), findModel(EXACT_MAPPER.readTree(export(token)), key));
+
+        String unchangedJson = export(token);
+        JsonNode unchangedExact = EXACT_MAPPER.readTree(unchangedJson);
+        long auditsBeforeRepeated = audits.count();
+        JsonNode repeatedPreview = MAPPER.readTree(preview(unchangedJson, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        JsonNode repeatedCounts = repeatedPreview.path("collections").path("models");
+        assertEquals(0, repeatedCounts.path("create").intValue());
+        assertEquals(0, repeatedCounts.path("update").intValue());
+        assertEquals(unchangedExact.path("models").size(), repeatedCounts.path("noOp").intValue());
+        JsonNode repeatedImport = MAPPER.readTree(importFile(unchangedJson, token,
+                repeatedPreview.path("previewToken").asText()).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        assertEquals(0, repeatedImport.path("collections").path("models").path("create").intValue());
+        assertEquals(0, repeatedImport.path("collections").path("models").path("update").intValue());
+        assertEquals(auditsBeforeRepeated, audits.count());
+        JsonNode secondRepeatedPreview = MAPPER.readTree(preview(unchangedJson, token)
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        JsonNode secondRepeatedCounts = secondRepeatedPreview.path("collections").path("models");
+        assertEquals(0, secondRepeatedCounts.path("create").intValue());
+        assertEquals(0, secondRepeatedCounts.path("update").intValue());
+        assertEquals(unchangedExact.path("models").size(), secondRepeatedCounts.path("noOp").intValue());
+        assertEquals(unchangedExact, EXACT_MAPPER.readTree(export(token)));
+
+        String replaceOmittedInput = omitModelMetadata(export(token));
+        String replaceOmittedToken = MAPPER.readTree(replacePreview(replaceOmittedInput, token)
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString())
+                .path("previewToken").asText();
+        replaceImport(replaceOmittedInput, token, replaceOmittedToken, true).andExpect(status().isOk());
+        token = login("snapshot-admin", PASSWORD);
+        JsonNode replacedOmitted = EXACT_MAPPER.readTree(export(token));
+        for (JsonNode record : replacedOmitted.path("models")) {
+            for (String field : metadataFields) {
+                assertTrue(record.has(field), "Replaced model must include " + field);
+                assertTrue(record.get(field).isNull(),
+                        "Replace with omitted model metadata must store null: " + field);
+            }
+        }
+        assertStoredModelMetadata(key, null, null, null, null, null, null);
+
+        ObjectNode populatedReplace = (ObjectNode) EXACT_MAPPER.readTree(export(token));
+        ObjectNode replaceModel = (ObjectNode) findModel(populatedReplace, key);
+        replaceModel.put("wingspanMm", 321);
+        replaceModel.put("lengthMm", 123);
+        replaceModel.put("weightGrams", new BigDecimal("12.3400"));
+        replaceModel.put("manufacturer", "  Replace maker  ");
+        replaceModel.put("sourceUrl", "  https://example.test/Replace/Path  ");
+        replaceModel.put("notes", "  Replace notes  ");
+        String populatedReplaceInput = MAPPER.writeValueAsString(populatedReplace);
+        String populatedReplaceToken = MAPPER.readTree(replacePreview(populatedReplaceInput, token)
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString())
+                .path("previewToken").asText();
+        replaceImport(populatedReplaceInput, token, populatedReplaceToken, true).andExpect(status().isOk());
+        token = login("snapshot-admin", PASSWORD);
+        assertExportedModelMetadata(token, key, 321, 123, new BigDecimal("12.3400"), "Replace maker",
+                "https://example.test/Replace/Path", "Replace notes");
+        assertStoredModelMetadata(key, 321, 123, new BigDecimal("12.3400"), "Replace maker",
+                "https://example.test/Replace/Path", "Replace notes");
+
+        ObjectNode clearReplace = (ObjectNode) EXACT_MAPPER.readTree(export(token));
+        ObjectNode clearReplaceModel = (ObjectNode) findModel(clearReplace, key);
+        clearReplaceModel.putNull("wingspanMm");
+        clearReplaceModel.putNull("lengthMm");
+        clearReplaceModel.putNull("weightGrams");
+        clearReplaceModel.put("manufacturer", "   ");
+        clearReplaceModel.put("sourceUrl", " \t ");
+        clearReplaceModel.put("notes", " \n ");
+        String clearReplaceInput = MAPPER.writeValueAsString(clearReplace);
+        String clearReplaceToken = MAPPER.readTree(replacePreview(clearReplaceInput, token)
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString())
+                .path("previewToken").asText();
+        replaceImport(clearReplaceInput, token, clearReplaceToken, true).andExpect(status().isOk());
+        token = login("snapshot-admin", PASSWORD);
+        assertExportedModelMetadata(token, key, null, null, null, null, null, null);
+        assertStoredModelMetadata(key, null, null, null, null, null, null);
+        assertEquals(List.of(pilotKey),
+                textValues(findModel(EXACT_MAPPER.readTree(export(token)), key).path("pilotKeys")));
+        assertTrue(images.findAll().stream().anyMatch(row -> ("image-" + key).equals(row.getTransferKey())),
+                "Replace keeps the model image relationship");
+    }
+
+    @Test
+    void modelMetadataBackupInvalidValuesRejectedAtomically() throws Exception {
+        String token = login("snapshot-admin", PASSWORD);
+        Pilot pilot = pilots.saveAndFlush(new Pilot("Invalid model metadata pilot", null, null));
+        String pilotKey = pilot.getTransferKey();
+        AircraftModel model = new AircraftModel(pilot, "Invalid model metadata", LocalDate.of(2024, 2, 3),
+                ModelStatus.READY, ModelType.PLANE);
+        model.setMetadata(new ModelMetadata.Values(1500, 900, new BigDecimal("1234.5678"),
+                "Valid maker", "https://example.test/models/valid", "Valid notes"));
+        model = models.saveAndFlush(model);
+        String key = model.getTransferKey();
+        long modelId = model.getId();
+        byte[] imageBytes = normalizedTestImage(0x6688aa);
+        ModelImage image = new ModelImage(model, imageBytes);
+        image.setTransferKey("image-" + key);
+        images.saveAndFlush(image);
+        String imageKey = image.getTransferKey();
+        JsonNode stateBefore = EXACT_MAPPER.readTree(export(token));
+        long auditsBefore = audits.count();
+        long versionBefore = models.findById(modelId).orElseThrow().getVersion();
+        String previewToken = MAPPER.readTree(preview(export(token), token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()).path("previewToken").asText();
+
+        record InvalidValue(String label, String field, String jsonValue) {
+        }
+        List<InvalidValue> invalidValues = new ArrayList<>();
+        invalidValues.add(new InvalidValue("wingspan string type", "wingspanMm", "\"1500\""));
+        invalidValues.add(new InvalidValue("length fractional type", "lengthMm", "1.5"));
+        invalidValues.add(new InvalidValue("weight string type", "weightGrams", "\"1234.5\""));
+        invalidValues.add(new InvalidValue("manufacturer number type", "manufacturer", "42"));
+        invalidValues.add(new InvalidValue("sourceUrl array type", "sourceUrl", "[\"https://example.test/\"]"));
+        invalidValues.add(new InvalidValue("notes boolean type", "notes", "true"));
+        invalidValues.add(new InvalidValue("wingspan zero", "wingspanMm", "0"));
+        invalidValues.add(new InvalidValue("wingspan negative", "wingspanMm", "-1"));
+        invalidValues.add(new InvalidValue("wingspan out of range", "wingspanMm", "2147483648"));
+        invalidValues.add(new InvalidValue("length zero", "lengthMm", "0"));
+        invalidValues.add(new InvalidValue("length negative", "lengthMm", "-7"));
+        invalidValues.add(new InvalidValue("length out of range", "lengthMm", "2147483648"));
+        invalidValues.add(new InvalidValue("weight zero", "weightGrams", "0"));
+        invalidValues.add(new InvalidValue("weight negative", "weightGrams", "-0.0001"));
+        invalidValues.add(new InvalidValue("IPv4 source URL", "sourceUrl",
+                MAPPER.writeValueAsString("https://192.168.10.1/model")));
+        invalidValues.add(new InvalidValue("IPv6 source URL", "sourceUrl",
+                MAPPER.writeValueAsString("https://[::1]/model")));
+        invalidValues.add(new InvalidValue("bracketed source URL", "sourceUrl",
+                MAPPER.writeValueAsString("https://[2001:db8::1]/model")));
+        invalidValues.add(new InvalidValue("all-digit source URL", "sourceUrl",
+                MAPPER.writeValueAsString("https://1234/model")));
+        invalidValues.add(new InvalidValue("credential source URL", "sourceUrl",
+                MAPPER.writeValueAsString("https://user:secret@example.test/model")));
+        invalidValues.add(new InvalidValue("relative source URL", "sourceUrl",
+                MAPPER.writeValueAsString("/relative/path")));
+        invalidValues.add(new InvalidValue("non-HTTP source URL", "sourceUrl",
+                MAPPER.writeValueAsString("ftp://example.test/model")));
+        invalidValues.add(new InvalidValue("oversized manufacturer", "manufacturer",
+                MAPPER.writeValueAsString("  " + "m".repeat(121) + "  ")));
+        invalidValues.add(new InvalidValue("oversized notes", "notes",
+                MAPPER.writeValueAsString("n".repeat(2001))));
+        invalidValues.add(new InvalidValue("oversized source URL", "sourceUrl",
+                MAPPER.writeValueAsString("https://example.test/" + "a".repeat(2050))));
+
+        for (InvalidValue invalidValue : invalidValues) {
+            ObjectNode invalid = (ObjectNode) stateBefore.deepCopy();
+            ((ObjectNode) findModel(invalid, key)).set(invalidValue.field(),
+                    MAPPER.readTree(invalidValue.jsonValue()));
+            String input = MAPPER.writeValueAsString(invalid);
+            preview(input, token).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.status").value(400));
+            replacePreview(input, token).andExpect(status().isBadRequest());
+            importFile(input, token, previewToken).andExpect(status().isBadRequest());
+            assertEquals(stateBefore, EXACT_MAPPER.readTree(export(token)),
+                    "Invalid model metadata must not change data, images, or relationships: "
+                            + invalidValue.label());
+            assertEquals(auditsBefore, audits.count(),
+                    "Invalid model metadata must not write audit history: " + invalidValue.label());
+        }
+
+        AircraftModel persisted = models.findWithPilotsById(modelId).orElseThrow();
+        assertEquals(versionBefore, persisted.getVersion());
+        assertEquals(1500, persisted.getWingspanMm());
+        assertEquals(900, persisted.getLengthMm());
+        assertEquals(new BigDecimal("1234.5678"), persisted.getWeightGrams());
+        assertEquals("Valid maker", persisted.getManufacturer());
+        assertEquals("https://example.test/models/valid", persisted.getSourceUrl());
+        assertEquals("Valid notes", persisted.getNotes());
+        assertEquals(Set.of(pilotKey), persisted.getPilots().stream().map(Pilot::getTransferKey)
+                .collect(java.util.stream.Collectors.toSet()));
+        assertEquals(1, images.findAll().stream()
+                .filter(row -> imageKey.equals(row.getTransferKey())).count());
+        assertTrue(Arrays.equals(imageBytes, images.findByModelId(modelId).orElseThrow().getContent()));
+    }
+
     private String export(String token) throws Exception {
         return mockMvc.perform(get("/api/data-transfers/backup")
                         .header(HttpHeaders.AUTHORIZATION, bearer(token)).accept(MediaType.APPLICATION_JSON))
@@ -1240,6 +1623,65 @@ class BackupMergeApiTest {
         }
         root.set("airfields", fields);
         return MAPPER.writeValueAsString(root);
+    }
+
+    private String omitModelMetadata(String document) throws Exception {
+        ObjectNode root = (ObjectNode) EXACT_MAPPER.readTree(document);
+        var records = EXACT_MAPPER.createArrayNode();
+        for (JsonNode item : root.path("models")) {
+            ObjectNode model = ((ObjectNode) item).deepCopy();
+            model.remove(List.of("wingspanMm", "lengthMm", "weightGrams", "manufacturer", "sourceUrl", "notes"));
+            records.add(model);
+        }
+        root.set("models", records);
+        return EXACT_MAPPER.writeValueAsString(root);
+    }
+
+    private void assertExportedModelMetadata(String token, String key, Integer wingspanMm, Integer lengthMm,
+            BigDecimal weightGrams, String manufacturer, String sourceUrl, String notes) throws Exception {
+        JsonNode model = findModel(EXACT_MAPPER.readTree(export(token)), key);
+        for (String field : List.of("wingspanMm", "lengthMm", "weightGrams", "manufacturer", "sourceUrl",
+                "notes")) {
+            assertTrue(model.has(field), "Exported model must include " + field);
+        }
+        if (wingspanMm == null) {
+            assertTrue(model.get("wingspanMm").isNull());
+        } else {
+            assertEquals(wingspanMm.intValue(), model.get("wingspanMm").intValue());
+        }
+        if (lengthMm == null) {
+            assertTrue(model.get("lengthMm").isNull());
+        } else {
+            assertEquals(lengthMm.intValue(), model.get("lengthMm").intValue());
+        }
+        if (weightGrams == null) {
+            assertTrue(model.get("weightGrams").isNull());
+        } else {
+            assertEquals(weightGrams, model.get("weightGrams").decimalValue());
+        }
+        assertNullableTextOrNull(model, "manufacturer", manufacturer);
+        assertNullableTextOrNull(model, "sourceUrl", sourceUrl);
+        assertNullableTextOrNull(model, "notes", notes);
+    }
+
+    private void assertNullableTextOrNull(JsonNode model, String field, String expected) {
+        if (expected == null) {
+            assertTrue(model.get(field).isNull(), field + " must be explicit null");
+        } else {
+            assertTrue(model.get(field).isTextual(), field + " must be a JSON string");
+            assertEquals(expected, model.get(field).asText(), field);
+        }
+    }
+
+    private void assertStoredModelMetadata(String key, Integer wingspanMm, Integer lengthMm,
+            BigDecimal weightGrams, String manufacturer, String sourceUrl, String notes) {
+        AircraftModel stored = modelByKey(key);
+        assertEquals(wingspanMm, stored.getWingspanMm());
+        assertEquals(lengthMm, stored.getLengthMm());
+        assertEquals(weightGrams, stored.getWeightGrams());
+        assertEquals(manufacturer, stored.getManufacturer());
+        assertEquals(sourceUrl, stored.getSourceUrl());
+        assertEquals(notes, stored.getNotes());
     }
 
     @Test
@@ -2766,7 +3208,9 @@ class BackupMergeApiTest {
                 + "\"managerKeys\":[\"" + pilotUserKey + "\"]}],"
                 + "\"models\":[{\"key\":\"" + modelKey + "\",\"name\":\"Roundtrip Model\","
                 + "\"buildDate\":\"2020-02-03\",\"type\":\"PLANE\",\"status\":\"READY\","
-                + "\"pilotKeys\":[\"" + pilotKey + "\"],\"batteryCompatibility\":null}],"
+                + "\"pilotKeys\":[\"" + pilotKey + "\"],\"batteryCompatibility\":null,"
+                + "\"wingspanMm\":null,\"lengthMm\":null,\"weightGrams\":null,"
+                + "\"manufacturer\":null,\"sourceUrl\":null,\"notes\":null}],"
                 + "\"batteries\":[{\"key\":\"" + batteryKey + "\",\"pilotKeys\":[\"" + pilotKey
                 + "\"],\"name\":\"Roundtrip Battery\",\"cellCount\":2,\"capacity\":2200.00,"
                 + "\"cRating\":45.00,\"chargeCRating\":null,\"maxDischargeCRating\":null,"

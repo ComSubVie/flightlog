@@ -869,6 +869,27 @@ export interface components {
             type: "PLANE" | "HELICOPTER" | "DRONE" | "OTHER";
             /** @description Omission or null on full update clears the battery compatibility guide. */
             batteryCompatibility?: components["schemas"]["BatteryCompatibilityRequest"] | null;
+            /**
+             * Format: int32
+             * @description Optional wingspan in whole millimetres, from 1 through 2147483647. Omission or null clears the stored value.
+             */
+            wingspanMm?: number | null;
+            /**
+             * Format: int32
+             * @description Optional length in whole millimetres, from 1 through 2147483647. Omission or null clears the stored value.
+             */
+            lengthMm?: number | null;
+            /** @description Optional empty weight in grams, greater than zero; it excludes the battery and uses an empty fuel tank for IC engines. Omission or null clears the stored value; decimals are preserved exactly. */
+            weightGrams?: number | null;
+            /** @description Optional manufacturer or 3D-print designer, trimmed to at most 120 characters; blank, null, or omission clears the stored value. */
+            manufacturer?: string | null;
+            /**
+             * Format: uri
+             * @description Optional source product page URL, trimmed to at most 2048 characters. It must be an absolute HTTP(S) URL with a domain-name host and no credentials; IPv4 and IPv6 hosts are rejected. Blank, null, or omission clears the stored value.
+             */
+            sourceUrl?: string | null;
+            /** @description Optional free-text notes, trimmed to at most 2000 characters; blank, null, or omission clears the stored value. */
+            notes?: string | null;
         };
         BatteryCompatibilityResponse: {
             /** Format: int32 */
@@ -900,6 +921,27 @@ export interface components {
             type: "PLANE" | "HELICOPTER" | "DRONE" | "OTHER";
             imageUrl: string;
             batteryCompatibility: components["schemas"]["BatteryCompatibilityResponse"] | null;
+            /**
+             * Format: int32
+             * @description Wingspan in whole millimetres, from 1 through 2147483647, or null when not recorded.
+             */
+            wingspanMm: number | null;
+            /**
+             * Format: int32
+             * @description Length in whole millimetres, from 1 through 2147483647, or null when not recorded.
+             */
+            lengthMm: number | null;
+            /** @description Empty weight in grams, greater than zero, or null when not recorded; it excludes the battery and uses an empty fuel tank for IC engines. */
+            weightGrams: number | null;
+            /** @description Trimmed manufacturer or 3D-print designer, or null when not recorded. */
+            manufacturer: string | null;
+            /**
+             * Format: uri
+             * @description Trimmed source product page URL, or null when not recorded.
+             */
+            sourceUrl: string | null;
+            /** @description Trimmed free-text notes, or null when not recorded. */
+            notes: string | null;
         };
         MaintenanceRequest: {
             /** Format: date */
@@ -1145,6 +1187,27 @@ export interface components {
             type: "PLANE" | "HELICOPTER" | "DRONE" | "OTHER";
             /** @description Optional inclusive combination guide; null or no bounds means no guide. */
             batteryCompatibility?: components["schemas"]["BatteryCompatibilityRequest"] | null;
+            /**
+             * Format: int32
+             * @description Optional wingspan in whole millimetres, from 1 through 2147483647. Omission or null means not recorded.
+             */
+            wingspanMm?: number | null;
+            /**
+             * Format: int32
+             * @description Optional length in whole millimetres, from 1 through 2147483647. Omission or null means not recorded.
+             */
+            lengthMm?: number | null;
+            /** @description Optional empty weight in grams, greater than zero; it excludes the battery and uses an empty fuel tank for IC engines. Omission or null means not recorded; decimals are preserved exactly. */
+            weightGrams?: number | null;
+            /** @description Optional manufacturer or 3D-print designer, trimmed to at most 120 characters; blank, null, or omission means not recorded. */
+            manufacturer?: string | null;
+            /**
+             * Format: uri
+             * @description Optional source product page URL, trimmed to at most 2048 characters. It must be an absolute HTTP(S) URL with a domain-name host and no credentials; IPv4 and IPv6 hosts are rejected. Blank, null, or omission means not recorded.
+             */
+            sourceUrl?: string | null;
+            /** @description Optional free-text notes, trimmed to at most 2000 characters; blank, null, or omission means not recorded. */
+            notes?: string | null;
         };
         ModelPilotRequest: {
             /** Format: int64 */
@@ -1645,6 +1708,27 @@ export interface components {
             status: "BUILDING" | "READY" | "MAINTENANCE_NEEDED" | "CRASHED";
             pilotKeys: string[];
             batteryCompatibility: components["schemas"]["BatteryCompatibilityResponse"] | null;
+            /**
+             * Format: int32
+             * @description Wingspan in whole millimetres, from 1 through 2147483647, or null when not recorded.
+             */
+            wingspanMm: number | null;
+            /**
+             * Format: int32
+             * @description Length in whole millimetres, from 1 through 2147483647, or null when not recorded.
+             */
+            lengthMm: number | null;
+            /** @description Empty weight in grams, greater than zero, or null when not recorded; it excludes the battery and uses an empty fuel tank for IC engines. */
+            weightGrams: number | null;
+            /** @description Trimmed manufacturer or 3D-print designer, or null when not recorded. */
+            manufacturer: string | null;
+            /**
+             * Format: uri
+             * @description Trimmed source product page URL, or null when not recorded.
+             */
+            sourceUrl: string | null;
+            /** @description Trimmed free-text notes, or null when not recorded. */
+            notes: string | null;
         };
         PilotImageRecord: {
             key: string;
