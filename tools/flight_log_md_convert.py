@@ -517,6 +517,19 @@ def summary_content(names):
     return "\n".join(ordered) + "\n"
 
 
+def unmapped_content(airfields, models):
+    lines = ["# Unmapped names", ""]
+    for title, names in (("Airfields", airfields), ("Models", models)):
+        lines.append("## " + title)
+        lines.append("")
+        ordered = sorted(set(names), key=lambda value: (value.casefold(), value))
+        for name in ordered:
+            lines.append(name)
+        if ordered:
+            lines.append("")
+    return "\n".join(lines)
+
+
 def output_name_for(path):
     base = os.path.basename(path)
     stem, suffix = os.path.splitext(base)
@@ -537,6 +550,8 @@ class Converter:
         self.intervals_by_model = {}
         self.location_names = set()
         self.model_names = set()
+        self.unmapped_airfields = set()
+        self.unmapped_models = set()
 
     def convert_input(self, path, content):
         basename = os.path.basename(path)
@@ -569,6 +584,7 @@ class Converter:
                 current_location_entry = None
                 current_location_name = normalized
                 self.location_names.add(normalized)
+                self.unmapped_airfields.add(normalized)
 
         for line_number, raw_line in enumerate(content.splitlines(), start=1):
             stripped = raw_line.strip()
@@ -631,6 +647,8 @@ class Converter:
             outcome = process_details(raw_details, self.mapping)
             if outcome.raw_model is not None:
                 self.model_names.add(outcome.raw_model)
+                if outcome.status == "unmapped_model":
+                    self.unmapped_models.add(outcome.raw_model)
             if outcome.model is not None:
                 self.model_names.add(outcome.model.name)
             if outcome.status == "papa_missing":
@@ -762,8 +780,8 @@ def build_parser():
     parser = ToolArgumentParser(
         prog="flight_log_md_convert.py",
         description=(
-            "Convert Markdown flight logs into FlightLog flight-history CSV files "
-            "and location and model summaries."
+            "Convert Markdown flight logs into FlightLog flight-history CSV files, "
+            "location and model summaries, and an unmapped names list."
         ),
     )
     parser.add_argument(
@@ -804,7 +822,7 @@ def run(args):
     seen_names = set()
     for path in inputs:
         name = output_name_for(path)
-        if name in seen_names or name in ("locations.txt", "models.txt"):
+        if name in seen_names or name in ("locations.txt", "models.txt", "unmapped.md"):
             raise ToolError("duplicate output file name: " + name)
         seen_names.add(name)
         output_names.append((path, name))
@@ -831,6 +849,9 @@ def run(args):
         skipped_summary.append((os.path.basename(path), skipped))
     outputs["locations.txt"] = summary_content(converter.location_names)
     outputs["models.txt"] = summary_content(converter.model_names)
+    outputs["unmapped.md"] = unmapped_content(
+        converter.unmapped_airfields, converter.unmapped_models
+    )
 
     write_outputs(args.output_dir, outputs)
 
@@ -840,6 +861,7 @@ def run(args):
         print("wrote: " + output_name)
     print("wrote: locations.txt")
     print("wrote: models.txt")
+    print("wrote: unmapped.md")
     for basename, skipped in skipped_summary:
         print("skipped: " + basename + ": " + str(skipped))
 

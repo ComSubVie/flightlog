@@ -307,6 +307,45 @@ class ConverterTest(unittest.TestCase):
         self.assertIn("skipped: missing.md: 1", result.stdout)
         self.assertEqual(self.read_summary(out_dir, "locations.txt"), "")
         self.assertEqual(self.read_summary(out_dir, "models.txt"), "")
+        self.assertEqual(
+            self.read_summary(out_dir, "unmapped.md"),
+            "# Unmapped names\n\n## Airfields\n\n## Models\n",
+        )
+
+    def test_unmapped_markdown_lists_unmapped_airfields_and_models(self):
+        content = "\n".join(
+            [
+                "## 2025-06-01",
+                "### Field Alpha",
+                "- 10:00 5min Edge 540 mapped model",
+                "- 10:10 5min Unknown Plane - note",
+                "- 10:20 5min Another Plane",
+                "- 10:30 5min Another Plane",
+                "### Zulu Field (47.0, 9.0)",
+                "- 11:00 5min Edge 540 skipped row",
+                "## 2025-06-02",
+                "### Zulu Field",
+                "- 11:10 5min Edge 540 skipped again",
+                "### Yankee Field",
+                "- 11:20 5min Extra 300 skipped again",
+            ]
+        ) + "\n"
+        result, out_dir = self.convert(base_mapping(), {"unmapped.md": content})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("wrote: unmapped.md", result.stdout)
+        self.assertEqual(
+            self.read_summary(out_dir, "unmapped.md"),
+            "# Unmapped names\n\n## Airfields\n\nYankee Field\nZulu Field\n\n"
+            "## Models\n\nAnother Plane\nUnknown Plane\n",
+        )
+        self.assertEqual(
+            self.read_summary(out_dir, "locations.txt"),
+            "Field Alpha\nYankee Field\nZulu Field\n",
+        )
+        self.assertEqual(
+            self.read_summary(out_dir, "models.txt"),
+            "Another Plane\nEdge 540\nUnknown Plane\n",
+        )
 
     def test_model_battery_papa_and_event_details(self):
         content = "\n".join(

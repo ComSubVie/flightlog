@@ -22,7 +22,7 @@ The tests use synthetic SQLite fixtures only and leave temporary files outside t
 
 # Markdown flight log converter
 
-`tools/flight_log_md_convert.py` converts annual Markdown flight logs into FlightLog flight-history CSV files for preview and import on `/data-transfer`. It also writes `locations.txt` and `models.txt` summaries. It uses only the Python standard library. It never contacts FlightLog, never applies changes, never reads unrelated files, and never creates missing pilots, airfields, models, or batteries.
+`tools/flight_log_md_convert.py` converts annual Markdown flight logs into FlightLog flight-history CSV files for preview and import on `/data-transfer`. It also writes `locations.txt`, `models.txt`, and `unmapped.md` summaries. It uses only the Python standard library. It never contacts FlightLog, never applies changes, never reads unrelated files, and never creates missing pilots, airfields, models, or batteries.
 
 ## Usage
 
@@ -32,7 +32,7 @@ python3 tools/flight_log_md_convert.py --mapping <mapping.json> --output-dir <di
 
 `--timezone` defaults to `Europe/Vienna`. The tool converts each local date and start time to a UTC `takeoffAt` value ending in `Z`. An ambiguous local time uses the earlier offset. A nonexistent local time skips its row with a warning. An unknown timezone name fails before any output is written.
 
-The tool writes one CSV file per input file into the output directory. The file name uses the input file stem with `.csv` in place of the Markdown extension. It also writes `locations.txt` and `models.txt`. Each summary has one normalized name per line, sorted case-insensitively and deduplicated. A matched location or model uses its mapped display name. An unmatched location uses its normalized heading name.
+The tool writes one CSV file per input file into the output directory. The file name uses the input file stem with `.csv` in place of the Markdown extension. It also writes `locations.txt` and `models.txt`. Each summary has one normalized name per line, sorted case-insensitively and deduplicated. A matched location or model uses its mapped display name. An unmatched location uses its normalized heading name. The tool also writes `unmapped.md`, which lists normalized unmapped airfield and model names under `## Airfields` and `## Models` sections, sorted case-insensitively and deduplicated.
 
 ## Mapping JSON
 
@@ -94,7 +94,7 @@ Missing or unreadable inputs, invalid mapping data, invalid timezone values, dup
 
 1. Write a mapping file with existing FlightLog stable keys and display names. You can create a draft from an ADMIN backup with `tools/backup_to_mapping.py`, then fill in battery model links and aliases. Do not commit the mapping or generated files.
 2. Run the converter against the Markdown logs.
-3. Review `locations.txt` and `models.txt` and fix missing mappings before repeating the run if needed.
+3. Review `locations.txt`, `models.txt`, and `unmapped.md`, and fix missing mappings before repeating the run if needed.
 4. Open `/data-transfer` as ADMIN or a managing PILOT and preview each generated CSV before importing it.
 5. Delete the mapping file and generated CSV and summary files when done.
 
