@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { TRAILER, FULL, TOPIC_PROFILE_MARKER, TOPIC_MARKER_PROFILE, HANDOFF, sh, g, cli, write, fixture, begin, state, ok, fails, manualFixture, committedFullRun, approvalFor, readFixtureJson, amendmentTicketText, explicitAcceptanceRecord, registerAmendment, fullPassCommit, multiPassCommitted } from "./run-ticket-test-helpers.mjs";
+import { TRAILER, FULL, TOPIC_PROFILE_MARKER, TOPIC_MARKER_PROFILE, HANDOFF, sh, g, cli, write, fixture, begin, state, ok, fails, manualFixture, committedFullRun, approvalFor, readFixtureJson, amendmentTicketText, explicitAcceptanceRecord, registerAmendment, fullPassCommit, multiPassCommitted, sha256Hex, toolEventStamp } from "./run-ticket-test-helpers.mjs";
 
 test("closeout hooks cannot replace topic bytes or the required trailer", () => {
   const topicHook = committedFullRun({ seedTopic: null });
@@ -491,4 +491,203 @@ test("tool-revision-cycle-record-check", () => {
     originalLog.replace(/^- /m, "* "),
   );
   fails(cli(fx, "tool-record-check", run), /single Markdown bullet/);
+});
+
+test("tool declaration-only correction record validates and rejects technical gaps", () => {
+  const { fx, run, implementation } = committedFullRun();
+  const runAbs = path.join(fx, run);
+  const recordName = "declaration-correction-1.json";
+  const recordRel = `${run}/${recordName}`;
+  const recordAbs = path.join(runAbs, recordName);
+  const handoffRel = `${run}/handoff-1.md`;
+  const evaluationRel = `${run}/evaluation-1.md`;
+  const originalHandoff = HANDOFF.replace(
+    "LEARNINGS: none - this fixture has no reusable harness lesson.\n",
+    "",
+  );
+  write(fx, handoffRel, originalHandoff);
+  write(fx, handoffRel, HANDOFF);
+  const originalArtifactSha256 = sha256Hex(originalHandoff);
+  const correctedArtifactSha256 = sha256Hex(HANDOFF);
+  const stamp = toolEventStamp();
+  const logPath = path.join(runAbs, "run.log");
+  const correctionLines = [
+    `- ${stamp} Implementor dispatched pass 1 declaration-only correction; ticket harness/tickets/Dev-T1.md; source artifact ${handoffRel}; declaration LEARNINGS:; gap missing; required form plain first-column LEARNINGS: declaration under What was done; record ${recordRel}`,
+    `- ${stamp} Implementor returned pass 1 commit ${implementation}; handoff ${handoffRel}; declaration-only correction; record ${recordRel}`,
+    `- ${stamp} handoff-completeness gate pass 1 rerun after declaration-only correction: java harness/gates/handoff-complete.java ${handoffRel}; exit 0; OK: handoff note complete`,
+    `- ${stamp} commit-scope gate pass 1 rerun after declaration-only correction: java harness/gates/commit-scope.java ${run}/changed-paths-1.txt ${run}/allowances.txt; exit 0; OK: commit scope clean`,
+  ];
+  fs.appendFileSync(logPath, `${correctionLines.join("\n")}\n`);
+  const validRecord = {
+    version: 1,
+    sequence: 1,
+    ticketId: "Dev-T1",
+    pass: 1,
+    correctionClass: "declaration-only",
+    sourceArtifact: handoffRel,
+    correctedArtifact: handoffRel,
+    declaration: "LEARNINGS:",
+    gapKind: "missing",
+    requiredForm:
+      "plain first-column LEARNINGS: declaration under What was done",
+    failureEvidence: `${run}/run.log`,
+    technicalVerdict: "pass",
+    technicalVerdictArtifact: evaluationRel,
+    implementationSha: implementation,
+    originalArtifactSha256,
+    correctedArtifactSha256,
+  };
+  const writeRecord = (overrides = {}) => {
+    write(
+      fx,
+      recordRel,
+      `${JSON.stringify({ ...validRecord, ...overrides }, null, 2)}\n`,
+    );
+  };
+  writeRecord();
+  const statePath = path.join(runAbs, "state.json");
+  const stateBefore = fs.readFileSync(statePath);
+  const logBefore = fs.readFileSync(logPath, "utf8");
+  const recordedBefore = state(fx, run);
+  ok(cli(fx, "tool-record-check", run));
+  const recordedAfter = state(fx, run);
+  assert.ok(fs.readFileSync(statePath).equals(stateBefore));
+  assert.equal(fs.readFileSync(logPath, "utf8"), logBefore);
+  assert.equal(g(fx, "rev-parse", "HEAD"), implementation);
+  assert.equal(recordedAfter.currentPass, recordedBefore.currentPass);
+  assert.equal(recordedAfter.revisionTally, recordedBefore.revisionTally);
+  assert.equal(recordedAfter.passes.length, recordedBefore.passes.length);
+  assert.equal(
+    recordedAfter.implementation.sha,
+    recordedBefore.implementation.sha,
+  );
+
+  const recordPattern = (condition) =>
+    new RegExp(`declaration-correction-1\\.json.*${condition}`);
+  const expectReject = (pattern) => {
+    fails(cli(fx, "tool-record-check", run), pattern);
+  };
+
+  writeRecord({ correctionClass: "missing-evidence" });
+  expectReject(recordPattern("correctionClass must be declaration-only"));
+  writeRecord({ declaration: "missing scenario evidence" });
+  expectReject(recordPattern("declaration has an unsupported value"));
+  writeRecord({ implementationSha: "0".repeat(40) });
+  expectReject(
+    recordPattern("implementationSha conflicts with the recorded pass SHA"),
+  );
+  writeRecord({ correctedArtifact: evaluationRel });
+  expectReject(recordPattern("correctedArtifact must equal sourceArtifact"));
+  writeRecord({
+    sourceArtifact: `${run}/handoff-9.md`,
+    correctedArtifact: `${run}/handoff-9.md`,
+  });
+  expectReject(
+    recordPattern(
+      "sourceArtifact must be the exact pass handoff or evaluation artifact path",
+    ),
+  );
+  fs.renameSync(path.join(fx, handoffRel), path.join(fx, `${handoffRel}.bak`));
+  writeRecord();
+  expectReject(recordPattern("pass 1 has no exact regular handoff-1\\.md artifact"));
+  fs.renameSync(path.join(fx, `${handoffRel}.bak`), path.join(fx, handoffRel));
+
+  const record2Name = "declaration-correction-2.json";
+  fs.rmSync(recordAbs);
+  write(
+    fx,
+    `${run}/${record2Name}`,
+    `${JSON.stringify({ ...validRecord, sequence: 2 }, null, 2)}\n`,
+  );
+  expectReject(
+    new RegExp(`declaration-correction-2\\.json.*sequence gap`),
+  );
+  fs.rmSync(path.join(runAbs, record2Name));
+  writeRecord();
+
+  const recordContent = fs.readFileSync(recordAbs, "utf8");
+  fs.rmSync(recordAbs);
+  write(fx, "harness/runs/record-target.json", recordContent);
+  fs.symlinkSync("../record-target.json", recordAbs);
+  expectReject(recordPattern("record must be a regular non-symlink file"));
+  fs.rmSync(recordAbs);
+  fs.rmSync(path.join(fx, "harness/runs/record-target.json"));
+  fs.mkdirSync(recordAbs);
+  expectReject(recordPattern("record must be a regular non-symlink file"));
+  fs.rmdirSync(recordAbs);
+  writeRecord();
+
+  writeRecord({ correctedArtifactSha256: originalArtifactSha256 });
+  expectReject(
+    recordPattern(
+      "originalArtifactSha256 and correctedArtifactSha256 must differ",
+    ),
+  );
+  writeRecord({
+    technicalVerdict: "none",
+    technicalVerdictArtifact: evaluationRel,
+  });
+  expectReject(
+    recordPattern(
+      "technicalVerdictArtifact must be none when technicalVerdict is none",
+    ),
+  );
+  writeRecord({
+    technicalVerdict: "pass",
+    technicalVerdictArtifact: "none",
+  });
+  expectReject(
+    recordPattern(
+      "technicalVerdictArtifact must be the exact evaluation artifact path",
+    ),
+  );
+  writeRecord({
+    sourceArtifact: evaluationRel,
+    correctedArtifact: evaluationRel,
+    technicalVerdict: "none",
+    technicalVerdictArtifact: "none",
+  });
+  expectReject(
+    recordPattern(
+      "technicalVerdict must retain the evaluation verdict when sourceArtifact is the evaluation artifact",
+    ),
+  );
+  writeRecord();
+
+  write(
+    fx,
+    `${run}/run.log`,
+    logBefore.replaceAll(recordName, "declaration-correction-9.json"),
+  );
+  expectReject(
+    recordPattern(
+      "record filename is absent from a run-log declaration-only correction bullet",
+    ),
+  );
+  write(fx, `${run}/run.log`, logBefore);
+
+  writeRecord({ correctedArtifactSha256: "f".repeat(64) });
+  expectReject(
+    recordPattern(
+      "correctedArtifactSha256 does not match the current artifact hash",
+    ),
+  );
+
+  writeRecord({ correctionClass: "missing-evidence" });
+  const approval = approvalFor(fx, run, implementation);
+  const beforeCloseout = state(fx, run);
+  fails(
+    cli(fx, "closeout", run, approval),
+    recordPattern("correctionClass must be declaration-only"),
+  );
+  assert.equal(g(fx, "rev-parse", "HEAD"), implementation);
+  const afterCloseout = state(fx, run);
+  assert.equal(afterCloseout.outcome, undefined);
+  assert.equal(afterCloseout.closeout, undefined);
+  assert.equal(afterCloseout.passes.length, beforeCloseout.passes.length);
+  assert.equal(afterCloseout.revisionTally, beforeCloseout.revisionTally);
+  assert.equal(afterCloseout.implementation.sha, implementation);
+  assert.ok(fs.existsSync(path.join(fx, "harness/tickets/Dev-T1.md")));
+  assert.ok(!fs.existsSync(path.join(fx, "harness/tickets/done/Dev-T1.md")));
+  assert.ok(!fs.existsSync(path.join(runAbs, "closeout-manifest.json")));
 });
