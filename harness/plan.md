@@ -100,6 +100,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Dev-T44](tickets/done/Dev-T44.md) | done | Resolve broken code links in the legacy merge learning topic | 2026-12-20 | 13909554 |
 | [Dev-T45](tickets/done/Dev-T45.md) | done | Link orphaned authored documentation from the repository index | 2026-12-20 | 6065158 |
 | [Dev-T46](tickets/done/Dev-T46.md) | done | Add navigation structure to dense battery-health requirement blocks | 2026-12-20 | 7642009 |
+| [Dev-T47](tickets/Dev-T47.md) | to-do | Convert Markdown flight logs to flight-import CSV and summaries |  |  |
 
 ### Features
 
@@ -213,7 +214,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Agent-T98](tickets/done/Agent-T98.md) | done | Align formatter verification and merge commit message rules | 2026-12-21 | 11503073 |
 | [Agent-T99](tickets/done/Agent-T99.md) | done | Harden bounded audit command evidence and exclusion rules | 2026-12-21 | 10692235 |
 | [Agent-T100](tickets/done/Agent-T100.md) | done | Align recurring Compliance check definitions and follow-up repair rules | 2026-12-21 | 23189360 |
-| [Agent-T101](tickets/done/Agent-T101.md) | done | Separate declaration-only corrections from technical rejection | 2026-12-22 |  |
+| [Agent-T101](tickets/done/Agent-T101.md) | done | Separate declaration-only corrections from technical rejection | 2026-12-22 | 19814809 |
 
 Use the [Ticket Author role](roles/ticket-author.md) to create or refine one bounded ticket. Use the [Orchestrator role](roles/orchestrator.md) to run implementation and evaluation.
 
@@ -240,5 +241,5 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 | Development   | 17               | 296275804  |
 | Features      | 12               | 919276068  |
 | Optimizations | 3                | 52345683   |
-| Agents        | 30               | 471425420  |
-| Total         | 69               | 1866848870 |
+| Agents        | 31               | 491240229  |
+| Total         | 70               | 1886663679 |
