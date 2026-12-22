@@ -27,10 +27,12 @@ The tests use synthetic SQLite fixtures only and leave temporary files outside t
 ## Usage
 
 ```text
-python3 tools/flight_log_md_convert.py --mapping <mapping.json> --output-dir <dir> [--timezone <IANA zone>] <input.md> [<input.md> ...]
+python3 tools/flight_log_md_convert.py --mapping <mapping.json> --output-dir <dir> [--timezone <IANA zone>] [--overwrite] <input.md> [<input.md> ...]
 ```
 
 `--timezone` defaults to `Europe/Vienna`. The tool converts each local date and start time to a UTC `takeoffAt` value ending in `Z`. An ambiguous local time uses the earlier offset. A nonexistent local time skips its row with a warning. An unknown timezone name fails before any output is written.
+
+`--overwrite` replaces existing generated output files in the output directory. Without it, any existing output path fails before writing. Only the generated CSV and summary files are replaced; other files in the directory stay unchanged.
 
 The tool writes one CSV file per input file into the output directory. The file name uses the input file stem with `.csv` in place of the Markdown extension. It also writes `locations.txt` and `models.txt`. Each summary has one normalized name per line, sorted case-insensitively and deduplicated. A matched location or model uses its mapped display name. An unmatched location uses its normalized heading name. The tool also writes `unmapped.md`, which lists normalized unmapped airfield and model names under `## Airfields` and `## Models` sections, sorted case-insensitively and deduplicated. Unmatched battery ids appear under `## Batteries` as `YYYY-MM-DD <model name> <battery id>` entries.
 
@@ -88,13 +90,13 @@ The tool prints a deterministic summary of written files and per-input skipped-r
 
 ## Errors
 
-Missing or unreadable inputs, invalid mapping data, invalid timezone values, duplicate output names, existing output paths, output write failures, and invalid arguments fail with exit code `1`, an `error: ` message on standard error, and no traceback. The tool never overwrites an existing file and leaves no new partial output file after a fatal failure. Run `python3 tools/flight_log_md_convert.py --help` for all options.
+Missing or unreadable inputs, invalid mapping data, invalid timezone values, duplicate output names, existing output paths without `--overwrite`, output write failures, and invalid arguments fail with exit code `1`, an `error: ` message on standard error, and no traceback. The tool never overwrites an existing file by default and leaves no new partial output file after a fatal failure. With `--overwrite`, it stages every generated file before replacing the output files. Run `python3 tools/flight_log_md_convert.py --help` for all options.
 
 ## Workflow
 
 1. Write a mapping file with existing FlightLog stable keys and display names. You can create a draft from an ADMIN backup with `tools/backup_to_mapping.py`, then fill in battery model links and aliases. Do not commit the mapping or generated files.
 2. Run the converter against the Markdown logs.
-3. Review `locations.txt`, `models.txt`, and `unmapped.md`, and fix missing mappings before repeating the run if needed.
+3. Review `locations.txt`, `models.txt`, and `unmapped.md`, and fix missing mappings before repeating the run with `--overwrite` if needed.
 4. Open `/data-transfer` as ADMIN or a managing PILOT and preview each generated CSV before importing it.
 5. Delete the mapping file and generated CSV and summary files when done.
 

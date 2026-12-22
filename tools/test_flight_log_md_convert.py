@@ -760,9 +760,123 @@ class ConverterTest(unittest.TestCase):
         result = self.run_cli("--help")
         self.assertEqual(result.returncode, 0)
         self.assertIn("usage:", result.stdout)
-        for option in ("--mapping", "--output-dir", "--timezone"):
+        for option in ("--mapping", "--output-dir", "--timezone", "--overwrite"):
             self.assertIn(option, result.stdout)
         self.assertIn("Europe/Vienna", result.stdout)
+
+    def test_overwrite_replaces_existing_outputs(self):
+        content = "\n".join(
+            [
+                "## 2025-09-01",
+                "### Field Alpha",
+                "- 10:00 5min Extra 300 - ok",
+            ]
+        ) + "\n"
+        mapping_path = self.write_mapping(base_mapping())
+        input_path = self.write("valid.md", content)
+        out = os.path.join(self.root, "overwrite-out")
+        os.mkdir(out)
+        for name in ("valid.csv", "locations.txt", "models.txt", "unmapped.md"):
+            self.write(os.path.join("overwrite-out", name), "old " + name + "\n")
+        self.write("overwrite-out/unrelated.txt", "keep\n")
+        result = self.run_cli(
+            "--mapping",
+            mapping_path,
+            "--output-dir",
+            out,
+            "--overwrite",
+            input_path,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            sorted(os.listdir(out)),
+            [
+                "locations.txt",
+                "models.txt",
+                "unmapped.md",
+                "unrelated.txt",
+                "valid.csv",
+            ],
+        )
+        self.assertEqual(self.read_summary(out, "unrelated.txt"), "keep\n")
+        rows = self.read_csv(out, "valid.csv")
+        self.assertEqual(rows[0], HEADERS)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(unprotect(rows[1][8]), "ok")
+        self.assertEqual(self.read_summary(out, "locations.txt"), "Field Alpha\n")
+        self.assertEqual(self.read_summary(out, "models.txt"), "Extra 300\n")
+        self.assertEqual(
+            self.read_summary(out, "unmapped.md"),
+            "# Unmapped names\n\n## Airfields\n\n## Models\n\n## Batteries\n",
+        )
+        self.assertFalse(
+            any(
+                name.startswith(".flight-log-md-convert-")
+                for name in os.listdir(out)
+            )
+        )
+
+        bad_json = self.write("bad-overwrite.json", "{")
+        before = {
+            name: self.read_bytes(os.path.join(out, name))
+            for name in os.listdir(out)
+        }
+        failed = self.run_cli(
+            "--mapping",
+            bad_json,
+            "--output-dir",
+            out,
+            "--overwrite",
+            input_path,
+        )
+        self.assertEqual(failed.returncode, 1)
+        self.assertTrue(failed.stderr.startswith("error: "))
+        self.assertNotIn("Traceback", failed.stderr)
+        after = {
+            name: self.read_bytes(os.path.join(out, name))
+            for name in os.listdir(out)
+        }
+        self.assertEqual(before, after)
+
+        collision_dir = self.path("collision")
+        collision_input = self.write("collision/unmapped.md", content)
+        collision = self.run_cli(
+            "--mapping",
+            mapping_path,
+            "--output-dir",
+            collision_dir,
+            "--overwrite",
+            collision_input,
+        )
+        self.assertEqual(collision.returncode, 1)
+        self.assertTrue(collision.stderr.startswith("error: "))
+        self.assertNotIn("Traceback", collision.stderr)
+        self.assertEqual(os.listdir(collision_dir), ["unmapped.md"])
+        self.assertEqual(
+            self.read_summary(collision_dir, "unmapped.md"), content
+        )
+
+        if hasattr(os, "geteuid") and os.geteuid() != 0:
+            read_only = self.path("read-only-overwrite")
+            os.mkdir(read_only)
+            self.write("read-only-overwrite/valid.csv", "keep\n")
+            os.chmod(read_only, 0o555)
+            self.addCleanup(os.chmod, read_only, 0o755)
+            failed_write = self.run_cli(
+                "--mapping",
+                mapping_path,
+                "--output-dir",
+                read_only,
+                "--overwrite",
+                input_path,
+            )
+            self.assertEqual(failed_write.returncode, 1)
+            self.assertTrue(failed_write.stderr.startswith("error: "))
+            self.assertNotIn("Traceback", failed_write.stderr)
+            self.assertEqual(os.listdir(read_only), ["valid.csv"])
+            self.assertEqual(
+                self.read_summary(read_only, "valid.csv"), "keep\n"
+            )
 
     def test_fatal_mapping_input_timezone_argument_and_output_failures(self):
         valid_content = "\n".join(

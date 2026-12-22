@@ -14,6 +14,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 import unicodedata
 import uuid
 from dataclasses import dataclass
@@ -794,15 +795,16 @@ def cleanup_outputs(files, directories):
             pass
 
 
-def write_outputs(output_dir, files):
+def write_outputs(output_dir, files, overwrite=False):
     if not output_dir:
         raise ToolError("output directory is required")
     if os.path.lexists(output_dir) and not os.path.isdir(output_dir):
         raise ToolError("output directory is not a directory")
-    for name in files:
-        target = os.path.join(output_dir, name)
-        if os.path.lexists(target):
-            raise ToolError("output file already exists: " + name)
+    if not overwrite:
+        for name in files:
+            target = os.path.join(output_dir, name)
+            if os.path.lexists(target):
+                raise ToolError("output file already exists: " + name)
     created_directories = []
     created_files = []
     try:
@@ -820,16 +822,56 @@ def write_outputs(output_dir, files):
             for directory in reversed(missing):
                 os.mkdir(directory)
                 created_directories.append(directory)
-        for name, content in files.items():
-            target = os.path.join(output_dir, name)
-            descriptor = os.open(
-                target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644
-            )
-            created_files.append(target)
-            with os.fdopen(
-                descriptor, "w", encoding="utf-8", newline=""
-            ) as handle:
-                handle.write(content)
+        if overwrite:
+            existing_targets = {
+                os.path.join(output_dir, name)
+                for name in files
+                if os.path.lexists(os.path.join(output_dir, name))
+            }
+            staged = []
+            replaced = []
+            try:
+                for name, content in files.items():
+                    target = os.path.join(output_dir, name)
+                    descriptor, temporary = tempfile.mkstemp(
+                        prefix=".flight-log-md-convert-", dir=output_dir
+                    )
+                    staged.append((temporary, target))
+                    with os.fdopen(
+                        descriptor, "w", encoding="utf-8", newline=""
+                    ) as handle:
+                        os.fchmod(handle.fileno(), 0o644)
+                        handle.write(content)
+                        handle.flush()
+                        os.fsync(handle.fileno())
+                for temporary, target in staged:
+                    os.replace(temporary, target)
+                    replaced.append(target)
+                staged = []
+            except (OSError, UnicodeError):
+                for temporary, _ in staged:
+                    try:
+                        os.unlink(temporary)
+                    except OSError:
+                        pass
+                for target in replaced:
+                    if target not in existing_targets:
+                        try:
+                            os.unlink(target)
+                        except OSError:
+                            pass
+                raise ToolError("output could not be written")
+        else:
+            for name, content in files.items():
+                target = os.path.join(output_dir, name)
+                descriptor = os.open(
+                    target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644
+                )
+                created_files.append(target)
+                with os.fdopen(
+                    descriptor, "w", encoding="utf-8", newline=""
+                ) as handle:
+                    handle.write(content)
     except ToolError:
         cleanup_outputs(created_files, created_directories)
         raise
@@ -858,6 +900,11 @@ def build_parser():
         "--timezone",
         default="Europe/Vienna",
         help="IANA timezone name for local flight times (default: Europe/Vienna).",
+    )
+    parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Replace existing generated output files instead of failing.",
     )
     parser.add_argument(
         "inputs",
@@ -917,7 +964,15 @@ def run(args):
         converter.unmapped_batteries,
     )
 
-    write_outputs(args.output_dir, outputs)
+    if args.overwrite:
+        protected_inputs = {os.path.abspath(path) for path in inputs}
+        protected_inputs.add(os.path.abspath(args.mapping))
+        for name in outputs:
+            target = os.path.abspath(os.path.join(args.output_dir, name))
+            if target in protected_inputs:
+                raise ToolError("output file would overwrite an input file: " + name)
+
+    write_outputs(args.output_dir, outputs, args.overwrite)
 
     for warning in warnings:
         print(warning, file=sys.stderr)
