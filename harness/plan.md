@@ -100,7 +100,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Dev-T44](tickets/done/Dev-T44.md) | done | Resolve broken code links in the legacy merge learning topic | 2026-12-20 | 13909554 |
 | [Dev-T45](tickets/done/Dev-T45.md) | done | Link orphaned authored documentation from the repository index | 2026-12-20 | 6065158 |
 | [Dev-T46](tickets/done/Dev-T46.md) | done | Add navigation structure to dense battery-health requirement blocks | 2026-12-20 | 7642009 |
-| [Dev-T47](tickets/done/Dev-T47.md) | done | Convert Markdown flight logs to flight-import CSV and summaries | 2026-12-22 |  |
+| [Dev-T47](tickets/done/Dev-T47.md) | done | Convert Markdown flight logs to flight-import CSV and summaries | 2026-12-22 | 19034785 |
 
 ### Features
 
@@ -145,6 +145,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Feature-T37](tickets/done/Feature-T37.md) | done | Simplify the battery detail summary layout | 2026-12-20 | 41586730 |
 | [Feature-T38](tickets/done/Feature-T38.md) | done | Show battery health and per-battery charts on the battery detail page | 2026-12-20 | 66251507 |
 | [Feature-T39](tickets/done/Feature-T39.md) | done | Show all-battery health charts in full-width tabs | 2026-12-20 | 31098988 |
+| [Feature-T40](tickets/Feature-T40.md) | to-do | Record optional model metadata |  |  |
 
 ### Optimizations
 
@@ -238,8 +239,8 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 | Group         | Recorded tickets | Tokens     |
 | ------------- | ---------------- | ---------- |
 | Bugs          | 7                | 127525895  |
-| Development   | 17               | 296275804  |
+| Development   | 18               | 315310589  |
 | Features      | 12               | 919276068  |
 | Optimizations | 3                | 52345683   |
 | Agents        | 31               | 491240229  |
-| Total         | 70               | 1886663679 |
+| Total         | 71               | 1905698464 |
