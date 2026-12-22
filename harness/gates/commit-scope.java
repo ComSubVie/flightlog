@@ -138,9 +138,11 @@ class CommitScope {
         "scripts/test_generate_release_notes.py",
         "tools/README.md",
         "tools/aeroclub_sync.py",
+        "tools/backup_to_mapping.py",
         "tools/battery_log_convert.py",
         "tools/flight_log_md_convert.py",
         "tools/test_aeroclub_sync.py",
+        "tools/test_backup_to_mapping.py",
         "tools/test_battery_log_convert.py",
         "tools/test_flight_log_md_convert.py"
     );

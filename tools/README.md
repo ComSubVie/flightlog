@@ -92,7 +92,7 @@ Missing or unreadable inputs, invalid mapping data, invalid timezone values, dup
 
 ## Workflow
 
-1. Write a mapping file with existing FlightLog stable keys and display names. Do not commit the mapping or generated files.
+1. Write a mapping file with existing FlightLog stable keys and display names. You can create a draft from an ADMIN backup with `tools/backup_to_mapping.py`, then fill in battery model links and aliases. Do not commit the mapping or generated files.
 2. Run the converter against the Markdown logs.
 3. Review `locations.txt` and `models.txt` and fix missing mappings before repeating the run if needed.
 4. Open `/data-transfer` as ADMIN or a managing PILOT and preview each generated CSV before importing it.
@@ -105,6 +105,30 @@ python3 tools/test_flight_log_md_convert.py
 ```
 
 The tests use synthetic Markdown and mapping fixtures in temporary directories only. They do not read real flight logs, mapping files, or FlightLog data.
+
+# Backup mapping draft helper
+
+`tools/backup_to_mapping.py` creates a draft mapping JSON for `tools/flight_log_md_convert.py` from a FlightLog ADMIN version-1 backup downloaded on `/data-transfer`. It uses only the Python standard library. It never contacts FlightLog, never applies changes, and writes only stable keys and display names from the backup.
+
+## Usage
+
+```text
+python3 tools/backup_to_mapping.py --backup <backup.json> --output <mapping.json> [--default-pilot <key-or-name>] [--papa-pilot <key-or-name>]
+```
+
+`--default-pilot` accepts a stable pilot key or a unique exact pilot display name. If you omit it, the tool uses the only pilot in the backup and fails when the backup has several pilots. `--papa-pilot` is optional and sets `papaPilot`.
+
+The draft lists every backup airfield, model, and battery with its stable `key`, `name`, and empty alias arrays. Each battery starts with an empty `modelKey` because the backup does not record which model each battery belongs to. Fill in each battery `modelKey`, add log aliases in `locations`, `aliases`, and `labels`, and remove entries you do not want before running the converter. The draft is not ready for the converter until every `modelKey` resolves to a mapped model.
+
+The output file is new and is written atomically with mode `0600`; an existing output path is rejected. Missing or unreadable input, invalid JSON, a non-version-1 backup, malformed records, duplicate keys, keys longer than 80 characters, invalid selectors, invalid arguments, and output failures exit with code `1`, print `error: ` on standard error, and leave no partial output file. The draft contains only keys and names from the backup, but treat the backup and draft as sensitive files and delete them when done.
+
+## Tests
+
+```text
+python3 tools/test_backup_to_mapping.py
+```
+
+The tests use synthetic version-1 backups in temporary directories only. They do not read real backups, mappings, or FlightLog data.
 
 # Aeroclub sync tool
 

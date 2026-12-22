@@ -1646,6 +1646,37 @@ class CommitScopeTest extends CommitScope {
             "Dev-T47 tools directory allowance rejected",
             devT47Paths, List.of("tools/"), 1
         ));
+        List<String> backupMappingPaths = List.of(
+            "tools/backup_to_mapping.py",
+            "tools/test_backup_to_mapping.py"
+        );
+        for (String path : backupMappingPaths) {
+            addExactPathFixtures(tests, path,
+                "Backup mapping helper exact path declared: " + path,
+                "Backup mapping helper exact path undeclared: " + path);
+        }
+        tests.add(new Fixture(
+            "Backup mapping helper both exact paths declared together",
+            backupMappingPaths, backupMappingPaths, 0
+        ));
+        for (String neighbor : List.of(
+            "tools/backup_to_mapping_extra.py",
+            "tools/backup_to_mapping.py.bak",
+            "tools/test_backup_to_mapping_extra.py"
+        )) {
+            tests.add(new Fixture(
+                "Backup mapping helper neighboring path rejected: " + neighbor,
+                List.of(neighbor), backupMappingPaths, 1
+            ));
+            tests.add(new Fixture(
+                "Backup mapping helper neighboring path rejected even when declared: " + neighbor,
+                List.of(neighbor), List.of(neighbor), 1
+            ));
+        }
+        tests.add(new Fixture(
+            "Backup mapping helper tools directory allowance rejected",
+            backupMappingPaths, List.of("tools/"), 1
+        ));
         return tests;
     }
 }
