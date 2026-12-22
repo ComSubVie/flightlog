@@ -35,12 +35,15 @@ const CORE_FIELDS = [
 ];
 const ALLOWED_USAGE_PARENT_TYPES = new Set([
   "assistant.turn_start",
+  "assistant.message",
   "session.compaction_start",
   "session.compaction_complete",
   "session.permissions_changed",
   "session.usage_checkpoint",
   "instruction.update",
+  "hook.start",
   "hook.end",
+  "subagent.completed",
   "tool.execution_complete",
 ]);
 const TICKET_ID_RE = /^(?:Agent|Feature|Bug|Dev|Optimization)-T[1-9][0-9]*$/;

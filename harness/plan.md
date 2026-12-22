@@ -145,7 +145,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Feature-T37](tickets/done/Feature-T37.md) | done | Simplify the battery detail summary layout | 2026-12-20 | 41586730 |
 | [Feature-T38](tickets/done/Feature-T38.md) | done | Show battery health and per-battery charts on the battery detail page | 2026-12-20 | 66251507 |
 | [Feature-T39](tickets/done/Feature-T39.md) | done | Show all-battery health charts in full-width tabs | 2026-12-20 | 31098988 |
-| [Feature-T40](tickets/done/Feature-T40.md) | done | Record optional model metadata | 2026-12-22 |  |
+| [Feature-T40](tickets/done/Feature-T40.md) | done | Record optional model metadata | 2026-12-22 | 75511190 |
 
 ### Optimizations
 
@@ -240,7 +240,7 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 | ------------- | ---------------- | ---------- |
 | Bugs          | 7                | 127525895  |
 | Development   | 18               | 315310589  |
-| Features      | 12               | 919276068  |
+| Features      | 13               | 994787258  |
 | Optimizations | 3                | 52345683   |
 | Agents        | 31               | 491240229  |
-| Total         | 71               | 1905698464 |
+| Total         | 72               | 1981209654 |

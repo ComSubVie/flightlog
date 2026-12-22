@@ -511,6 +511,48 @@ test("usage-record-parent-types", () => {
     id: autoId("pc"),
     data: { previousAllowAllPermissions: false, allowAllPermissions: true },
   };
+  const hookStart = {
+    type: "hook.start",
+    id: autoId("hs"),
+    data: { hookInvocationId: "hi-1" },
+  };
+  const hookEnd = {
+    type: "hook.end",
+    id: autoId("he"),
+    data: { hookInvocationId: "hi-1" },
+  };
+  const message = assistantMessage({
+    turnId: 0,
+    toolRequests: [{ toolCallId: "call-2", name: "bash" }],
+  });
+  const subStarted = subagentStarted({ agentId: "sub-9", toolCallId: "tc-9" });
+  const subStart = turnStart({
+    turnId: 0,
+    interactionId: "sub-local-9",
+    agentId: "sub-9",
+    parentToolCallId: "tc-9",
+  });
+  const subUsage = usageEvent({
+    parentId: subStart.id,
+    agentId: "sub-9",
+    source: "src-sub9",
+    usageId: "s9-1",
+    sequence: 0,
+    input: 1,
+    output: 1,
+  });
+  const subMessage = assistantMessage({
+    turnId: 0,
+    agentId: "sub-9",
+    toolRequests: [],
+    content: "sub final sentinel",
+  });
+  const subEnd = turnEnd({ turnId: 0, agentId: "sub-9" });
+  const subCompleted = subagentCompleted({
+    agentId: "sub-9",
+    toolCallId: "tc-9",
+    totalTokens: 2,
+  });
   const log = writeEvents(dir, "parents.jsonl", [
     sessionStart(),
     start,
@@ -520,14 +562,26 @@ test("usage-record-parent-types", () => {
     usageEvent({ parentId: checkpoint.id, input: 3, output: 4 }),
     permissionsChanged,
     usageEvent({ parentId: permissionsChanged.id, input: 5, output: 6 }),
+    hookStart,
+    usageEvent({ parentId: hookStart.id, input: 7, output: 8 }),
+    hookEnd,
+    message,
+    usageEvent({ parentId: message.id, input: 9, output: 10 }),
+    subStarted,
+    subStart,
+    subUsage,
+    subMessage,
+    subEnd,
+    subCompleted,
+    usageEvent({ parentId: subCompleted.id, input: 11, output: 12 }),
     assistantMessage({ turnId: 0, toolRequests: [] }),
     turnEnd({ turnId: 0 }),
   ]);
   const report = assertSuccess(
     run(["report", "--session", log, "--interaction", "int-1"]),
   );
-  assert.equal(report.requestCount, 3);
-  assert.equal(report.totalTokens, 21);
+  assert.equal(report.requestCount, 7);
+  assert.equal(report.totalTokens, 80);
 });
 
 test("interaction-subagent-attribution", () => {
@@ -1718,18 +1772,17 @@ test("source-failure-preservation", () => {
     run(["report", "--session", unknownParentLog, "--interaction", "x"]),
   );
 
-  const messageParentStart = turnStart({ turnId: 0, interactionId: "x" });
-  const message = assistantMessage({ turnId: 0, toolRequests: [{ name: "t" }] });
-  const messageParentLog = writeEvents(dir, "message-parent.jsonl", [
-    sessionStart(),
-    messageParentStart,
-    message,
-    usageEvent({ parentId: message.id, input: 1, output: 1 }),
+  const startParent = sessionStart();
+  const startParentTurn = turnStart({ turnId: 0, interactionId: "x" });
+  const startParentLog = writeEvents(dir, "session-start-parent.jsonl", [
+    startParent,
+    startParentTurn,
+    usageEvent({ parentId: startParent.id, input: 1, output: 1 }),
     assistantMessage({ turnId: 0, toolRequests: [] }),
     turnEnd({ turnId: 0 }),
   ]);
   assertFailure(
-    run(["report", "--session", messageParentLog, "--interaction", "x"]),
+    run(["report", "--session", startParentLog, "--interaction", "x"]),
   );
 
   const nestedStart = turnStart({ turnId: 0, interactionId: "x" });
