@@ -35,6 +35,39 @@ const PRETTIER = "frontend/node_modules/.bin/prettier";
 const TOKEN_USAGE_START_RECORD = "token-usage.start.json";
 const TOKEN_USAGE_COMPLETION_RECORD = "token-usage.json";
 const TOKEN_USAGE_RECORD_KEYS = ["ticketId", "sessionLogPath", "interactionIds"];
+const DECLARATION_CORRECTION_PREFIX = "declaration-correction-";
+const DECLARATION_CORRECTION_NAME_RE =
+  /^declaration-correction-([1-9][0-9]*)\.json$/;
+const DECLARATION_CORRECTION_KEYS = [
+  "version",
+  "sequence",
+  "ticketId",
+  "pass",
+  "correctionClass",
+  "sourceArtifact",
+  "correctedArtifact",
+  "declaration",
+  "gapKind",
+  "requiredForm",
+  "failureEvidence",
+  "technicalVerdict",
+  "technicalVerdictArtifact",
+  "implementationSha",
+  "originalArtifactSha256",
+  "correctedArtifactSha256",
+];
+const DECLARATION_CORRECTION_DECLARATIONS = new Set([
+  "LEARNINGS:",
+  "LEARNINGS LOADED:",
+  "SPEC CHANGE:",
+  "handoff-metadata",
+]);
+const DECLARATION_CORRECTION_VERDICTS = new Set([
+  "none",
+  "pass",
+  "revise",
+  "awaiting-human",
+]);
 const USAGE = `usage (run from the repository root):
   node harness/scripts/run-ticket.mjs route <ticket-id>
   node harness/scripts/run-ticket.mjs start <ticket-id> [--session <path> --interaction <id> ...]
@@ -1539,6 +1572,7 @@ function manualRecordCheck(arg, { allowUnfinalizedPaused = false } = {}) {
     }
     events.push({ time, text: match[3], index: i });
   }
+  validateDeclarationCorrectionRecords(ctx, { events, manual: true });
   let outcome = null;
   if (!pausedWithoutFooter) {
     outcome = /\bOutcome: (done|failed|stopped|awaiting-human)\b/.exec(
@@ -1952,6 +1986,7 @@ function toolRecordCheck(arg) {
     }
     events.push({ time, text: match[3] });
   }
+  validateDeclarationCorrectionRecords(ctx, { events, state: s });
 
   for (const pass of s.passes) {
     if (
@@ -2605,6 +2640,341 @@ function readRunFolderFile(ctx, name, label) {
     die(`${label} must be a regular file directly inside the run folder: ${name}`);
   }
   return { name, bytes: fs.readFileSync(abs), path: abs };
+}
+
+function declarationCorrectionExistingFile(ctx, value) {
+  if (
+    typeof value !== "string" ||
+    value === "" ||
+    value.includes("\\") ||
+    path.posix.isAbsolute(value)
+  ) {
+    return null;
+  }
+  const prefix = `${ctx.rel}/`;
+  if (!value.startsWith(prefix)) {
+    return null;
+  }
+  const rest = value.slice(prefix.length);
+  if (rest === "") {
+    return null;
+  }
+  const parts = rest.split("/");
+  if (parts.some((part) => part === "" || part === "." || part === "..")) {
+    return null;
+  }
+  const abs = path.join(ctx.dir, ...parts);
+  const stat = fs.lstatSync(abs, { throwIfNoEntry: false });
+  if (!stat || stat.isSymbolicLink() || !stat.isFile()) {
+    return null;
+  }
+  let real;
+  try {
+    real = fs.realpathSync(abs);
+  } catch {
+    return null;
+  }
+  if (real !== abs) {
+    return null;
+  }
+  return { abs, bytes: fs.readFileSync(abs) };
+}
+
+function validateDeclarationCorrectionRecords(
+  ctx,
+  { events, state = null, manual = false },
+) {
+  const names = fs
+    .readdirSync(ctx.dir)
+    .filter((name) => name.startsWith(DECLARATION_CORRECTION_PREFIX));
+  if (names.length === 0) {
+    return;
+  }
+  const fail = (name, condition) => {
+    die(`declaration-correction record ${name}: ${condition}`);
+  };
+  const ticketId = state?.ticketId ?? ctx.ticketId;
+  const records = [];
+  for (const name of names) {
+    const match = DECLARATION_CORRECTION_NAME_RE.exec(name);
+    if (!match) {
+      fail(
+        name,
+        "filename must match declaration-correction-<positive-integer>.json",
+      );
+    }
+    const abs = path.join(ctx.dir, name);
+    const stat = fs.lstatSync(abs, { throwIfNoEntry: false });
+    if (!stat) {
+      fail(name, "record is missing");
+    }
+    if (stat.isSymbolicLink() || !stat.isFile()) {
+      fail(name, "record must be a regular non-symlink file");
+    }
+    const resolved = fs.realpathSync(abs);
+    if (resolved !== abs || path.dirname(resolved) !== ctx.dir) {
+      fail(name, "record must be directly inside the run folder");
+    }
+    let value;
+    try {
+      value = JSON.parse(fs.readFileSync(abs, "utf8"));
+    } catch {
+      fail(name, "record is not valid JSON");
+    }
+    if (!exactKeys(value, DECLARATION_CORRECTION_KEYS)) {
+      fail(name, "record must have exactly the required keys");
+    }
+    const fileSequence = Number(match[1]);
+    if (!Number.isSafeInteger(value.version) || value.version !== 1) {
+      fail(name, "version must be 1");
+    }
+    if (!Number.isSafeInteger(value.sequence) || value.sequence < 1) {
+      fail(name, "sequence must be a positive integer");
+    }
+    if (value.sequence !== fileSequence) {
+      fail(name, `sequence must match the filename sequence ${fileSequence}`);
+    }
+    if (typeof value.ticketId !== "string" || value.ticketId !== ticketId) {
+      fail(name, `ticketId must match the run ticket ${ticketId}`);
+    }
+    if (!Number.isSafeInteger(value.pass) || value.pass < 1) {
+      fail(name, "pass must be a positive integer");
+    }
+    const pass = value.pass;
+    if (value.correctionClass !== "declaration-only") {
+      fail(name, "correctionClass must be declaration-only");
+    }
+    if (
+      typeof value.declaration !== "string" ||
+      !DECLARATION_CORRECTION_DECLARATIONS.has(value.declaration)
+    ) {
+      fail(name, "declaration has an unsupported value");
+    }
+    if (value.gapKind !== "missing" && value.gapKind !== "malformed") {
+      fail(name, "gapKind must be missing or malformed");
+    }
+    if (
+      typeof value.requiredForm !== "string" ||
+      value.requiredForm.trim() === ""
+    ) {
+      fail(name, "requiredForm must be a nonempty string");
+    }
+    const expectedHandoff = `${ctx.rel}/handoff-${pass}.md`;
+    const expectedEvaluation = `${ctx.rel}/evaluation-${pass}.md`;
+    if (
+      typeof value.sourceArtifact !== "string" ||
+      (value.sourceArtifact !== expectedHandoff &&
+        value.sourceArtifact !== expectedEvaluation)
+    ) {
+      fail(
+        name,
+        "sourceArtifact must be the exact pass handoff or evaluation artifact path inside the run folder",
+      );
+    }
+    if (
+      typeof value.correctedArtifact !== "string" ||
+      value.correctedArtifact !== value.sourceArtifact
+    ) {
+      fail(name, "correctedArtifact must equal sourceArtifact");
+    }
+    if (
+      typeof value.implementationSha !== "string" ||
+      !/^[a-f0-9]{40,64}$/.test(value.implementationSha)
+    ) {
+      fail(name, "implementationSha must be a full lowercase commit SHA");
+    }
+    if (
+      typeof value.originalArtifactSha256 !== "string" ||
+      !/^[a-f0-9]{64}$/.test(value.originalArtifactSha256)
+    ) {
+      fail(
+        name,
+        "originalArtifactSha256 must be 64 lowercase hexadecimal characters",
+      );
+    }
+    if (
+      typeof value.correctedArtifactSha256 !== "string" ||
+      !/^[a-f0-9]{64}$/.test(value.correctedArtifactSha256)
+    ) {
+      fail(
+        name,
+        "correctedArtifactSha256 must be 64 lowercase hexadecimal characters",
+      );
+    }
+    if (value.originalArtifactSha256 === value.correctedArtifactSha256) {
+      fail(
+        name,
+        "originalArtifactSha256 and correctedArtifactSha256 must differ",
+      );
+    }
+    if (
+      typeof value.technicalVerdict !== "string" ||
+      !DECLARATION_CORRECTION_VERDICTS.has(value.technicalVerdict)
+    ) {
+      fail(
+        name,
+        "technicalVerdict must be none, pass, revise, or awaiting-human",
+      );
+    }
+    if (value.technicalVerdict === "none") {
+      if (value.technicalVerdictArtifact !== "none") {
+        fail(
+          name,
+          "technicalVerdictArtifact must be none when technicalVerdict is none",
+        );
+      }
+    } else {
+      if (value.technicalVerdictArtifact !== expectedEvaluation) {
+        fail(
+          name,
+          "technicalVerdictArtifact must be the exact evaluation artifact path for the pass",
+        );
+      }
+      if (
+        !declarationCorrectionExistingFile(
+          ctx,
+          value.technicalVerdictArtifact,
+        )
+      ) {
+        fail(
+          name,
+          "technicalVerdictArtifact is missing or outside the run folder",
+        );
+      }
+    }
+    if (value.sourceArtifact === expectedEvaluation) {
+      if (value.technicalVerdict === "none") {
+        fail(
+          name,
+          "technicalVerdict must retain the evaluation verdict when sourceArtifact is the evaluation artifact",
+        );
+      }
+      if (value.technicalVerdictArtifact !== value.sourceArtifact) {
+        fail(
+          name,
+          "technicalVerdictArtifact must equal sourceArtifact for an evaluation correction",
+        );
+      }
+    }
+    const handoffAbs = path.join(ctx.dir, `handoff-${pass}.md`);
+    const handoffStat = fs.lstatSync(handoffAbs, { throwIfNoEntry: false });
+    if (
+      !handoffStat ||
+      handoffStat.isSymbolicLink() ||
+      !handoffStat.isFile() ||
+      fs.realpathSync(handoffAbs) !== handoffAbs ||
+      path.dirname(fs.realpathSync(handoffAbs)) !== ctx.dir
+    ) {
+      fail(
+        name,
+        `pass ${pass} has no exact regular handoff-${pass}.md artifact`,
+      );
+    }
+    if (!declarationCorrectionExistingFile(ctx, value.sourceArtifact)) {
+      fail(name, "sourceArtifact is missing or outside the run folder");
+    }
+    if (!declarationCorrectionExistingFile(ctx, value.failureEvidence)) {
+      fail(name, "failureEvidence is missing or outside the run folder");
+    }
+    if (manual) {
+      const pattern = new RegExp(
+        `\\bImplementor returned pass ${pass} commit ([a-f0-9]{40,64})\\b`,
+      );
+      const shas = events
+        .map((event) => pattern.exec(event.text)?.[1])
+        .filter(Boolean);
+      if (shas.length === 0) {
+        fail(
+          name,
+          `no Implementor returned pass ${pass} commit bullet records an implementation SHA`,
+        );
+      }
+      if (shas.some((sha) => sha !== value.implementationSha)) {
+        fail(
+          name,
+          "implementationSha conflicts with the recorded Implementor returned pass commit bullet",
+        );
+      }
+    } else {
+      const recordedPass = Array.isArray(state?.passes)
+        ? state.passes.find((entry) => entry.number === pass)
+        : null;
+      if (!recordedPass || typeof recordedPass.implementationSha !== "string") {
+        fail(name, `pass ${pass} has no recorded pass SHA`);
+      }
+      if (recordedPass.implementationSha !== value.implementationSha) {
+        fail(name, "implementationSha conflicts with the recorded pass SHA");
+      }
+      if (
+        value.sourceArtifact === expectedEvaluation &&
+        recordedPass.verdict === "revise" &&
+        /^[a-f0-9]{64}$/.test(recordedPass.evaluationSha256 ?? "")
+      ) {
+        fail(
+          name,
+          "evaluation artifact is already tool-bound for a recorded revise verdict; stop for owner disposition",
+        );
+      }
+    }
+    records.push({ name, fileSequence, value });
+  }
+  records.sort((a, b) => a.fileSequence - b.fileSequence);
+  const counts = new Map();
+  for (const record of records) {
+    counts.set(record.fileSequence, (counts.get(record.fileSequence) ?? 0) + 1);
+  }
+  for (const record of records) {
+    if (counts.get(record.fileSequence) > 1) {
+      fail(record.name, `duplicate sequence ${record.fileSequence}`);
+    }
+  }
+  for (let index = 0; index < records.length; index += 1) {
+    if (records[index].fileSequence !== index + 1) {
+      fail(
+        records[index].name,
+        `sequence gap at ${index + 1}; found sequence ${records[index].fileSequence}`,
+      );
+    }
+  }
+  const latestByArtifact = new Map();
+  for (const record of records) {
+    const artifact = record.value.sourceArtifact;
+    const previous = latestByArtifact.get(artifact);
+    if (
+      previous &&
+      record.value.originalArtifactSha256 !==
+        previous.value.correctedArtifactSha256
+    ) {
+      fail(
+        record.name,
+        `originalArtifactSha256 does not match the previous corrected hash for ${artifact}`,
+      );
+    }
+    latestByArtifact.set(artifact, record);
+  }
+  for (const [artifact, record] of latestByArtifact) {
+    const file = declarationCorrectionExistingFile(ctx, artifact);
+    if (!file) {
+      fail(record.name, "sourceArtifact is missing or outside the run folder");
+    }
+    if (sha256(file.bytes) !== record.value.correctedArtifactSha256) {
+      fail(
+        record.name,
+        `correctedArtifactSha256 does not match the current artifact hash for ${artifact}`,
+      );
+    }
+  }
+  const correctionBullets = events.filter((event) =>
+    event.text.includes("declaration-only correction"),
+  );
+  for (const record of records) {
+    if (!correctionBullets.some((event) => event.text.includes(record.name))) {
+      fail(
+        record.name,
+        "record filename is absent from a run-log declaration-only correction bullet",
+      );
+    }
+  }
 }
 
 function resolveRunLocalFile(ctx, arg, pattern, label) {
