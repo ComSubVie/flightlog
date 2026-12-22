@@ -309,7 +309,7 @@ class ConverterTest(unittest.TestCase):
         self.assertEqual(self.read_summary(out_dir, "models.txt"), "")
         self.assertEqual(
             self.read_summary(out_dir, "unmapped.md"),
-            "# Unmapped names\n\n## Airfields\n\n## Models\n",
+            "# Unmapped names\n\n## Airfields\n\n## Models\n\n## Batteries\n",
         )
 
     def test_unmapped_markdown_lists_unmapped_airfields_and_models(self):
@@ -336,7 +336,7 @@ class ConverterTest(unittest.TestCase):
         self.assertEqual(
             self.read_summary(out_dir, "unmapped.md"),
             "# Unmapped names\n\n## Airfields\n\nYankee Field\nZulu Field\n\n"
-            "## Models\n\nAnother Plane\nUnknown Plane\n",
+            "## Models\n\nAnother Plane\nUnknown Plane\n\n## Batteries\n",
         )
         self.assertEqual(
             self.read_summary(out_dir, "locations.txt"),
@@ -347,12 +347,99 @@ class ConverterTest(unittest.TestCase):
             "Another Plane\nEdge 540\nUnknown Plane\n",
         )
 
+    def test_battery_id_suffixes_and_crash_markers(self):
+        mapping = base_mapping()
+        mapping["models"].append(
+            {"key": "model-trex", "name": "T-Rex 500XT", "aliases": []}
+        )
+        mapping["batteries"].extend(
+            [
+                {
+                    "key": "bat-trex-two",
+                    "name": "Pack Two",
+                    "modelKey": "model-trex",
+                    "labels": ["#2"],
+                },
+                {
+                    "key": "bat-trex-four",
+                    "name": "Pack Four",
+                    "modelKey": "model-trex",
+                    "labels": ["4s"],
+                },
+            ]
+        )
+        content = "\n".join(
+            [
+                "## 2025-07-01",
+                "### Field Alpha",
+                "- 13:47 5min T-Rex 500XT - #2",
+                "- 13:57 5min T-Rex 500XT - #3",
+                "- 14:07 5min T-Rex 500XT 3s - note",
+                "- 14:17 5min T-Rex 500XT 4S - crash",
+                "- 14:27 5min T-Rex 500XT - xxx",
+                "- 14:37 5min T-Rex 500XT - #2 #3",
+                "- 14:47 5min Unknown Plane #4 crash",
+                "## 2025-07-02",
+                "### Field Alpha",
+                "- 10:00 5min T-Rex 500XT - #3",
+            ]
+        ) + "\n"
+        result, out_dir = self.convert(mapping, {"batteries.md": content})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rows = self.read_csv(out_dir, "batteries.csv")
+        self.assertEqual(len(rows), 8)
+        data = rows[1:]
+        self.assertEqual(
+            [unprotect(row[8]) for row in data],
+            ["", "", "note", "crash", "crash", "", ""],
+        )
+        self.assertEqual(
+            [row[9] for row in data],
+            ["true", "true", "false", "false", "false", "true", "true"],
+        )
+        self.assertEqual(
+            [json.loads(row[4]) for row in data],
+            [
+                ["bat-trex-two"],
+                [],
+                [],
+                ["bat-trex-four"],
+                [],
+                ["bat-trex-two"],
+                [],
+            ],
+        )
+        self.assertEqual(
+            [json.loads(row[14]) for row in data],
+            [
+                ["Pack Two"],
+                [],
+                [],
+                ["Pack Four"],
+                [],
+                ["Pack Two"],
+                [],
+            ],
+        )
+        self.assertEqual(
+            self.read_summary(out_dir, "unmapped.md"),
+            "# Unmapped names\n\n## Airfields\n\n## Models\n\nUnknown Plane\n\n"
+            "## Batteries\n\n"
+            "2025-07-01 T-Rex 500XT #3\n"
+            "2025-07-01 T-Rex 500XT 3s\n"
+            "2025-07-02 T-Rex 500XT #3\n",
+        )
+        self.assertEqual(
+            self.read_summary(out_dir, "models.txt"),
+            "T-Rex 500XT\nUnknown Plane\n",
+        )
+
     def test_model_battery_papa_and_event_details(self):
         content = "\n".join(
             [
                 "## 2025-02-01",
                 "### Field Alpha",
-                "- 10:00 5min edge 540 4S 2200 Heavy 4S 2200 4S 2200 Heavy - 2200mAh crash",
+                "- 10:00 5min edge 540 4S 2200 Heavy 4S 2200 4S 2200 Heavy - 2200mAh note",
                 "- 11:00 5min Edge 540 Papa - crash",
                 "- 12:00 5min CAP 232",
                 "- 12:10 5min edge - alias text",
@@ -372,7 +459,7 @@ class ConverterTest(unittest.TestCase):
         self.assertEqual(
             set(accepted),
             {
-                "2200mAh crash",
+                "2200mAh note",
                 "crash",
                 "<empty>",
                 "alias text",
@@ -380,7 +467,7 @@ class ConverterTest(unittest.TestCase):
                 "done",
             },
         )
-        heavy_row = accepted["2200mAh crash"]
+        heavy_row = accepted["2200mAh note"]
         self.assertEqual(heavy_row[3], "model-edge")
         self.assertEqual(
             json.loads(heavy_row[4]),
@@ -451,7 +538,7 @@ class ConverterTest(unittest.TestCase):
             [
                 "## 2025-04-01",
                 "### Field Alpha",
-                '- 10:00 5min Extra 300 crash, "quoted"',
+                '- 10:00 5min Extra 300 incident, "quoted"',
                 "- 10:10 5min Extra 300",
                 "- 10:20 5min Extra 300 =SUM(A1)",
                 "- 10:30 5min Extra 300 'literal",
@@ -470,7 +557,7 @@ class ConverterTest(unittest.TestCase):
         self.assertFalse(raw.startswith(b"\xef\xbb\xbf"))
         header_line = ",".join(HEADERS) + "\n"
         self.assertTrue(raw.startswith(header_line.encode("utf-8")))
-        self.assertIn(b'"crash, ""quoted"""', raw)
+        self.assertIn(b'"incident, ""quoted"""', raw)
         rows = self.read_csv(out_dir, "a.csv")
         self.assertEqual(rows[0], HEADERS)
         self.assertEqual(len(rows), 8)
@@ -492,7 +579,7 @@ class ConverterTest(unittest.TestCase):
         self.assertEqual(
             [row[8] for row in rows[1:]],
             [
-                'crash, "quoted"',
+                'incident, "quoted"',
                 "",
                 "'=SUM(A1)",
                 "''literal",
@@ -504,7 +591,7 @@ class ConverterTest(unittest.TestCase):
         self.assertEqual(
             [unprotect(row[8]) for row in rows[1:]],
             [
-                'crash, "quoted"',
+                'incident, "quoted"',
                 "",
                 "=SUM(A1)",
                 "'literal",

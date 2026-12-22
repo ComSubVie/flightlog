@@ -58,6 +58,17 @@ CLOCK_DURATION = re.compile(r"^(\d+):(\d{1,2})(?:min)?$", re.IGNORECASE)
 LEADING_SEPARATOR = re.compile(r"^(?:[-–—](?:\s+|$))+")
 SEPARATOR = re.compile(r"\s+[-–—]\s+")
 PAPA_TOKEN = re.compile(r"(?<!\w)papa(?!\w)", re.IGNORECASE)
+BATTERY_ID_TOKEN = re.compile(
+    r"#[1-6](?![0-9A-Za-z])|(?<![0-9A-Za-z])[34]s(?![0-9A-Za-z])",
+    re.IGNORECASE,
+)
+BATTERY_ID_SUFFIX = re.compile(
+    r"^(?:#[1-6](?![0-9A-Za-z])|[34]s(?![0-9A-Za-z]))\s*",
+    re.IGNORECASE,
+)
+CRASH_MARKER = re.compile(
+    r"(?<![0-9A-Za-z])(?:xxx|crash)(?![0-9A-Za-z])", re.IGNORECASE
+)
 
 
 class ToolError(Exception):
@@ -114,6 +125,7 @@ class DetailsOutcome:
     battery_names: tuple = ()
     event: str = ""
     event_is_null: bool = True
+    unmapped_batteries: tuple = ()
 
 
 def utf16_length(text):
@@ -441,6 +453,24 @@ def match_batteries(text, candidates):
     return keys, names, normalize_space("".join(remaining))
 
 
+def clean_model_text(text):
+    cleaned = BATTERY_ID_TOKEN.sub(" ", text)
+    cleaned = CRASH_MARKER.sub(" ", cleaned)
+    return normalize_space(cleaned)
+
+
+def split_battery_id_suffix(text):
+    tokens = []
+    remaining = text.lstrip()
+    while True:
+        match = BATTERY_ID_SUFFIX.match(remaining)
+        if match is None:
+            break
+        tokens.append(match.group(0).strip())
+        remaining = remaining[match.end():]
+    return tokens, normalize_space(remaining)
+
+
 def process_details(raw_details, mapping):
     text = unicodedata.normalize("NFC", raw_details or "").strip()
     text = LEADING_SEPARATOR.sub("", text)
@@ -465,12 +495,17 @@ def process_details(raw_details, mapping):
     normalized_text = " ".join(segments)
     matched = match_model_prefix(normalized_text, mapping.model_matchers)
     if matched is None:
-        return DetailsOutcome(status="unmapped_model", raw_model=segments[0])
+        raw_model = clean_model_text(segments[0])
+        return DetailsOutcome(status="unmapped_model", raw_model=raw_model or None)
     model, remainder = matched
     battery_keys, battery_names, remainder = match_batteries(
         remainder, mapping.batteries_by_model.get(model.key, ())
     )
-    event_text = normalize_space(remainder)
+    unmatched_batteries, remainder = split_battery_id_suffix(remainder)
+    if CRASH_MARKER.search(remainder):
+        event_text = "crash"
+    else:
+        event_text = normalize_space(remainder)
     if utf16_length(event_text) > EVENT_MAX_UTF16:
         return DetailsOutcome(
             status="event_too_long",
@@ -478,6 +513,7 @@ def process_details(raw_details, mapping):
             model=model,
             battery_keys=tuple(battery_keys),
             battery_names=tuple(battery_names),
+            unmapped_batteries=tuple(unmatched_batteries),
         )
     return DetailsOutcome(
         status="ok",
@@ -487,6 +523,7 @@ def process_details(raw_details, mapping):
         battery_names=tuple(battery_names),
         event=event_text,
         event_is_null=event_text == "",
+        unmapped_batteries=tuple(unmatched_batteries),
     )
 
 
@@ -510,23 +547,43 @@ def csv_content(rows):
     return buffer.getvalue()
 
 
+def ordered_names(names):
+    return sorted(set(names), key=lambda value: (value.casefold(), value))
+
+
 def summary_content(names):
-    ordered = sorted(set(names), key=lambda value: (value.casefold(), value))
+    ordered = ordered_names(names)
     if not ordered:
         return ""
     return "\n".join(ordered) + "\n"
 
 
-def unmapped_content(airfields, models):
+def unmapped_content(airfields, models, batteries):
     lines = ["# Unmapped names", ""]
     for title, names in (("Airfields", airfields), ("Models", models)):
         lines.append("## " + title)
         lines.append("")
-        ordered = sorted(set(names), key=lambda value: (value.casefold(), value))
+        ordered = ordered_names(names)
         for name in ordered:
             lines.append(name)
         if ordered:
             lines.append("")
+    lines.append("## Batteries")
+    lines.append("")
+    ordered_batteries = sorted(
+        set(batteries),
+        key=lambda item: (
+            item[0],
+            item[1].casefold(),
+            item[1],
+            item[2].casefold(),
+            item[2],
+        ),
+    )
+    for date_text, model_name, battery_id in ordered_batteries:
+        lines.append(date_text + " " + model_name + " " + battery_id)
+    if ordered_batteries:
+        lines.append("")
     return "\n".join(lines)
 
 
@@ -552,6 +609,7 @@ class Converter:
         self.model_names = set()
         self.unmapped_airfields = set()
         self.unmapped_models = set()
+        self.unmapped_batteries = set()
 
     def convert_input(self, path, content):
         basename = os.path.basename(path)
@@ -651,6 +709,10 @@ class Converter:
                     self.unmapped_models.add(outcome.raw_model)
             if outcome.model is not None:
                 self.model_names.add(outcome.model.name)
+                for battery_id in outcome.unmapped_batteries:
+                    self.unmapped_batteries.add(
+                        (current_date.isoformat(), outcome.model.name, battery_id)
+                    )
             if outcome.status == "papa_missing":
                 skip(line_number, "Papa pilot is not mapped")
                 continue
@@ -850,7 +912,9 @@ def run(args):
     outputs["locations.txt"] = summary_content(converter.location_names)
     outputs["models.txt"] = summary_content(converter.model_names)
     outputs["unmapped.md"] = unmapped_content(
-        converter.unmapped_airfields, converter.unmapped_models
+        converter.unmapped_airfields,
+        converter.unmapped_models,
+        converter.unmapped_batteries,
     )
 
     write_outputs(args.output_dir, outputs)
