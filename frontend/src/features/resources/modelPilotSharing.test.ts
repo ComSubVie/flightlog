@@ -424,6 +424,26 @@ describe('model metadata detail visibility', () => {
       expect(link?.attributes('rel'), role).toBe('noopener noreferrer')
       expect(cell('Notes')?.get('strong').text(), role).toBe('Line one\nLine two')
 
+      for (const type of ['DRONE', 'OTHER'] as const) {
+        mocks.getModel.mockResolvedValue({ ...metadataModel, type })
+        const typed = trackedMount(ResourceDetailView, { global: { stubs: { RouterLink: linkStub } } })
+        await flushPromises()
+        const typedCell = (label: string) => typed.findAll('.detail-cell')
+          .find((item) => item.get('span').text().trim() === label)
+        expect(typedCell('Wingspan')?.get('span').text().trim(), `${role} ${type}`).toBe('Wingspan')
+        expect(typedCell('Wingspan')?.get('strong').text(), `${role} ${type}`).toBe('2400 mm')
+        expect(typedCell('Rotor diameter'), `${role} ${type}`).toBeUndefined()
+      }
+
+      mocks.getModel.mockResolvedValue({ ...metadataModel, type: 'HELICOPTER' })
+      const helicopter = trackedMount(ResourceDetailView, { global: { stubs: { RouterLink: linkStub } } })
+      await flushPromises()
+      const helicopterCell = (label: string) => helicopter.findAll('.detail-cell')
+        .find((item) => item.get('span').text().trim() === label)
+      expect(helicopterCell('Rotor diameter')?.get('span').text().trim(), role).toBe('Rotor diameter')
+      expect(helicopterCell('Rotor diameter')?.get('strong').text(), role).toBe('2400 mm')
+      expect(helicopterCell('Wingspan'), role).toBeUndefined()
+
       mocks.getModel.mockResolvedValue(emptyMetadataModel)
       const empty = trackedMount(ResourceDetailView, { global: { stubs: { RouterLink: linkStub } } })
       await flushPromises()
@@ -433,6 +453,14 @@ describe('model metadata detail visibility', () => {
         expect(emptyCell(label)?.get('strong').text(), `${role} ${label}`).toBe('Not recorded')
       }
       expect(emptyCell('Source URL')?.find('a').exists()).toBe(false)
+
+      mocks.getModel.mockResolvedValue({ ...emptyMetadataModel, type: 'HELICOPTER' })
+      const emptyHelicopter = trackedMount(ResourceDetailView, { global: { stubs: { RouterLink: linkStub } } })
+      await flushPromises()
+      const emptyHelicopterCell = (label: string) => emptyHelicopter.findAll('.detail-cell')
+        .find((item) => item.get('span').text().trim() === label)
+      expect(emptyHelicopterCell('Rotor diameter')?.get('strong').text(), role).toBe('Not recorded')
+      expect(emptyHelicopterCell('Wingspan'), role).toBeUndefined()
     }
   })
 })

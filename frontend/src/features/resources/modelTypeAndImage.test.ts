@@ -70,6 +70,7 @@ import ResourceDetailView from './ResourceDetailView.vue'
 import ResourceEditor from './ResourceEditor.vue'
 import ResourceListView from './ResourceListView.vue'
 import DashboardView from '../dashboard/DashboardView.vue'
+import { modelSizeLabel } from './modelSizeLabel'
 
 const emptyPage = { content: [], totalElements: 0, totalPages: 0, number: 0, size: 20, first: true,
   last: true, empty: true, numberOfElements: 0 }
@@ -261,6 +262,17 @@ describe('compatibility detail form feedback', () => {
     expect(mocks.updateBattery).toHaveBeenLastCalledWith(12, expect.objectContaining({ weightGrams: null }))
     expect(knownDetail.findAll('.detail-cell').find((field) => field.text().startsWith('Weight'))?.text())
       .toContain('Unknown')
+  })
+})
+
+describe('model size label', () => {
+  it('uses Rotor diameter only for helicopters and adds the unit on request', () => {
+    expect(modelSizeLabel('HELICOPTER')).toBe('Rotor diameter')
+    expect(modelSizeLabel('HELICOPTER', { includeUnit: true })).toBe('Rotor diameter (mm)')
+    for (const type of ['PLANE', 'DRONE', 'OTHER', '', null, undefined] as const) {
+      expect(modelSizeLabel(type), String(type)).toBe('Wingspan')
+      expect(modelSizeLabel(type, { includeUnit: true }), String(type)).toBe('Wingspan (mm)')
+    }
   })
 })
 
@@ -490,7 +502,6 @@ describe('model create form', () => {
     const wrapper = mount(ResourceEditor, { props: { open: true, kind: 'models' } })
     await flushPromises()
     for (const [id, label] of [
-      ['model-wingspan', 'Wingspan (mm)'],
       ['model-length', 'Length (mm)'],
       ['model-weight', 'Empty weight (g)'],
       ['model-manufacturer', 'Manufacturer'],
@@ -499,6 +510,16 @@ describe('model create form', () => {
     ] as const) {
       expect(wrapper.get(`label[for="${id}"]`).text()).toBe(label)
       expect(wrapper.find(`#${id}`).exists()).toBe(true)
+    }
+    expect(wrapper.find('#model-wingspan').exists()).toBe(true)
+    for (const [type, label] of [
+      ['PLANE', 'Wingspan (mm)'],
+      ['DRONE', 'Wingspan (mm)'],
+      ['OTHER', 'Wingspan (mm)'],
+      ['HELICOPTER', 'Rotor diameter (mm)'],
+    ] as const) {
+      await wrapper.get('#model-type').setValue(type)
+      expect(wrapper.get('label[for="model-wingspan"]').text(), type).toBe(label)
     }
     for (const id of ['model-wingspan', 'model-length']) {
       expect(wrapper.get(`#${id}`).attributes()).toMatchObject({
@@ -518,6 +539,34 @@ describe('model create form', () => {
     })
     expect(wrapper.get('#model-notes').element.tagName).toBe('TEXTAREA')
     expect(wrapper.get('#model-notes').attributes('maxlength')).toBe('2000')
+  })
+
+  it('relabels the size field for helicopters and keeps the value through live type changes', async () => {
+    const wrapper = mount(ResourceEditor, { props: { open: true, kind: 'models' } })
+    await flushPromises()
+    await fillCreate(wrapper, 'PLANE')
+    const sizeInput = () => wrapper.get('#model-wingspan')
+    expect(wrapper.get('label[for="model-wingspan"]').text()).toBe('Wingspan (mm)')
+    await sizeInput().setValue('2400')
+    await wrapper.get('#model-type').setValue('HELICOPTER')
+    expect(wrapper.get('label[for="model-wingspan"]').text()).toBe('Rotor diameter (mm)')
+    expect((sizeInput().element as HTMLInputElement).value).toBe('2400')
+    await wrapper.get('#model-type').setValue('OTHER')
+    expect(wrapper.get('label[for="model-wingspan"]').text()).toBe('Wingspan (mm)')
+    expect((sizeInput().element as HTMLInputElement).value).toBe('2400')
+    await wrapper.get('#model-type').setValue('HELICOPTER')
+    expect(wrapper.get('label[for="model-wingspan"]').text()).toBe('Rotor diameter (mm)')
+    expect(sizeInput().attributes()).toMatchObject({
+      id: 'model-wingspan', type: 'number', min: '1', max: '2147483647', step: '1',
+    })
+    expect(sizeInput().attributes('name')).toBeUndefined()
+    expect(sizeInput().attributes('required')).toBeUndefined()
+    mocks.createModel.mockClear()
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(mocks.createModel).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'HELICOPTER', wingspanMm: 2400,
+    }))
   })
 
   it('submits blank metadata as null and trims text and URL metadata', async () => {
@@ -631,7 +680,6 @@ describe('model detail and edit form', () => {
   it('exposes metadata fields in the edit dialog with labels, ids, and documented constraints', async () => {
     const detail = await openEdit()
     for (const [id, label] of [
-      ['edit-model-wingspan', 'Wingspan (mm)'],
       ['edit-model-length', 'Length (mm)'],
       ['edit-model-weight', 'Empty weight (g)'],
       ['edit-model-manufacturer', 'Manufacturer'],
@@ -640,6 +688,18 @@ describe('model detail and edit form', () => {
     ] as const) {
       expect(detail.get(`label[for="${id}"]`).text()).toBe(label)
       expect(detail.find(`#${id}`).exists()).toBe(true)
+    }
+    expect(detail.find('#edit-model-wingspan').exists()).toBe(true)
+    for (const [type, label] of [
+      ['PLANE', 'Wingspan (mm)'],
+      ['DRONE', 'Wingspan (mm)'],
+      ['OTHER', 'Wingspan (mm)'],
+      ['HELICOPTER', 'Rotor diameter (mm)'],
+    ] as const) {
+      mocks.getModel.mockResolvedValue({ ...model, type })
+      const labelled = await openEdit()
+      expect(labelled.get('label[for="edit-model-wingspan"]').text(), type).toBe(label)
+      labelled.unmount()
     }
     for (const id of ['edit-model-wingspan', 'edit-model-length']) {
       expect(detail.get(`#${id}`).attributes()).toMatchObject({
@@ -659,6 +719,35 @@ describe('model detail and edit form', () => {
     })
     expect(detail.get('#edit-model-notes').element.tagName).toBe('TEXTAREA')
     expect(detail.get('#edit-model-notes').attributes('maxlength')).toBe('2000')
+  })
+
+  it('relabels the edit size field for helicopters and saves the unchanged draft value', async () => {
+    mocks.getModel.mockResolvedValue(modelWithMetadata)
+    mocks.updateModel.mockClear()
+    mocks.updateModel.mockResolvedValue({ ...modelWithMetadata, type: 'HELICOPTER' })
+    const detail = await openEdit()
+    expect(detail.get('label[for="edit-model-wingspan"]').text()).toBe('Wingspan (mm)')
+    expect((detail.get('#edit-model-wingspan').element as HTMLInputElement).value).toBe('2400')
+    await detail.get('#edit-model-type').setValue('HELICOPTER')
+    expect(detail.get('label[for="edit-model-wingspan"]').text()).toBe('Rotor diameter (mm)')
+    expect((detail.get('#edit-model-wingspan').element as HTMLInputElement).value).toBe('2400')
+    await detail.get('#edit-model-type').setValue('OTHER')
+    expect(detail.get('label[for="edit-model-wingspan"]').text()).toBe('Wingspan (mm)')
+    expect((detail.get('#edit-model-wingspan').element as HTMLInputElement).value).toBe('2400')
+    await detail.get('#edit-model-type').setValue('HELICOPTER')
+    expect(detail.get('label[for="edit-model-wingspan"]').text()).toBe('Rotor diameter (mm)')
+    const sizeInput = detail.get('#edit-model-wingspan')
+    expect(sizeInput.attributes()).toMatchObject({
+      id: 'edit-model-wingspan', type: 'number', min: '1', max: '2147483647', step: '1',
+    })
+    expect(sizeInput.attributes('name')).toBeUndefined()
+    expect(sizeInput.attributes('required')).toBeUndefined()
+    await detail.get('[role="dialog"] form').trigger('submit')
+    await flushPromises()
+    expect(mocks.updateModel).toHaveBeenCalledWith(7, expect.objectContaining({
+      type: 'HELICOPTER', wingspanMm: 2400,
+    }))
+    detail.unmount()
   })
 
   it('prefills saved metadata and leaves null metadata blank in the edit dialog', async () => {
@@ -834,6 +923,32 @@ describe('model detail and edit form', () => {
       expect(detailCell(nulls, label)?.get('strong').text(), label).toBe('Not recorded')
     }
     expect(detailCell(nulls, 'Source URL')?.find('a').exists()).toBe(false)
+  })
+
+  it('labels the size detail cell by model type and keeps the value format', async () => {
+    for (const [type, label] of [
+      ['PLANE', 'Wingspan'],
+      ['DRONE', 'Wingspan'],
+      ['OTHER', 'Wingspan'],
+      ['HELICOPTER', 'Rotor diameter'],
+    ] as const) {
+      mocks.getModel.mockResolvedValue({ ...modelWithMetadata, type })
+      const detail = mount(ResourceDetailView, { global: { stubs: { RouterLink: linkStub } } })
+      mountedBatteryDetails.push(detail)
+      await flushPromises()
+      const cell = detailCell(detail, label)
+      expect(cell?.get('span').text().trim(), type).toBe(label)
+      expect(cell?.get('strong').text(), type).toBe('2400 mm')
+      const other = label === 'Wingspan' ? 'Rotor diameter' : 'Wingspan'
+      expect(detailCell(detail, other), `${type} ${other}`).toBeUndefined()
+    }
+
+    mocks.getModel.mockResolvedValue({ ...model, type: 'HELICOPTER', wingspanMm: null })
+    const empty = mount(ResourceDetailView, { global: { stubs: { RouterLink: linkStub } } })
+    mountedBatteryDetails.push(empty)
+    await flushPromises()
+    expect(detailCell(empty, 'Rotor diameter')?.get('strong').text()).toBe('Not recorded')
+    expect(detailCell(empty, 'Wingspan')).toBeUndefined()
   })
 })
 
