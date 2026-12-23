@@ -48,7 +48,7 @@
                 <option v-for="status in modelStatuses" :key="status" :value="status">{{ humanize(status) }}</option>
               </select>
             </FormField>
-            <FormField label="Wingspan (mm)" field-id="model-wingspan" :error="fieldErrors.wingspanMm">
+            <FormField :label="modelSizeLabel(form.type, { includeUnit: true })" field-id="model-wingspan" :error="fieldErrors.wingspanMm">
               <input id="model-wingspan" v-model.number="form.wingspanMm" class="form-control" type="number" min="1" max="2147483647" step="1" />
             </FormField>
             <FormField label="Length (mm)" field-id="model-length" :error="fieldErrors.lengthMm">
@@ -305,6 +305,7 @@ import { isMapLatitude, type MapCenter } from './airfieldMapGeometry'
 import { activeBatteriesForPilot, pilotsUserCanManage, toBatteryIds } from '../flights/flightRules'
 import { evaluateBatteryCombination } from '../flights/batteryCombination'
 import ModelImageField from './ModelImageField.vue'
+import { modelSizeLabel } from './modelSizeLabel'
 import { resourceLabels, type ResourceKind } from './resourceTypes'
 import { fetchAllPages } from './resourcePaging'
 

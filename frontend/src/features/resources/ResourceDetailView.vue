@@ -511,7 +511,7 @@
                   <option v-for="status in modelStatuses" :key="status" :value="status">{{ humanize(status) }}</option>
                 </select>
               </FormField>
-              <FormField label="Wingspan (mm)" field-id="edit-model-wingspan" :error="editFieldErrors.wingspanMm">
+              <FormField :label="modelSizeLabel(String(editDraft.type) as ModelType | '', { includeUnit: true })" field-id="edit-model-wingspan" :error="editFieldErrors.wingspanMm">
                 <input id="edit-model-wingspan" v-model="editDraft.wingspanMm" class="form-control" type="number" min="1" max="2147483647" step="1" />
               </FormField>
               <FormField label="Length (mm)" field-id="edit-model-length" :error="editFieldErrors.lengthMm">
@@ -628,6 +628,7 @@ import {
 } from '../batteries/batteryHealth'
 import MaintenanceHistoryItem from '../maintenance/MaintenanceHistoryItem.vue'
 import ModelImageField from './ModelImageField.vue'
+import { modelSizeLabel } from './modelSizeLabel'
 import { resourceLabels, type ResourceKind } from './resourceTypes'
 
 type DetailRecord = PilotResponse | ModelResponse | AirfieldResponse | FlightResponse | BatteryResponse
@@ -947,7 +948,7 @@ const detailFields = computed<DetailField[]>(() => {
     models: [['Pilots', (modelItem.pilots ?? []).map((pilot) => pilot.name).join(', ')],
       ['Type', humanize(String(item.type ?? 'OTHER'))], ['Build date', item.buildDate || 'Not recorded'],
       ['Battery guide', guideSummary(modelItem.batteryCompatibility)],
-      ['Wingspan', modelItem.wingspanMm == null ? 'Not recorded' : `${modelItem.wingspanMm} mm`],
+      [modelSizeLabel(modelItem.type), modelItem.wingspanMm == null ? 'Not recorded' : `${modelItem.wingspanMm} mm`],
       ['Length', modelItem.lengthMm == null ? 'Not recorded' : `${modelItem.lengthMm} mm`],
       ['Empty weight', modelItem.weightGrams == null ? 'Not recorded' : `${modelItem.weightGrams} g`],
       ['Manufacturer', modelItem.manufacturer ?? 'Not recorded'],
