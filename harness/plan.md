@@ -49,7 +49,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Bug-T21](tickets/done/Bug-T21.md) | done | Anchor generated username and email schema patterns | 2026-12-21 | 9994592 |
 | [Bug-T22](tickets/done/Bug-T22.md) | done | Constrain the flight-import preview mode to merge or replace | 2026-12-21 | 7780730 |
 | [Bug-T23](tickets/done/Bug-T23.md) | done | Include the battery-import pilot-ID bounds in OpenAPI | 2026-12-21 | 9220424 |
-| [Bug-T24](tickets/Bug-T24.md) | to-do | Use Rotor diameter for helicopter size |  |  |
+| [Bug-T24](tickets/done/Bug-T24.md) | done | Use Rotor diameter for helicopter size | 2026-12-23 |  |
 
 ### Development
 
