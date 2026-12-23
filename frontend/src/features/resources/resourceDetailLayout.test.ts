@@ -108,6 +108,8 @@ const pilot = {
 const model = {
   id: 102, name: 'Ridge Glider', pilots: [{ id: 101, name: 'Mara Feldner' }],
   buildDate: '2024-05-01', status: 'READY', type: 'PLANE', imageUrl: '/api/models/102/image',
+  wingspanMm: 2400, lengthMm: 1180, weightGrams: 1234.5, manufacturer: 'Glider Works',
+  sourceUrl: 'https://example.com/model?ref=1', notes: 'Line one\nLine two',
   batteryCompatibility: {
     minCells: 3, maxCells: 6, minCapacity: 2200, maxCapacity: 4400,
     minWeightGrams: 100, maxWeightGrams: 500,
@@ -573,9 +575,11 @@ describe('resource-detail-retained-management-controls', () => {
     await select.setValue('RETIRED')
     await flushPromises()
     expect(mocks.setStatus).toHaveBeenCalledWith(102, { status: 'RETIRED' })
-    const chip = wrapper.get('.detail-heading > .status-chip')
-    expect(chip.text()).toBe('Retired')
-    expect(chip.classes()).toContain('status-danger')
+    const badge = wrapper.get('.model-header-meta [aria-label="Status: Retired"]')
+    expect(badge.text()).toBe('Retired')
+    expect(badge.classes()).toContain('detail-badge')
+    expect(badge.classes()).not.toContain('status-danger')
+    expect(wrapper.find('.detail-heading .status-chip').exists()).toBe(false)
   })
 
   it('keeps the displayed status and shows the error when a quick status request fails', async () => {
@@ -585,10 +589,11 @@ describe('resource-detail-retained-management-controls', () => {
     await flushPromises()
     expect(mocks.setStatus).toHaveBeenCalledWith(102, { status: 'RETIRED' })
     expect(wrapper.get('[role="alert"]').text()).toContain('Model status was rejected')
-    expect(wrapper.find('.detail-heading > .status-chip').exists()).toBe(false)
+    expect(wrapper.find('.detail-heading .status-chip').exists()).toBe(false)
     await wrapper.get('[role="alert"] button').trigger('click')
     await flushPromises()
-    expect(wrapper.get('.detail-heading > .status-chip').text()).toBe('Ready')
+    expect(wrapper.get('.model-header-meta [aria-label="Status: Ready"]').text()).toBe('Ready')
+    expect(wrapper.find('.detail-heading .status-chip').exists()).toBe(false)
     expect((wrapper.get('#model-status-quick').element as HTMLSelectElement).value).toBe('READY')
   })
 
@@ -781,7 +786,9 @@ describe('resource-detail-battery-summary-layout', () => {
 
     mocks.role = 'ADMIN'
     const modelWrapper = await renderDetail('models', 102)
-    expect(modelWrapper.get('.detail-heading > .status-chip').text()).toBe('Ready')
+    expect(modelWrapper.get('.model-header-meta [aria-label="Status: Ready"]').text()).toBe('Ready')
+    expect(modelWrapper.find('.detail-heading .status-chip').exists()).toBe(false)
+    expect(modelWrapper.find('.detail-heading > .status-chip').exists()).toBe(false)
     expect(modelWrapper.find('.battery-header-meta').exists()).toBe(false)
     expect(modelWrapper.findAll('.detail-grid .detail-cell').some((cell) => cell.get('span').text().trim() === 'Pilots')).toBe(true)
     modelWrapper.unmount()
@@ -890,5 +897,153 @@ describe('resource-detail-battery-summary-layout', () => {
     expect(viewerWrapper.text()).not.toContain('Record charge')
     viewerWrapper.unmount()
     mocks.role = 'ADMIN'
+  })
+})
+
+describe('resource-detail-model-summary-layout', () => {
+  const badgeSummary = (wrapper: ReturnType<typeof mount>) =>
+    wrapper.findAll('.model-header-meta .detail-badge').map((badge) => ({
+      label: badge.attributes('aria-label'), text: badge.text(),
+    }))
+  const detailCells = (wrapper: ReturnType<typeof mount>) =>
+    wrapper.findAll('.detail-grid .detail-cell').map((cell) => ({
+      label: cell.get('span').text().trim(), value: cell.get('strong').text().trim(),
+    }))
+  const removedModelCells = ['Type', 'Build date', 'Wingspan', 'Rotor diameter', 'Manufacturer']
+
+  it('model-detail-badges-component renders the ordered header badges for every role with the reduced detail grid', async () => {
+    for (const role of ['ADMIN', 'PILOT', 'VIEWER'] as const) {
+      mocks.role = role
+      mocks.getModel.mockResolvedValue(model)
+      const wrapper = await renderDetail('models', 102)
+      const copy = wrapper.get('.detail-title-copy')
+      const meta = copy.get('.model-header-meta')
+      const subtitle = copy.get('h1 + p')
+      expect(copy.element.contains(meta.element)).toBe(true)
+      const children = [...copy.element.children]
+      expect(children.indexOf(meta.element), role).toBeGreaterThan(children.indexOf(subtitle.element))
+      expect(children.slice(children.indexOf(subtitle.element) + 1, children.indexOf(meta.element))
+        .every((child) => child.classList.contains('detail-edit-slot')), role).toBe(true)
+      expect(badgeSummary(wrapper)).toEqual([
+        { label: 'Type: Plane', text: 'Plane' },
+        { label: 'Wingspan: 2400 mm', text: '2400 mm' },
+        { label: 'Status: Ready', text: 'Ready' },
+        { label: 'Build date: 2024-05-01', text: '2024-05-01' },
+        { label: 'Manufacturer: Glider Works', text: 'Glider Works' },
+      ])
+      expect(wrapper.find('.detail-heading .status-chip').exists()).toBe(false)
+      expect(wrapper.find('.detail-heading > .status-chip').exists()).toBe(false)
+      const cells = detailCells(wrapper)
+      expect(cells.map((cell) => cell.label)).toEqual([
+        'Pilots', 'Battery guide', 'Length', 'Empty weight', 'Source URL', 'Notes',
+      ])
+      for (const label of removedModelCells) {
+        expect(cells.some((cell) => cell.label === label), `${role} ${label}`).toBe(false)
+      }
+      expect(cells.find((cell) => cell.label === 'Length')?.value).toBe('1180 mm')
+      expect(cells.find((cell) => cell.label === 'Empty weight')?.value).toBe('1234.5 g')
+      const sourceCell = wrapper.findAll('.detail-grid .detail-cell')
+        .find((cell) => cell.get('span').text().trim() === 'Source URL')
+      const link = sourceCell!.get('a')
+      expect(link.text()).toBe('https://example.com/model?ref=1')
+      expect(link.attributes('target')).toBe('_blank')
+      expect(link.attributes('rel')).toBe('noopener noreferrer')
+      expect(cells.find((cell) => cell.label === 'Notes')?.value).toBe('Line one\nLine two')
+      expect(editButton(wrapper).exists()).toBe(role !== 'VIEWER')
+      if (role !== 'VIEWER') {
+        expect(editButton(wrapper).attributes('aria-label')).toBe('Edit details')
+        expect(wrapper.get('#detail-edit-tooltip').text()).toBe('Edit details')
+      }
+      wrapper.unmount()
+    }
+    mocks.role = 'ADMIN'
+  })
+
+  it('model-detail-badges-component renders distinct decorative type icons, defaults absent types to Other, and shows type-dependent size wording', async () => {
+    const iconSignatures = new Set<string>()
+    for (const [type, label] of [
+      ['PLANE', 'Plane'], ['HELICOPTER', 'Helicopter'], ['DRONE', 'Drone'], ['OTHER', 'Other'],
+    ] as const) {
+      mocks.getModel.mockResolvedValue({ ...model, type })
+      const wrapper = await renderDetail('models', 102)
+      const typeBadge = wrapper.get('.model-header-meta .detail-badge')
+      expect(typeBadge.attributes('aria-label')).toBe(`Type: ${label}`)
+      expect(typeBadge.text()).toBe(label)
+      const icons = typeBadge.findAll('svg')
+      expect(icons, type).toHaveLength(1)
+      expect(icons[0].attributes('aria-hidden'), type).toBe('true')
+      iconSignatures.add(icons[0].html())
+      const sizeLabel = type === 'HELICOPTER' ? 'Rotor diameter' : 'Wingspan'
+      const sizeBadge = wrapper.get('.model-header-meta .detail-badge:nth-child(2)')
+      expect(sizeBadge.attributes('aria-label')).toBe(`${sizeLabel}: 2400 mm`)
+      expect(sizeBadge.text()).toBe('2400 mm')
+      expect(wrapper.find('.detail-grid').text()).not.toContain('2400 mm')
+      wrapper.unmount()
+    }
+    expect(iconSignatures.size).toBe(4)
+
+    mocks.getModel.mockResolvedValue({ ...model, type: undefined } as unknown as typeof model)
+    const absent = await renderDetail('models', 102)
+    expect(absent.get('.model-header-meta .detail-badge').attributes('aria-label')).toBe('Type: Other')
+    expect(absent.get('.model-header-meta .detail-badge').text()).toBe('Other')
+    absent.unmount()
+
+    for (const type of ['PLANE', 'HELICOPTER'] as const) {
+      for (const wingspanMm of [2400, null] as const) {
+        mocks.getModel.mockResolvedValue({ ...model, type, wingspanMm })
+        const wrapper = await renderDetail('models', 102)
+        const sizeLabel = type === 'HELICOPTER' ? 'Rotor diameter' : 'Wingspan'
+        const value = wingspanMm == null ? 'Not recorded' : `${wingspanMm} mm`
+        const badge = wrapper.get('.model-header-meta .detail-badge:nth-child(2)')
+        expect(badge.attributes('aria-label')).toBe(`${sizeLabel}: ${value}`)
+        expect(badge.text()).toBe(value)
+        wrapper.unmount()
+      }
+    }
+    mocks.getModel.mockResolvedValue(model)
+  })
+
+  it('model-detail-badges-component renders all five statuses with neutral badges and Not recorded fallbacks', async () => {
+    for (const [status, label] of [
+      ['BUILDING', 'Building'], ['READY', 'Ready'], ['MAINTENANCE_NEEDED', 'Maintenance Needed'],
+      ['CRASHED', 'Crashed'], ['RETIRED', 'Retired'],
+    ] as const) {
+      mocks.getModel.mockResolvedValue({ ...model, status })
+      const wrapper = await renderDetail('models', 102)
+      const badge = wrapper.get('.model-header-meta .detail-badge:nth-child(3)')
+      expect(badge.attributes('aria-label')).toBe(`Status: ${label}`)
+      expect(badge.text()).toBe(label)
+      expect(badge.classes()).toContain('detail-badge')
+      expect(badge.classes()).not.toContain('status-warning')
+      expect(badge.classes()).not.toContain('status-danger')
+      expect(badge.find('svg').exists()).toBe(false)
+      wrapper.unmount()
+    }
+
+    mocks.getModel.mockResolvedValue({
+      ...model, buildDate: null, manufacturer: null, wingspanMm: null, lengthMm: null,
+      weightGrams: null, sourceUrl: null, notes: null,
+    })
+    const nulls = await renderDetail('models', 102)
+    expect(badgeSummary(nulls)).toEqual([
+      { label: 'Type: Plane', text: 'Plane' },
+      { label: 'Wingspan: Not recorded', text: 'Not recorded' },
+      { label: 'Status: Ready', text: 'Ready' },
+      { label: 'Build date: Not recorded', text: 'Not recorded' },
+      { label: 'Manufacturer: Not recorded', text: 'Not recorded' },
+    ])
+    const cells = detailCells(nulls)
+    expect(cells.map((cell) => cell.label)).toEqual([
+      'Pilots', 'Battery guide', 'Length', 'Empty weight', 'Source URL', 'Notes',
+    ])
+    for (const cell of cells.filter((item) => ['Length', 'Empty weight', 'Source URL', 'Notes'].includes(item.label))) {
+      expect(cell.value, cell.label).toBe('Not recorded')
+    }
+    expect(nulls.findAll('.detail-grid .detail-cell a')).toHaveLength(0)
+    for (const label of removedModelCells) {
+      expect(cells.some((cell) => cell.label === label), label).toBe(false)
+    }
+    nulls.unmount()
+    mocks.getModel.mockResolvedValue(model)
   })
 })

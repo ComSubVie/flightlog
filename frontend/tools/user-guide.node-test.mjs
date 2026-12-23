@@ -1295,7 +1295,7 @@ test("capture inventory is deterministic and role-specific Airfields views stay 
       { name: "admin-data-transfer-desktop", crop: [".backup-warning"] },
       {
         name: "admin-model-record",
-        crop: [".detail-heading .status-chip", ".detail-grid"],
+        crop: [".model-header-meta", ".detail-grid"],
       },
       {
         name: "admin-battery-record",
