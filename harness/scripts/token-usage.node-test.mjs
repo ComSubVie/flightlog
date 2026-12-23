@@ -153,8 +153,10 @@ function toolExecutionStart({ id = autoId("tx"), agentId, toolCallId, parentId }
   return event;
 }
 
-function userMessage({ id = autoId("um"), interactionId, content = "" }) {
-  return { type: "user.message", id, data: { interactionId, content } };
+function userMessage({ id = autoId("um"), interactionId, content = "", agentId }) {
+  const event = { type: "user.message", id, data: { interactionId, content } };
+  if (agentId !== undefined) event.agentId = agentId;
+  return event;
 }
 
 function mainInteractionEvents({
@@ -1568,6 +1570,188 @@ test("final-response-and-completeness", () => {
   );
   assertFailure(
     run(["report", "--session", noFinalSubLog, "--interaction", "x"]),
+  );
+});
+
+test("subagent-continuation-after-completion", () => {
+  const dir = tmpDir();
+
+  const buildLog = ({
+    name,
+    continuation = [],
+    completionTotal = 60,
+    closeMain = true,
+  }) => {
+    const events = [sessionStart()];
+    const mainStart = turnStart({ turnId: 0, interactionId: "cont" });
+    events.push(mainStart);
+    events.push(
+      usageEvent({
+        parentId: mainStart.id,
+        source: "src-main",
+        usageId: `${name}-m1`,
+        sequence: 0,
+        input: 10,
+        output: 2,
+      }),
+    );
+    const toolMessage = assistantMessage({
+      turnId: 0,
+      toolRequests: [{ name: "task" }],
+      content: "dispatch subagent",
+    });
+    events.push(toolMessage);
+    events.push(
+      toolExecutionStart({ toolCallId: "tc-1", parentId: toolMessage.id }),
+    );
+    events.push(subagentStarted({ agentId: "sub-1", toolCallId: "tc-1" }));
+    const subStart = turnStart({
+      turnId: 0,
+      interactionId: "cont",
+      agentId: "sub-1",
+      parentToolCallId: "tc-1",
+    });
+    events.push(subStart);
+    events.push(
+      usageEvent({
+        parentId: subStart.id,
+        agentId: "sub-1",
+        source: "src-sub",
+        usageId: `${name}-s1`,
+        sequence: 0,
+        input: 50,
+        output: 10,
+      }),
+    );
+    events.push(
+      assistantMessage({ turnId: 0, agentId: "sub-1", toolRequests: [] }),
+    );
+    events.push(turnEnd({ turnId: 0, agentId: "sub-1" }));
+    events.push(
+      subagentCompleted({
+        agentId: "sub-1",
+        toolCallId: "tc-1",
+        totalTokens: completionTotal,
+      }),
+    );
+    events.push(...continuation);
+    if (closeMain) {
+      events.push(assistantMessage({ turnId: 0, toolRequests: [] }));
+      events.push(turnEnd({ turnId: 0 }));
+    }
+    return writeEvents(dir, `${name}.jsonl`, events);
+  };
+
+  const continuationEvents = ({ includeFinal = true, pendingMessage = false } = {}) => {
+    const events = [];
+    events.push(
+      userMessage({
+        interactionId: "cont",
+        content: "correction follow-up",
+        agentId: "sub-1",
+      }),
+    );
+    const start = turnStart({
+      turnId: 0,
+      interactionId: "cont",
+      agentId: "sub-1",
+      parentToolCallId: "tc-1",
+    });
+    events.push(start);
+    events.push(
+      usageEvent({
+        parentId: start.id,
+        agentId: "sub-1",
+        source: "src-sub",
+        usageId: "cont-s2",
+        sequence: 1,
+        input: 20,
+        output: 5,
+      }),
+    );
+    if (includeFinal) {
+      events.push(
+        assistantMessage({ turnId: 0, agentId: "sub-1", toolRequests: [] }),
+      );
+    }
+    events.push(turnEnd({ turnId: 0, agentId: "sub-1" }));
+    if (pendingMessage) {
+      events.push(
+        userMessage({
+          interactionId: "cont",
+          content: "unanswered follow-up",
+          agentId: "sub-1",
+        }),
+      );
+    }
+    return events;
+  };
+
+  const okLog = buildLog({
+    name: "ok-continuation",
+    continuation: continuationEvents(),
+  });
+  const interactionReport = assertSuccess(
+    run(["report", "--session", okLog, "--interaction", "cont"]),
+  );
+  assert.equal(interactionReport.requestCount, 3);
+  assert.equal(interactionReport.totalTokens, 12 + 60 + 25);
+  const continuationRequest = interactionReport.requests.find(
+    (request) => request.usageId === "cont-s2",
+  );
+  assert.equal(continuationRequest.agentId, "sub-1");
+
+  const agentReport = assertSuccess(
+    run(["report", "--session", okLog, "--agent", "sub-1"]),
+  );
+  assert.equal(agentReport.requestCount, 2);
+  assert.equal(agentReport.totalTokens, 60 + 25);
+
+  const openLog = buildLog({
+    name: "open-continuation",
+    continuation: continuationEvents().filter(
+      (event) => event.type !== "assistant.turn_end",
+    ),
+  });
+  assertFailure(run(["report", "--session", openLog, "--interaction", "cont"]));
+
+  const noFinalLog = buildLog({
+    name: "no-final-continuation",
+    continuation: continuationEvents({ includeFinal: false }),
+  });
+  assertFailure(
+    run(["report", "--session", noFinalLog, "--interaction", "cont"]),
+  );
+
+  const pendingLog = buildLog({
+    name: "pending-message-continuation",
+    continuation: continuationEvents({ pendingMessage: true }),
+  });
+  assertFailure(
+    run(["report", "--session", pendingLog, "--interaction", "cont"]),
+  );
+
+  const totalMismatchLog = buildLog({
+    name: "total-mismatch-continuation",
+    continuation: continuationEvents(),
+    completionTotal: 85,
+  });
+  assertFailure(
+    run(["report", "--session", totalMismatchLog, "--interaction", "cont"]),
+  );
+
+  const messageOnlyLog = buildLog({
+    name: "message-only-continuation",
+    continuation: [
+      userMessage({
+        interactionId: "cont",
+        content: "no turn yet",
+        agentId: "sub-1",
+      }),
+    ],
+  });
+  assertFailure(
+    run(["report", "--session", messageOnlyLog, "--interaction", "cont"]),
   );
 });
 

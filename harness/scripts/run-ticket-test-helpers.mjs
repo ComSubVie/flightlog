@@ -248,15 +248,24 @@ export function toolEventStamp() {
 export function recordToolPassEvents(fx, run, number, sha, verdict = "pass") {
   const handoff = `${run}/handoff-${number}.md`;
   const evaluation = `${run}/evaluation-${number}.md`;
+  const logPath = path.join(fx, `${run}/run.log`);
+  const current = fs.readFileSync(logPath, "utf8");
+  const commitPattern = new RegExp(
+    `^- (\\S+) implementation committed ${sha}\\b[^\\n]*$`,
+    "m",
+  );
+  const commitMatch = commitPattern.exec(current);
+  assert.ok(commitMatch, `run log lacks the implementation commit for ${sha}`);
+  const dispatchLine = `- ${commitMatch[1]} Implementor dispatched pass ${number}; ticket harness/tickets/Dev-T1.md; handoff ${handoff}`;
+  const withDispatch = current.replace(commitPattern, `${dispatchLine}\n$&`);
   const lines = [
-    `- ${toolEventStamp()} Implementor dispatched pass ${number}; ticket harness/tickets/Dev-T1.md; handoff ${handoff}`,
     `- ${toolEventStamp()} Implementor returned pass ${number} commit ${sha}; handoff ${handoff}`,
     `- ${toolEventStamp()} handoff-completeness gate pass ${number}: java harness/gates/handoff-complete.java ${handoff}; exit 0; OK: handoff note complete`,
     `- ${toolEventStamp()} commit-scope gate pass ${number}: java harness/gates/commit-scope.java ${run}/changed-paths-${number}.txt ${run}/allowances.txt; exit 0; OK: commit scope clean`,
     `- ${toolEventStamp()} Evaluator dispatched pass ${number}; revision tally ${number - 1}/3; artifact ${evaluation}`,
     `- ${toolEventStamp()} Evaluator verdict ${verdict} pass ${number}; artifact ${evaluation}`,
   ];
-  fs.appendFileSync(path.join(fx, `${run}/run.log`), `${lines.join("\n")}\n`);
+  fs.writeFileSync(logPath, `${withDispatch}${lines.join("\n")}\n`);
 }
 
 export function committedFullRun({

@@ -49,7 +49,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Bug-T21](tickets/done/Bug-T21.md) | done | Anchor generated username and email schema patterns | 2026-12-21 | 9994592 |
 | [Bug-T22](tickets/done/Bug-T22.md) | done | Constrain the flight-import preview mode to merge or replace | 2026-12-21 | 7780730 |
 | [Bug-T23](tickets/done/Bug-T23.md) | done | Include the battery-import pilot-ID bounds in OpenAPI | 2026-12-21 | 9220424 |
-| [Bug-T24](tickets/done/Bug-T24.md) | done | Use Rotor diameter for helicopter size | 2026-12-23 |  |
+| [Bug-T24](tickets/done/Bug-T24.md) | done | Use Rotor diameter for helicopter size | 2026-12-23 | 11382374 |
 
 ### Development
 
@@ -147,9 +147,9 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Feature-T38](tickets/done/Feature-T38.md) | done | Show battery health and per-battery charts on the battery detail page | 2026-12-20 | 66251507 |
 | [Feature-T39](tickets/done/Feature-T39.md) | done | Show all-battery health charts in full-width tabs | 2026-12-20 | 31098988 |
 | [Feature-T40](tickets/done/Feature-T40.md) | done | Record optional model metadata | 2026-12-22 | 75511190 |
-| [Feature-T41](tickets/done/Feature-T41.md) | done | Add a retired model status | 2026-12-23 |  |
-| [Feature-T42](tickets/done/Feature-T42.md) | done | Search and filter the models register | 2026-12-23 |  |
-| [Feature-T43](tickets/done/Feature-T43.md) | done | Show model summary badges in the detail header | 2026-12-23 |  |
+| [Feature-T41](tickets/done/Feature-T41.md) | done | Add a retired model status | 2026-12-23 | 24919137 |
+| [Feature-T42](tickets/done/Feature-T42.md) | done | Search and filter the models register | 2026-12-23 | 82104260 |
+| [Feature-T43](tickets/done/Feature-T43.md) | done | Show model summary badges in the detail header | 2026-12-23 | 28543847 |
 
 ### Optimizations
 
@@ -242,9 +242,9 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 
 | Group         | Recorded tickets | Tokens     |
 | ------------- | ---------------- | ---------- |
-| Bugs          | 7                | 127525895  |
+| Bugs          | 8                | 138908269  |
 | Development   | 18               | 315310589  |
-| Features      | 13               | 994787258  |
+| Features      | 16               | 1130354502 |
 | Optimizations | 3                | 52345683   |
 | Agents        | 31               | 491240229  |
-| Total         | 72               | 1981209654 |
+| Total         | 76               | 2128159272 |

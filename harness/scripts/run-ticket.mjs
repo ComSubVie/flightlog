@@ -2096,6 +2096,7 @@ function toolRecordCheck(arg) {
             text,
           ),
       );
+      const dispatchIndex = cursor;
       requireAfter(
         "an Implementor returned pass commit bullet matching the implementation SHA",
         (text) =>
@@ -2130,6 +2131,20 @@ function toolRecordCheck(arg) {
       if (pass.verdict && pass.verdict !== verdict) {
         die(
           `tool-managed pass ${pass.number} Evaluator verdict bullet conflicts with the recorded verdict`,
+        );
+      }
+      const commitIndex = eligibleEvents.findIndex((event) =>
+        new RegExp(
+          `\\bimplementation committed ${pass.implementationSha}\\b`,
+        ).test(event.text),
+      );
+      if (
+        commitIndex === -1 ||
+        commitIndex < dispatchIndex ||
+        eligibleEvents[dispatchIndex].time > eligibleEvents[commitIndex].time
+      ) {
+        die(
+          `tool-managed run log requires the Implementor dispatched pass ${pass.number} bullet before implementation committed ${pass.implementationSha}`,
         );
       }
       passVerdicts.set(pass.number, verdict);

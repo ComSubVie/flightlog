@@ -151,6 +151,7 @@ function processSessionFile(filePath, fileIndex) {
   const turnsByAgent = new Map();
   const mainTurnsByInteraction = new Map();
   const userMessageOrders = new Map();
+  const userMessageOrdersByAgent = new Map();
   const subagents = new Map();
   const subagentByToolCall = new Map();
   const toolExecs = new Map();
@@ -306,12 +307,8 @@ function processSessionFile(filePath, fileIndex) {
           );
         }
         if (agentKey !== "main") {
-          const sub = subagents.get(agentKey);
-          if (!sub) {
+          if (!subagents.has(agentKey)) {
             at(`session.usage_record for unknown subagent ${agentDisplay(agentKey)}`);
-          }
-          if (sub.completed) {
-            at(`session.usage_record after subagent completion for ${agentDisplay(agentKey)}`);
           }
         }
         agentUsageSum.set(
@@ -365,9 +362,6 @@ function processSessionFile(filePath, fileIndex) {
           const sub = subagents.get(agentKey);
           if (!sub) {
             at(`assistant.turn_start for unknown subagent ${agentDisplay(agentKey)}`);
-          }
-          if (sub.completed) {
-            at(`assistant.turn_start after subagent completion for ${agentDisplay(agentKey)}`);
           }
           if (data.parentToolCallId !== sub.toolCallId) {
             at(
@@ -625,6 +619,11 @@ function processSessionFile(filePath, fileIndex) {
             userMessageOrders.set(data.interactionId, []);
           }
           userMessageOrders.get(data.interactionId).push(order);
+        } else if (agentKey !== "main") {
+          if (!userMessageOrdersByAgent.has(agentKey)) {
+            userMessageOrdersByAgent.set(agentKey, []);
+          }
+          userMessageOrdersByAgent.get(agentKey).push(order);
         }
         break;
       }
@@ -676,6 +675,36 @@ function processSessionFile(filePath, fileIndex) {
   for (const sub of subagents.values()) {
     if (!sub.completed) {
       fail(`${filePath}: subagent ${sub.agentId} has no subagent.completed`);
+    }
+    const continuationTurns = (turnsByAgent.get(sub.agentKey) || []).filter(
+      (turn) => turn.startOrder > sub.completedOrder,
+    );
+    const pendingMessages = (
+      userMessageOrdersByAgent.get(sub.agentKey) || []
+    ).filter((order) => order > sub.completedOrder);
+    if (continuationTurns.length === 0 && pendingMessages.length === 0) {
+      continue;
+    }
+    if (continuationTurns.some((turn) => !turn.closed)) {
+      fail(
+        `${filePath}: subagent continuation for agent ${sub.agentId} has an open turn`,
+      );
+    }
+    if (continuationTurns.length === 0) {
+      fail(
+        `${filePath}: subagent continuation for agent ${sub.agentId} has no completed turn`,
+      );
+    }
+    const lastTurn = continuationTurns[continuationTurns.length - 1];
+    if (!lastTurn.finalResponsePersisted) {
+      fail(
+        `${filePath}: subagent continuation for agent ${sub.agentId} has no persisted final response`,
+      );
+    }
+    if (pendingMessages.some((order) => order > lastTurn.endOrder)) {
+      fail(
+        `${filePath}: subagent continuation for agent ${sub.agentId} has an incomplete continuation`,
+      );
     }
   }
   if (openCompactions.size > 0) {

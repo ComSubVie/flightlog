@@ -356,6 +356,16 @@ test("tool record check validates ordered Orchestrator event bullets", () => {
   const movedDispatch =
     `${without(/Implementor dispatched pass 1/).trimEnd()}\n` +
     `- 2099-01-01T00:00:00+00:00 ${textOf(dispatched)}\n`;
+  const commit = eventLine(/implementation committed/);
+  const commitStamp = commit.split(" ")[1];
+  const dispatchAfterCommit = lines
+    .filter((line) => !/Implementor dispatched pass 1/.test(line))
+    .flatMap((line) =>
+      line === commit
+        ? [line, `- ${commitStamp} ${textOf(dispatched)}`]
+        : [line],
+    )
+    .join("\n");
   const lateGates =
     `${without(/(?:handoff-completeness|commit-scope) gate pass 1/).trimEnd()}\n` +
     `- 2099-01-01T00:00:00+00:00 ${textOf(handoffGate)}\n` +
@@ -366,6 +376,10 @@ test("tool record check validates ordered Orchestrator event bullets", () => {
   const cases = [
     [without(/Implementor dispatched pass 1/), /Implementor dispatched pass bullet/],
     [movedDispatch, /Implementor returned pass commit bullet/],
+    [
+      dispatchAfterCommit,
+      /Implementor dispatched pass 1 bullet before implementation committed/,
+    ],
     [without(/Implementor returned pass 1 commit/), /Implementor returned pass commit bullet/],
     [
       original.replace(
