@@ -49,6 +49,8 @@ Create a model before recording flights for it. Choose the pilot it belongs to; 
 3. Open the saved model and select the **Edit details** icon to open the **Edit model** dialog. Update the fields you need, select **Save changes**, and confirm the dialog closes and the refreshed record shows the saved details.
 4. Use **Change status** on the model record to choose a new status. Confirm the refreshed status chip shows the selection.
 
+**Retired** is available for a model that is no longer in the hangar; a retired model stays readable and editable.
+
 {{capture:admin-model-create-form|ADMIN Models workspace with the Add Model form open and synthetic pilot, name, type, and status visible before saving.}}
 
 {{capture:admin-model-edit-form|ADMIN model record context with the Edit model dialog open and updated synthetic model details visible before saving.}}

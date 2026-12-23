@@ -712,7 +712,7 @@ const maintenanceDraft = reactive({ date: new Date().toISOString().slice(0, 10),
 const chargeDraft = reactive({ chargedAt: toLocalInput(new Date()), capacityCharged: 0,
   cellVoltages: [] as string[], cellResistances: [] as string[] })
 const chargeErrors = reactive<Record<string, string>>({})
-const modelStatuses: ModelStatus[] = ['BUILDING', 'READY', 'MAINTENANCE_NEEDED', 'CRASHED']
+const modelStatuses: ModelStatus[] = ['BUILDING', 'READY', 'MAINTENANCE_NEEDED', 'CRASHED', 'RETIRED']
 const modelTypes: ModelType[] = ['PLANE', 'HELICOPTER', 'DRONE', 'OTHER']
 const imageVersion = ref(0)
 const recordImageUrl = computed(() => kind.value === 'models' ? (record.value as ModelResponse | null)?.imageUrl

@@ -4,5 +4,6 @@ public enum ModelStatus {
     BUILDING,
     READY,
     MAINTENANCE_NEEDED,
-    CRASHED
+    CRASHED,
+    RETIRED
 }

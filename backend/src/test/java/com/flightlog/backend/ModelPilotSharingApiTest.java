@@ -404,6 +404,109 @@ class ModelPilotSharingApiTest {
     }
 
     @Test
+    void retiredModelStatusApiKeepsAuditTransitionsAndAuthorization() throws Exception {
+        String admin = loginAdmin();
+        Registered manager = registerUser();
+        Registered unrelated = registerUser();
+        long pilot = createPilot(admin, "Retired status pilot");
+        long unrelatedPilot = createPilot(admin, "Unrelated retired status pilot");
+        assignManager(admin, pilot, manager.userId());
+        assignManager(admin, unrelatedPilot, unrelated.userId());
+
+        String adminCreated = mockMvc.perform(json(post("/api/models"), admin)
+                        .content("{\"pilotId\":" + pilot + ",\"name\":\"Admin retired model\","
+                                + "\"status\":\"RETIRED\",\"type\":\"PLANE\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("RETIRED"))
+                .andReturn().getResponse().getContentAsString();
+        long adminRetiredId = id(adminCreated);
+        assertAuditEntry(admin, adminRetiredId, "MODEL_CREATED", "Model created", "test-admin");
+
+        String managerCreated = mockMvc.perform(json(post("/api/models"), manager.token())
+                        .content("{\"pilotId\":" + pilot + ",\"name\":\"Manager retired model\","
+                                + "\"status\":\"RETIRED\",\"type\":\"DRONE\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("RETIRED"))
+                .andReturn().getResponse().getContentAsString();
+        long managerRetiredId = id(managerCreated);
+        assertAuditEntry(admin, managerRetiredId, "MODEL_CREATED", "Model created", manager.username());
+
+        long adminUpdateId = createModel(admin, pilot, "Admin update model", "PLANE");
+        mockMvc.perform(json(put("/api/models/{id}", adminUpdateId), admin)
+                        .content("{\"name\":\"Admin updated retired\",\"status\":\"RETIRED\",\"type\":\"PLANE\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("RETIRED"));
+        assertAuditEntry(admin, adminUpdateId, "MODEL_UPDATED", "Model updated", "test-admin");
+
+        long managerUpdateId = createModel(admin, pilot, "Manager update model", "OTHER");
+        mockMvc.perform(json(put("/api/models/{id}", managerUpdateId), manager.token())
+                        .content("{\"name\":\"Manager updated retired\",\"status\":\"RETIRED\",\"type\":\"OTHER\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("RETIRED"));
+        assertAuditEntry(admin, managerUpdateId, "MODEL_UPDATED", "Model updated", manager.username());
+
+        long statusModelId = createModel(admin, pilot, "Status transition model", "HELICOPTER");
+        mockMvc.perform(json(patch("/api/models/{id}/status", statusModelId), admin)
+                        .content("{\"status\":\"RETIRED\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("RETIRED"));
+        assertAuditEntry(admin, statusModelId, "MODEL_STATUS_CHANGED",
+                "Model status changed to RETIRED", "test-admin");
+        for (String nextStatus : List.of("READY", "BUILDING", "MAINTENANCE_NEEDED", "CRASHED")) {
+            mockMvc.perform(json(patch("/api/models/{id}/status", statusModelId), manager.token())
+                            .content("{\"status\":\"" + nextStatus + "\"}"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.status").value(nextStatus));
+            assertAuditEntry(admin, statusModelId, "MODEL_STATUS_CHANGED",
+                    "Model status changed to " + nextStatus, manager.username());
+            mockMvc.perform(json(patch("/api/models/{id}/status", statusModelId), manager.token())
+                            .content("{\"status\":\"RETIRED\"}"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("RETIRED"));
+            assertAuditEntry(admin, statusModelId, "MODEL_STATUS_CHANGED",
+                    "Model status changed to RETIRED", manager.username());
+        }
+
+        String beforeDenied = getModel(admin, adminRetiredId);
+        List<?> auditBeforeDenied = auditEntries(admin, adminRetiredId);
+        long totalBeforeDenied = total(get("/api/models"), admin);
+        mockMvc.perform(json(post("/api/models"), unrelated.token())
+                        .content("{\"pilotId\":" + pilot + ",\"name\":\"Unrelated retired create\","
+                                + "\"status\":\"RETIRED\",\"type\":\"PLANE\"}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(json(put("/api/models/{id}", adminRetiredId), unrelated.token())
+                        .content("{\"name\":\"Unrelated update\",\"status\":\"RETIRED\",\"type\":\"PLANE\"}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(json(patch("/api/models/{id}/status", adminRetiredId), unrelated.token())
+                        .content("{\"status\":\"READY\"}"))
+                .andExpect(status().isForbidden());
+        assertEquals(beforeDenied, getModel(admin, adminRetiredId));
+        assertEquals(auditBeforeDenied, auditEntries(admin, adminRetiredId));
+        assertEquals(totalBeforeDenied, total(get("/api/models"), admin));
+
+        String beforeInvalid = getModel(admin, adminRetiredId);
+        List<?> auditBeforeInvalid = auditEntries(admin, adminRetiredId);
+        long totalBeforeInvalid = total(get("/api/models"), admin);
+        assertStandardBadRequest(json(post("/api/models"), admin)
+                        .content("{\"pilotId\":" + pilot + ",\"name\":\"Invalid create\","
+                                + "\"status\":\"FLYING\",\"type\":\"PLANE\"}"),
+                "Request could not be parsed", false);
+        assertStandardBadRequest(json(post("/api/models"), admin)
+                        .content("{\"pilotId\":" + pilot + ",\"name\":\"Missing create\",\"type\":\"PLANE\"}"),
+                "Request validation failed", true);
+        assertStandardBadRequest(json(put("/api/models/{id}", adminRetiredId), admin)
+                        .content("{\"name\":\"Invalid update\",\"status\":\"FLYING\",\"type\":\"PLANE\"}"),
+                "Request could not be parsed", false);
+        assertStandardBadRequest(json(put("/api/models/{id}", adminRetiredId), admin)
+                        .content("{\"name\":\"Missing update\",\"type\":\"PLANE\"}"),
+                "Request validation failed", true);
+        assertStandardBadRequest(json(patch("/api/models/{id}/status", adminRetiredId), admin)
+                        .content("{\"status\":\"FLYING\"}"),
+                "Request could not be parsed", false);
+        assertStandardBadRequest(json(patch("/api/models/{id}/status", adminRetiredId), admin)
+                        .content("{}"),
+                "Request validation failed", true);
+        assertEquals(beforeInvalid, getModel(admin, adminRetiredId));
+        assertEquals(auditBeforeInvalid, auditEntries(admin, adminRetiredId));
+        assertEquals(totalBeforeInvalid, total(get("/api/models"), admin));
+    }
+
+    @Test
     void flightsRequireModelAssociationWithActualPilot() throws Exception {
         String admin = loginAdmin();
         Registered managerA = registerUser();
@@ -1263,6 +1366,30 @@ class ModelPilotSharingApiTest {
         List<?> entries = auditEntries(token, modelId);
         assertTrue(entries.stream().map(entry -> (Map<?, ?>) entry)
                 .anyMatch(entry -> action.equals(entry.get("action")) && actor.equals(entry.get("actorUsername"))));
+    }
+
+    private void assertAuditEntry(String token, long modelId, String action, String summary, String actor)
+            throws Exception {
+        List<?> entries = auditEntries(token, modelId);
+        assertTrue(entries.stream().map(entry -> (Map<?, ?>) entry)
+                        .anyMatch(entry -> action.equals(entry.get("action"))
+                                && summary.equals(entry.get("summary"))
+                                && actor.equals(entry.get("actorUsername"))),
+                "Missing audit entry " + action + " / " + summary + " / " + actor);
+    }
+
+    private void assertStandardBadRequest(MockHttpServletRequestBuilder request, String expectedMessage,
+            boolean expectsStatusFieldError) throws Exception {
+        var result = mockMvc.perform(request)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.timestamp").isString())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.error").value("Bad Request"))
+                .andExpect(jsonPath("$.message").value(expectedMessage))
+                .andExpect(jsonPath("$.fieldErrors").isMap());
+        if (expectsStatusFieldError) {
+            result.andExpect(jsonPath("$.fieldErrors.status").exists());
+        }
     }
 
     private List<Long> modelIds(String token) throws Exception {
