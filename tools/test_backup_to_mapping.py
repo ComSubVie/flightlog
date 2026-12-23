@@ -146,6 +146,10 @@ class BackupToMappingTest(unittest.TestCase):
             env=ENV,
         )
 
+    def read_bytes(self, path):
+        with open(path, "rb") as handle:
+            return handle.read()
+
     def assert_fatal(self, result, output_path=None):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertTrue(result.stderr.startswith("error: "), result.stderr)
@@ -478,6 +482,7 @@ class BackupToMappingTest(unittest.TestCase):
             "--output",
             "--default-pilot",
             "--papa-pilot",
+            "--update",
         ):
             self.assertIn(option, help_result.stdout)
         self.assert_fatal(
@@ -488,6 +493,353 @@ class BackupToMappingTest(unittest.TestCase):
             self.run_cli("--unknown", "--backup", "x", "--output", self.out),
             self.out,
         )
+
+    def test_update_preserves_manual_fields_and_adds_records(self):
+        backup = base_backup()
+        backup["pilots"][0]["name"] = "Default Pilot Renamed"
+        backup["airfields"][0]["name"] = "Field Alpha Renamed"
+        backup_path = self.write_backup(backup)
+        existing = {
+            "defaultPilot": {"key": "pilot-default", "name": "Old Default"},
+            "papaPilot": {"key": "pilot-papa", "name": "Papa Pilot"},
+            "airfields": [
+                {
+                    "key": "field-alpha",
+                    "name": "Old Alpha",
+                    "locations": ["Alpha Strip"],
+                    "note": "manual",
+                },
+                {
+                    "key": "field-old",
+                    "name": "Old Field",
+                    "locations": ["Old Alias"],
+                },
+            ],
+            "models": [
+                {
+                    "key": "model-edge",
+                    "name": "Old Edge",
+                    "aliases": ["Edge", "EDGE custom"],
+                },
+                {
+                    "key": "model-old",
+                    "name": "Old Model",
+                    "aliases": ["Old Alias"],
+                },
+            ],
+            "batteries": [
+                {
+                    "key": "bat-heavy",
+                    "name": "Old Heavy",
+                    "modelKey": "model-edge",
+                    "labels": ["4S 2200 Heavy"],
+                },
+                {
+                    "key": "bat-old",
+                    "name": "Old Battery",
+                    "modelKey": "model-edge",
+                    "labels": [],
+                },
+            ],
+            "custom": {"keep": True},
+        }
+        existing_path = self.write(
+            "mapping.json", json.dumps(existing, indent=2) + "\n"
+        )
+        result = self.run_cli(
+            "--backup",
+            backup_path,
+            "--output",
+            existing_path,
+            "--update",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(
+            "updated mapping: 3 airfields, 3 models, 3 batteries", result.stdout
+        )
+        with open(existing_path, "r", encoding="utf-8") as handle:
+            mapping = json.load(handle)
+        self.assertEqual(
+            mapping["defaultPilot"],
+            {"key": "pilot-default", "name": "Default Pilot Renamed"},
+        )
+        self.assertEqual(
+            mapping["papaPilot"],
+            {"key": "pilot-papa", "name": "Papa Pilot"},
+        )
+        self.assertEqual(
+            mapping["airfields"],
+            [
+                {
+                    "key": "field-alpha",
+                    "name": "Field Alpha Renamed",
+                    "locations": ["Alpha Strip"],
+                    "note": "manual",
+                },
+                {
+                    "key": "field-old",
+                    "name": "Old Field",
+                    "locations": ["Old Alias"],
+                },
+                {
+                    "key": "field-beta",
+                    "name": "Field Beta",
+                    "locations": [],
+                },
+            ],
+        )
+        self.assertEqual(
+            mapping["models"],
+            [
+                {
+                    "key": "model-edge",
+                    "name": "Edge 540",
+                    "aliases": ["Edge", "EDGE custom"],
+                },
+                {
+                    "key": "model-old",
+                    "name": "Old Model",
+                    "aliases": ["Old Alias"],
+                },
+                {
+                    "key": "model-extra",
+                    "name": "Extra 300",
+                    "aliases": [],
+                },
+            ],
+        )
+        self.assertEqual(
+            mapping["batteries"],
+            [
+                {
+                    "key": "bat-heavy",
+                    "name": "Pack Heavy",
+                    "modelKey": "model-edge",
+                    "labels": ["4S 2200 Heavy"],
+                },
+                {
+                    "key": "bat-old",
+                    "name": "Old Battery",
+                    "modelKey": "model-edge",
+                    "labels": [],
+                },
+                {
+                    "key": "bat-light",
+                    "name": "Pack Light",
+                    "modelKey": "",
+                    "labels": [],
+                },
+            ],
+        )
+        self.assertEqual(mapping["custom"], {"keep": True})
+        if hasattr(os, "geteuid"):
+            self.assertEqual(
+                stat.S_IMODE(os.stat(existing_path).st_mode), 0o600
+            )
+        self.assertFalse(
+            any(
+                name.startswith(".backup-to-mapping-")
+                for name in os.listdir(self.root)
+            )
+        )
+
+    def test_update_overrides_pilots_and_creates_missing_output(self):
+        backup_path = self.write_backup(base_backup())
+        existing_path = self.write(
+            "mapping.json",
+            json.dumps(
+                {
+                    "defaultPilot": {"key": "pilot-default", "name": "Default"},
+                    "airfields": [
+                        {
+                            "key": "field-alpha",
+                            "name": "Field Alpha",
+                            "locations": ["Alpha Strip"],
+                        }
+                    ],
+                    "models": [],
+                    "batteries": [],
+                }
+            ),
+        )
+        result = self.run_cli(
+            "--backup",
+            backup_path,
+            "--output",
+            existing_path,
+            "--update",
+            "--default-pilot",
+            "pilot-papa",
+            "--papa-pilot",
+            "Default Pilot",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with open(existing_path, "r", encoding="utf-8") as handle:
+            mapping = json.load(handle)
+        self.assertEqual(
+            mapping["defaultPilot"],
+            {"key": "pilot-papa", "name": "Papa Pilot"},
+        )
+        self.assertEqual(
+            mapping["papaPilot"],
+            {"key": "pilot-default", "name": "Default Pilot"},
+        )
+        self.assertEqual(mapping["airfields"][0]["locations"], ["Alpha Strip"])
+
+        missing = self.path("new-mapping.json")
+        created = self.run_cli(
+            "--backup",
+            backup_path,
+            "--output",
+            missing,
+            "--update",
+            "--default-pilot",
+            "pilot-default",
+        )
+        self.assertEqual(created.returncode, 0, created.stderr)
+        self.assertIn(
+            "wrote draft mapping: 2 airfields, 2 models, 2 batteries",
+            created.stdout,
+        )
+        self.assertTrue(os.path.exists(missing))
+
+    def test_update_rejects_bad_existing_mapping_and_preserves_bytes(self):
+        backup_path = self.write_backup(base_backup())
+        malformed_cases = [
+            "{",
+            "[]",
+            json.dumps(
+                {
+                    "defaultPilot": {"key": "pilot-default", "name": "Default"},
+                    "airfields": "not-a-list",
+                    "models": [],
+                    "batteries": [],
+                }
+            ),
+            json.dumps(
+                {
+                    "defaultPilot": {"key": "pilot-default", "name": "Default"},
+                    "airfields": [
+                        {"key": "dup", "name": "One", "locations": []},
+                        {"key": "dup", "name": "Two", "locations": []},
+                    ],
+                    "models": [],
+                    "batteries": [],
+                }
+            ),
+            json.dumps(
+                {
+                    "defaultPilot": {"key": "pilot-default", "name": "Default"},
+                    "airfields": [],
+                    "models": [{"key": "model-edge", "name": "Edge", "aliases": [1]}],
+                    "batteries": [],
+                }
+            ),
+            json.dumps(
+                {
+                    "defaultPilot": {"key": "", "name": "Default"},
+                    "airfields": [],
+                    "models": [],
+                    "batteries": [],
+                }
+            ),
+        ]
+        for index, content in enumerate(malformed_cases):
+            with self.subTest(index):
+                path = self.write(
+                    "bad-existing-{}.json".format(index), content
+                )
+                result = self.run_cli(
+                    "--backup",
+                    backup_path,
+                    "--output",
+                    path,
+                    "--update",
+                    "--default-pilot",
+                    "pilot-default",
+                )
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertTrue(result.stderr.startswith("error: "))
+                self.assertNotIn("Traceback", result.stderr)
+                with open(path, "r", encoding="utf-8") as handle:
+                    self.assertEqual(handle.read(), content)
+                self.assertFalse(
+                    any(
+                        name.startswith(".backup-to-mapping-")
+                        for name in os.listdir(self.root)
+                    )
+                )
+
+        existing_dir = self.path("existing-dir-update")
+        os.mkdir(existing_dir)
+        result = self.run_cli(
+            "--backup",
+            backup_path,
+            "--output",
+            existing_dir,
+            "--update",
+            "--default-pilot",
+            "pilot-default",
+        )
+        self.assert_fatal(result)
+        self.assertEqual(os.listdir(existing_dir), [])
+
+        symlink = self.path("link-mapping.json")
+        target = self.write("target-mapping.json", "keep\n")
+        try:
+            os.symlink(target, symlink)
+        except OSError:
+            symlink = None
+        if symlink is not None:
+            result = self.run_cli(
+                "--backup",
+                backup_path,
+                "--output",
+                symlink,
+                "--update",
+                "--default-pilot",
+                "pilot-default",
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertTrue(result.stderr.startswith("error: "))
+            self.assertNotIn("Traceback", result.stderr)
+            with open(target, "r", encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), "keep\n")
+
+        if hasattr(os, "geteuid") and os.geteuid() != 0:
+            read_only = self.path("read-only-update")
+            os.mkdir(read_only)
+            existing_path = os.path.join(read_only, "mapping.json")
+            with open(existing_path, "w", encoding="utf-8") as handle:
+                json.dump(
+                    {
+                        "defaultPilot": {
+                            "key": "pilot-default",
+                            "name": "Default",
+                        },
+                        "airfields": [],
+                        "models": [],
+                        "batteries": [],
+                    },
+                    handle,
+                )
+            before = self.read_bytes(existing_path)
+            os.chmod(read_only, 0o555)
+            self.addCleanup(os.chmod, read_only, 0o755)
+            result = self.run_cli(
+                "--backup",
+                backup_path,
+                "--output",
+                existing_path,
+                "--update",
+                "--default-pilot",
+                "pilot-default",
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertTrue(result.stderr.startswith("error: "))
+            self.assertNotIn("Traceback", result.stderr)
+            self.assertEqual(self.read_bytes(existing_path), before)
+            self.assertEqual(os.listdir(read_only), ["mapping.json"])
 
     def test_completed_draft_is_accepted_by_converter(self):
         backup = base_backup()

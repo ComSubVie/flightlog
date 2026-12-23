@@ -115,14 +115,16 @@ The tests use synthetic Markdown and mapping fixtures in temporary directories o
 ## Usage
 
 ```text
-python3 tools/backup_to_mapping.py --backup <backup.json> --output <mapping.json> [--default-pilot <key-or-name>] [--papa-pilot <key-or-name>]
+python3 tools/backup_to_mapping.py --backup <backup.json> --output <mapping.json> [--default-pilot <key-or-name>] [--papa-pilot <key-or-name>] [--update]
 ```
 
-`--default-pilot` accepts a stable pilot key or a unique exact pilot display name. If you omit it, the tool uses the only pilot in the backup and fails when the backup has several pilots. `--papa-pilot` is optional and sets `papaPilot`.
+`--default-pilot` accepts a stable pilot key or a unique exact pilot display name. If you omit it, the tool uses the existing `defaultPilot` in update mode or the only pilot in the backup, and fails when the backup has several pilots and no existing selection. `--papa-pilot` is optional and sets `papaPilot`.
 
 The draft lists every backup airfield, model, and battery with its stable `key`, `name`, and empty alias arrays. Each battery starts with an empty `modelKey` because the backup does not record which model each battery belongs to. Fill in each battery `modelKey`, add log aliases in `locations`, `aliases`, and `labels`, and remove entries you do not want before running the converter. The draft is not ready for the converter until every `modelKey` resolves to a mapped model.
 
-The output file is new and is written atomically with mode `0600`; an existing output path is rejected. Missing or unreadable input, invalid JSON, a non-version-1 backup, malformed records, duplicate keys, keys longer than 80 characters, invalid selectors, invalid arguments, and output failures exit with code `1`, print `error: ` on standard error, and leave no partial output file. The draft contains only keys and names from the backup, but treat the backup and draft as sensitive files and delete them when done.
+`--update` updates an existing mapping file instead of rejecting it. It keeps manual `locations`, `aliases`, and `labels` arrays, each battery `modelKey`, entries whose keys are not in the backup, and other fields and top-level keys. It refreshes display names from the backup, appends new backup airfields, models, and batteries, and keeps the existing `defaultPilot` and `papaPilot` unless a selector option changes them. If the output file does not exist, `--update` creates a new draft.
+
+Without `--update`, the output file is new and an existing output path is rejected. New and updated files are written atomically with mode `0600`. Missing or unreadable input, invalid JSON, a non-version-1 backup, malformed records or existing mapping data, duplicate keys, keys longer than 80 characters, invalid selectors, invalid arguments, and output failures exit with code `1`, print `error: ` on standard error, and leave no partial output file. An existing mapping file is replaced only after the full updated mapping is staged. The draft contains only keys and names from the backup, but treat the backup and draft as sensitive files and delete them when done.
 
 ## Tests
 
