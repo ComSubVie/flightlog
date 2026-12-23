@@ -919,7 +919,7 @@ export const CAPTURE_INVENTORY = [
     scenario: "saved model and status",
     scope: "safe",
     target: ".detail-grid",
-    crop: [".detail-heading .status-chip", ".detail-grid"],
+    crop: [".model-header-meta", ".detail-grid"],
     guides: ["admin"],
   },
   {
@@ -7547,6 +7547,264 @@ async function detailText(cdp, label) {
   return matches[0].displayedValues[0];
 }
 
+async function readModelDetailSummary(cdp) {
+  return browserEvaluate(
+    cdp,
+    `(() => {
+      const header = document.querySelector(".detail-heading");
+      const copy = header?.querySelector(".detail-title-copy") ?? null;
+      const meta = copy?.querySelector(".model-header-meta") ?? null;
+      const rectOf = (element) => {
+        if (!element) return null;
+        const rect = element.getBoundingClientRect();
+        return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
+      };
+      const metaRect = rectOf(meta);
+      const badges = meta
+        ? [...meta.querySelectorAll(".detail-badge")].map((badge) => {
+            const rect = badge.getBoundingClientRect();
+            const style = getComputedStyle(badge);
+            const icons = [...badge.querySelectorAll("svg")];
+            return {
+              label: badge.getAttribute("aria-label"),
+              text: badge.innerText.trim(),
+              classes: badge.className,
+              icons: icons.length,
+              hiddenIcons: icons.filter((icon) => icon.getAttribute("aria-hidden") === "true").length,
+              iconClasses: icons.map((icon) => icon.getAttribute("class") ?? ""),
+              rect: rectOf(badge),
+              visible: badge.getClientRects().length > 0
+                && style.display !== "none" && style.visibility !== "hidden"
+                && Number(style.opacity) > 0 && rect.width > 0 && rect.height > 0,
+            };
+          })
+        : [];
+      const subtitle = copy?.querySelector("h1 + p") ?? null;
+      const children = copy ? [...copy.children] : [];
+      const subtitleIndex = subtitle ? children.indexOf(subtitle) : -1;
+      const metaIndex = meta ? children.indexOf(meta) : -1;
+      const between = subtitleIndex >= 0 && metaIndex > subtitleIndex
+        ? children.slice(subtitleIndex + 1, metaIndex) : [];
+      const editRect = rectOf(header?.querySelector('button[aria-label="Edit details"]'));
+      return {
+        viewport: { width: innerWidth, height: innerHeight },
+        path: location.pathname,
+        headerTitle: header?.querySelector("h1")?.innerText.trim() ?? null,
+        subtitleAdjacent: Boolean(header?.querySelector(".detail-title h1 + p")),
+        metaPresent: Boolean(meta),
+        metaInsideCopy: Boolean(meta && copy && copy.contains(meta)),
+        metaAfterSubtitle: subtitleIndex >= 0 && metaIndex > subtitleIndex,
+        metaBetweenContent: subtitleIndex >= 0 && metaIndex > subtitleIndex
+          && between.every((child) => child.classList.contains("detail-edit-slot")),
+        metaFlexWrap: meta ? getComputedStyle(meta).flexWrap : null,
+        metaRect,
+        badges,
+        editRect,
+        headerStatusChips: [...(header?.querySelectorAll(".status-chip") ?? [])].length,
+        headerDirectStatusChips: [...(header?.children ?? [])]
+          .filter((child) => child.classList.contains("status-chip")).length,
+        cells: [...document.querySelectorAll(".detail-grid .detail-cell")].map((cell) => {
+          const structured = cell.querySelector(".health-cell");
+          const link = cell.querySelector("a");
+          const rect = cell.getBoundingClientRect();
+          const style = getComputedStyle(cell);
+          return {
+            label: cell.querySelector("span")?.textContent?.trim() ?? "",
+            value: cell.querySelector("strong")?.innerText?.trim() ?? "",
+            visible: cell.getClientRects().length > 0 && style.display !== "none"
+              && style.visibility !== "hidden" && Number(style.opacity) > 0
+              && rect.width > 0 && rect.height > 0,
+            structured: Boolean(structured),
+            link: link ? {
+              text: link.innerText.trim(),
+              href: link.getAttribute("href"),
+              target: link.getAttribute("target"),
+              rel: link.getAttribute("rel"),
+            } : null,
+          };
+        }),
+        badgeOverlapsEdit: Boolean(editRect) && badges.some((badge) =>
+          badge.rect.left < editRect.right && badge.rect.right > editRect.left
+          && badge.rect.top < editRect.bottom && badge.rect.bottom > editRect.top),
+        badgesWithinMeta: Boolean(metaRect) && badges.every((badge) =>
+          badge.rect.left >= metaRect.left - 1 && badge.rect.right <= metaRect.right + 1),
+        badgesWithinViewport: badges.every((badge) =>
+          badge.rect.left >= -1 && badge.rect.right <= innerWidth + 1
+          && badge.rect.top >= -1 && badge.rect.bottom <= innerHeight + 1),
+        badgesVisible: badges.every((badge) => badge.visible),
+        badgeRows: new Set(badges.map((badge) => Math.round(badge.rect.top))).size,
+        documentElementScrollWidth: document.documentElement.scrollWidth,
+        bodyScrollWidth: document.body.scrollWidth,
+        innerWidth,
+      };
+    })()`,
+  );
+}
+
+async function assertModelDetailSummaryLayout(
+  cdp,
+  signal,
+  {
+    viewport = null,
+    badges,
+    cells = ["Pilots", "Battery guide", "Length", "Empty weight", "Source URL", "Notes"],
+    cellValues = {},
+    sourceUrl = undefined,
+    editIcon = true,
+    requireWrapped = false,
+    typeIconClass = null,
+    headerTitle = null,
+    label = "model detail summary",
+  },
+) {
+  if (viewport) {
+    await setBrowserViewport(cdp, viewport.width, viewport.height, signal);
+    await waitForBrowser(
+      cdp,
+      `innerWidth === ${viewport.width} && innerHeight === ${viewport.height}`,
+      signal,
+      `${label} did not reach the ${viewport.width}x${viewport.height} viewport.`,
+    );
+  }
+  await browserEvaluate(
+    cdp,
+    `(async () => {
+      window.scrollTo(0, 0);
+      const elements = [
+        document.querySelector(".sidebar"),
+        document.querySelector(".page-enter"),
+      ].filter(Boolean);
+      await Promise.all(
+        elements
+          .flatMap((element) => element.getAnimations?.() ?? [])
+          .map((animation) => animation.finished.catch(() => {})),
+      );
+      await new Promise((resolve) => requestAnimationFrame(
+        () => requestAnimationFrame(() => resolve(true)),
+      ));
+      return true;
+    })()`,
+  );
+  const state = await readModelDetailSummary(cdp);
+  if (headerTitle && state.headerTitle !== headerTitle) {
+    throw new Error(
+      `${label} heading was ${JSON.stringify(state.headerTitle)}; expected ${JSON.stringify(headerTitle)}.`,
+    );
+  }
+  const expectedBadges = badges.map(([badgeLabel, badgeText]) => ({
+    label: badgeLabel,
+    text: badgeText,
+  }));
+  const actualBadges = state.badges.map(({ label: badgeLabel, text: badgeText }) => ({
+    label: badgeLabel,
+    text: badgeText,
+  }));
+  if (JSON.stringify(actualBadges) !== JSON.stringify(expectedBadges)) {
+    throw new Error(
+      `${label} badges did not match at ${state.viewport.width}x${state.viewport.height}: ${JSON.stringify({ actual: actualBadges, expected: expectedBadges })}.`,
+    );
+  }
+  const actualCellLabels = state.cells.map((cell) => cell.label);
+  if (JSON.stringify(actualCellLabels) !== JSON.stringify(cells)) {
+    throw new Error(
+      `${label} detail grid labels were wrong: ${JSON.stringify(actualCellLabels)}; expected ${JSON.stringify(cells)}.`,
+    );
+  }
+  for (const removedLabel of ["Type", "Build date", "Wingspan", "Rotor diameter", "Manufacturer"]) {
+    if (actualCellLabels.includes(removedLabel)) {
+      throw new Error(
+        `${label} still rendered the removed ${removedLabel} detail cell: ${JSON.stringify(actualCellLabels)}.`,
+      );
+    }
+  }
+  for (const [cellLabel, expectedValue] of Object.entries(cellValues)) {
+    const matches = state.cells.filter((cell) => cell.label === cellLabel);
+    if (matches.length !== 1 || matches[0].value !== expectedValue) {
+      throw new Error(
+        `${label} ${cellLabel} cell was wrong: ${JSON.stringify(matches)}; expected ${JSON.stringify(expectedValue)}.`,
+      );
+    }
+  }
+  if (sourceUrl !== undefined) {
+    const sourceCell = state.cells.find((cell) => cell.label === "Source URL");
+    if (sourceUrl === null) {
+      if (!sourceCell || sourceCell.link) {
+        throw new Error(
+          `${label} Source URL cell unexpectedly rendered a link: ${JSON.stringify(sourceCell)}.`,
+        );
+      }
+    } else if (
+      !sourceCell?.link ||
+      sourceCell.link.text !== sourceUrl ||
+      sourceCell.link.href !== sourceUrl ||
+      sourceCell.link.target !== "_blank" ||
+      sourceCell.link.rel !== "noopener noreferrer"
+    ) {
+      throw new Error(
+        `${label} Source URL link was wrong: ${JSON.stringify(sourceCell)}; expected ${JSON.stringify(sourceUrl)}.`,
+      );
+    }
+  }
+  const typeBadge = state.badges[0];
+  if (!typeBadge || typeBadge.icons !== 1 || typeBadge.hiddenIcons !== 1) {
+    throw new Error(
+      `${label} type badge did not render exactly one decorative icon: ${JSON.stringify(typeBadge)}.`,
+    );
+  }
+  if (
+    typeIconClass &&
+    !typeBadge.iconClasses.some((value) => value.split(/\s+/u).includes(typeIconClass))
+  ) {
+    throw new Error(
+      `${label} type icon classes were wrong: ${JSON.stringify(typeBadge.iconClasses)}; expected ${JSON.stringify(typeIconClass)}.`,
+    );
+  }
+  const statusBadge = state.badges[2];
+  const statusClasses = (statusBadge?.classes ?? "").split(/\s+/u);
+  if (
+    !statusBadge ||
+    !statusClasses.includes("detail-badge") ||
+    statusClasses.includes("status-warning") ||
+    statusClasses.includes("status-danger")
+  ) {
+    throw new Error(
+      `${label} status badge used the wrong presentation: ${JSON.stringify(statusBadge)}.`,
+    );
+  }
+  const problems = [];
+  if (!state.metaPresent) problems.push("badge region missing");
+  if (!state.metaInsideCopy) problems.push("badge region is not inside the detail title copy");
+  if (!state.metaAfterSubtitle) problems.push("badge region is not below the subtitle");
+  if (!state.metaBetweenContent) problems.push("unexpected content sits between the subtitle and badges");
+  if (!state.subtitleAdjacent) problems.push("h1 + p subtitle adjacency missing");
+  if (state.headerStatusChips !== 0 || state.headerDirectStatusChips !== 0) {
+    problems.push("status chip is present in the model detail heading");
+  }
+  if (state.metaFlexWrap !== "wrap") problems.push(`badge region flex-wrap is ${state.metaFlexWrap}`);
+  if (!state.badgesVisible) problems.push("a badge is not visible");
+  if (state.badgeOverlapsEdit) problems.push("badges overlap the edit icon");
+  if (!state.badgesWithinMeta) problems.push("a badge extends outside the badge region");
+  if (!state.badgesWithinViewport) problems.push("a badge extends outside the viewport");
+  if (
+    state.documentElementScrollWidth > state.innerWidth
+    || state.bodyScrollWidth > state.innerWidth
+  ) {
+    problems.push("page-level horizontal overflow");
+  }
+  if (editIcon !== null && Boolean(state.editRect) !== editIcon) {
+    problems.push(`edit icon presence was ${Boolean(state.editRect)}; expected ${editIcon}`);
+  }
+  if (requireWrapped && state.badgeRows < 2) {
+    problems.push(`badges did not wrap (rows: ${state.badgeRows})`);
+  }
+  if (problems.length > 0) {
+    throw new Error(
+      `${label} at ${state.viewport.width}x${state.viewport.height} failed: ${problems.join("; ")}: ${JSON.stringify(state)}.`,
+    );
+  }
+  return state;
+}
+
 async function readBatteryDetailSummary(cdp) {
   return browserEvaluate(
     cdp,
@@ -9990,7 +10248,7 @@ async function createSyntheticSetup(config, browser, signal, captureSetup) {
   const modelId = Number(openedModel.path.split("/").at(-1));
   await waitForElementTextIncludes(
     cdp,
-    ".detail-heading .status-chip",
+    '.model-header-meta [aria-label="Status: Ready"]',
     "Ready",
     signal,
     "authoritative READY synthetic model",
@@ -21914,11 +22172,33 @@ async function runRealScenarios(
     await waitHeading(setup.guideModelName);
     await waitForElementTextIncludes(
       cdp,
-      ".detail-grid",
+      '.model-header-meta [aria-label="Type: Drone"]',
       GUIDE_EXAMPLES.models.drone.label,
       signal,
       "the saved DJI Mini 4 Pro Drone type",
     );
+    await assertModelDetailSummaryLayout(cdp, signal, {
+      badges: [
+        ["Type: Drone", "Drone"],
+        ["Wingspan: Not recorded", "Not recorded"],
+        ["Status: Building", "Building"],
+        ["Build date: Not recorded", "Not recorded"],
+        ["Manufacturer: Not recorded", "Not recorded"],
+      ],
+      cellValues: {
+        Pilots: setup.pilotName,
+        "Battery guide": "No guide",
+        Length: "Not recorded",
+        "Empty weight": "Not recorded",
+        "Source URL": "Not recorded",
+        Notes: "Not recorded",
+      },
+      sourceUrl: null,
+      editIcon: true,
+      typeIconClass: "lucide-drone",
+      headerTitle: setup.guideModelName,
+      label: "PILOT model detail header badges",
+    });
     await assertNoInternalRecordIds("models", setup.guideModelId, "PILOT model detail");
     await clickWithBrowserInput(
       cdp,
@@ -21978,7 +22258,7 @@ async function runRealScenarios(
     );
     await waitForElementTextIncludes(
       cdp,
-      ".detail-grid",
+      '.model-header-meta [aria-label="Build date: 2024-05-01"]',
       "2024-05-01",
       signal,
       "the authoritative model build date after save",
@@ -22017,14 +22297,14 @@ async function runRealScenarios(
     );
     await waitForElementTextIncludes(
       cdp,
-      ".detail-grid",
+      '.model-header-meta [aria-label="Build date: 2024-05-01"]',
       "2024-05-01",
       signal,
       "the changed build date in the refreshed model record",
     );
     await waitForElementTextIncludes(
       cdp,
-      ".detail-grid",
+      '.model-header-meta [aria-label="Type: Drone"]',
       GUIDE_EXAMPLES.models.drone.label,
       signal,
       "the preserved DJI Mini 4 Pro Drone type after edit",
@@ -22038,11 +22318,33 @@ async function runRealScenarios(
     );
     await waitForElementTextIncludes(
       cdp,
-      ".detail-heading .status-chip",
+      '.model-header-meta [aria-label="Status: Ready"]',
       "Ready",
       signal,
       "updated model status",
     );
+    await assertModelDetailSummaryLayout(cdp, signal, {
+      badges: [
+        ["Type: Drone", "Drone"],
+        ["Wingspan: Not recorded", "Not recorded"],
+        ["Status: Ready", "Ready"],
+        ["Build date: 2024-05-01", "2024-05-01"],
+        ["Manufacturer: Not recorded", "Not recorded"],
+      ],
+      cellValues: {
+        Pilots: setup.pilotName,
+        "Battery guide": "No guide",
+        Length: "Not recorded",
+        "Empty weight": "Not recorded",
+        "Source URL": "Not recorded",
+        Notes: "Not recorded",
+      },
+      sourceUrl: null,
+      editIcon: true,
+      typeIconClass: "lucide-drone",
+      headerTitle: setup.guideModelName,
+      label: "PILOT refreshed model detail header badges",
+    });
     const modelPath = await browserEvaluate(cdp, "location.pathname");
     setup.guideModelId = Number(modelPath.split("/").at(-1));
     if (!Number.isInteger(setup.guideModelId))
@@ -26384,6 +26686,30 @@ async function runRealScenarios(
             "viewer flight detail event",
           );
         await assertNoInternalRecordIds(item.kind, item.id, "VIEWER detail");
+        if (item.kind === "models") {
+          await assertModelDetailSummaryLayout(cdp, signal, {
+            badges: [
+              ["Type: Drone", "Drone"],
+              ["Wingspan: Not recorded", "Not recorded"],
+              ["Status: Ready", "Ready"],
+              ["Build date: 2024-05-01", "2024-05-01"],
+              ["Manufacturer: Not recorded", "Not recorded"],
+            ],
+            cellValues: {
+              Pilots: `${setup.pilotName}, ${setup.sharedPilotName}`,
+              "Battery guide": "No guide",
+              Length: "Not recorded",
+              "Empty weight": "Not recorded",
+              "Source URL": "Not recorded",
+              Notes: "Not recorded",
+            },
+            sourceUrl: null,
+            editIcon: false,
+            typeIconClass: "lucide-drone",
+            headerTitle: item.identity,
+            label: "VIEWER model detail header badges",
+          });
+        }
         if (item.kind === "flights") {
           await assertBodyIncludes(
             cdp,
@@ -28895,7 +29221,7 @@ async function runRealScenarios(
     );
     await waitForElementTextIncludes(
       cdp,
-      ".detail-heading .status-chip",
+      '.model-header-meta [aria-label="Status: Ready"]',
       "Ready",
       signal,
       "authoritative unmanaged model readiness",
@@ -29993,6 +30319,8 @@ async function runRealScenarios(
 
   await scenario("ADMIN", "model create and edit", async () => {
     await signIn(cdp, FRONTEND_URL, setup.admin, signal);
+    await setBrowserViewport(cdp, 1280, 900, signal);
+    const adminModelManufacturer = "Synthetic Rotorcraft Manufacturing Cooperative Works";
     await visit(cdp, detailPath("models", setup.modelId), signal);
     await waitHeading(setup.modelName);
     await assertNoInternalRecordIds("models", setup.modelId, "ADMIN model detail");
@@ -30003,6 +30331,8 @@ async function runRealScenarios(
     );
     await waitForEditDialog("models", "#edit-model-name", "ADMIN model");
     await setValue(cdp, "#edit-model-date", "2025-03-01");
+    await setValue(cdp, "#edit-model-wingspan", "2400");
+    await setValue(cdp, "#edit-model-manufacturer", adminModelManufacturer);
     await capture("admin-model-edit-form", setup.modelName);
     const modelUpdateStart = browser.apiEventSequence;
     await clickText(cdp, "Save changes", {
@@ -30047,11 +30377,158 @@ async function runRealScenarios(
     }
     await waitForElementTextIncludes(
       cdp,
-      ".detail-grid",
+      '.model-header-meta [aria-label="Build date: 2025-03-01"]',
       "2025-03-01",
       signal,
       "reloaded ADMIN model build date",
     );
+    await assertModelDetailSummaryLayout(cdp, signal, {
+      viewport: { width: 1280, height: 900 },
+      badges: [
+        ["Type: Plane", "Plane"],
+        ["Wingspan: 2400 mm", "2400 mm"],
+        ["Status: Ready", "Ready"],
+        ["Build date: 2025-03-01", "2025-03-01"],
+        [`Manufacturer: ${adminModelManufacturer}`, adminModelManufacturer],
+      ],
+      cellValues: {
+        Pilots: setup.pilotName,
+        "Battery guide": "No guide",
+        Length: "Not recorded",
+        "Empty weight": "Not recorded",
+        "Source URL": "Not recorded",
+        Notes: "Not recorded",
+      },
+      sourceUrl: null,
+      editIcon: true,
+      typeIconClass: "lucide-plane",
+      headerTitle: setup.modelName,
+      label: "ADMIN model detail header badges",
+    });
+    await waitForPageEntryAnimation(cdp, signal, "ADMIN model detail desktop evidence");
+    await captureTicketEvidence(cdp, evidenceDir, "model-detail-badges-desktop");
+
+    const helicopterModelName = "Feature-T43 Synthetic Helicopter";
+    await visit(cdp, `${FRONTEND_URL}/models`, signal);
+    await waitHeading("Models");
+    await click(cdp, ".page-heading button.button-primary");
+    await waitForVisible(
+      cdp,
+      "#model-pilot",
+      "ADMIN helicopter model form",
+      signal,
+    );
+    await selectOption(cdp, "#model-pilot", setup.pilotName, signal, {
+      exact: true,
+    });
+    await setValue(cdp, "#model-name", helicopterModelName);
+    await selectOption(cdp, "#model-type", "Helicopter", signal, {
+      exact: true,
+    });
+    await selectOption(cdp, "#model-status", "Ready", signal, { exact: true });
+    await setValue(cdp, "#model-build-date", "2024-06-01");
+    await setValue(cdp, "#model-wingspan", "2400");
+    await setValue(cdp, "#model-manufacturer", "Synthetic Rotor Works");
+    const helicopterCreateStart = apiEvents.at(-1)?.sequence ?? 0;
+    await clickText(cdp, "Save model", {
+      selector: 'form.modal-body button[type="submit"]',
+      exact: true,
+    });
+    const helicopterCreate = await waitForApiEvent(
+      browser,
+      (event) =>
+        event.type === "response" &&
+        event.method === "POST" &&
+        event.pathname === "/api/models" &&
+        event.startedAtSequence > helicopterCreateStart &&
+        event.status === 201,
+      signal,
+      "The ADMIN synthetic helicopter model did not save.",
+    );
+    if (helicopterCreate.status !== 201) {
+      throw new Error(
+        `The ADMIN synthetic helicopter model returned HTTP ${helicopterCreate.status}.`,
+      );
+    }
+    await waitForElementTextIncludes(
+      cdp,
+      ".data-table",
+      helicopterModelName,
+      signal,
+      "synthetic helicopter model register row",
+    );
+    await clickRecordLink(cdp, helicopterModelName, signal);
+    await waitHeading(helicopterModelName);
+    await assertModelDetailSummaryLayout(cdp, signal, {
+      badges: [
+        ["Type: Helicopter", "Helicopter"],
+        ["Rotor diameter: 2400 mm", "2400 mm"],
+        ["Status: Ready", "Ready"],
+        ["Build date: 2024-06-01", "2024-06-01"],
+        ["Manufacturer: Synthetic Rotor Works", "Synthetic Rotor Works"],
+      ],
+      cellValues: {
+        Pilots: setup.pilotName,
+        "Battery guide": "No guide",
+        Length: "Not recorded",
+        "Empty weight": "Not recorded",
+        "Source URL": "Not recorded",
+        Notes: "Not recorded",
+      },
+      sourceUrl: null,
+      editIcon: true,
+      typeIconClass: "lucide-helicopter",
+      headerTitle: helicopterModelName,
+      label: "ADMIN helicopter model detail header badges",
+    });
+    await waitForPageEntryAnimation(cdp, signal, "ADMIN helicopter model detail evidence");
+    await captureTicketEvidence(cdp, evidenceDir, "model-detail-badges-helicopter");
+
+    await setBrowserViewport(cdp, 390, 844, signal);
+    await visit(cdp, detailPath("models", setup.modelId), signal);
+    await waitHeading(setup.modelName);
+    await waitForBrowser(
+      cdp,
+      `(() => {
+        const sidebar = document.querySelector(".sidebar");
+        return !sidebar || (sidebar.getBoundingClientRect().right <= 0
+          && sidebar.getAnimations().every((animation) => animation.playState === "finished"));
+      })()`,
+      signal,
+      "The ADMIN model detail did not hide the sidebar at mobile width.",
+    );
+    const mobileModelSummary = await assertModelDetailSummaryLayout(cdp, signal, {
+      badges: [
+        ["Type: Plane", "Plane"],
+        ["Wingspan: 2400 mm", "2400 mm"],
+        ["Status: Ready", "Ready"],
+        ["Build date: 2025-03-01", "2025-03-01"],
+        [`Manufacturer: ${adminModelManufacturer}`, adminModelManufacturer],
+      ],
+      cellValues: {
+        Pilots: setup.pilotName,
+        "Battery guide": "No guide",
+        Length: "Not recorded",
+        "Empty weight": "Not recorded",
+        "Source URL": "Not recorded",
+        Notes: "Not recorded",
+      },
+      sourceUrl: null,
+      editIcon: true,
+      requireWrapped: true,
+      typeIconClass: "lucide-plane",
+      headerTitle: setup.modelName,
+      label: "ADMIN mobile model detail header badges",
+    });
+    if (mobileModelSummary.badgeRows < 2) {
+      throw new Error(
+        `The ADMIN mobile model badges did not occupy at least two rows: ${JSON.stringify(mobileModelSummary.badges)}.`,
+      );
+    }
+    await waitForPageEntryAnimation(cdp, signal, "ADMIN mobile model detail evidence");
+    await captureTicketEvidence(cdp, evidenceDir, "model-detail-badges-mobile");
+    await setBrowserViewport(cdp, 1280, 900, signal);
+
     await verifyModelRegisterFilters({
       cdp,
       browser,
@@ -31343,11 +31820,36 @@ async function runRealScenarios(
     }
     await waitForElementTextIncludes(
       cdp,
-      ".detail-heading .status-chip",
+      '.model-header-meta [aria-label="Status: Maintenance Needed"]',
       "Maintenance Needed",
       signal,
       "reloaded ADMIN model status",
     );
+    await assertModelDetailSummaryLayout(cdp, signal, {
+      badges: [
+        ["Type: Plane", "Plane"],
+        ["Wingspan: 2400 mm", "2400 mm"],
+        ["Status: Maintenance Needed", "Maintenance Needed"],
+        ["Build date: 2025-03-01", "2025-03-01"],
+        [
+          "Manufacturer: Synthetic Rotorcraft Manufacturing Cooperative Works",
+          "Synthetic Rotorcraft Manufacturing Cooperative Works",
+        ],
+      ],
+      cellValues: {
+        Pilots: setup.pilotName,
+        "Battery guide": "No guide",
+        Length: "Not recorded",
+        "Empty weight": "Not recorded",
+        "Source URL": "Not recorded",
+        Notes: "Not recorded",
+      },
+      sourceUrl: null,
+      editIcon: true,
+      typeIconClass: "lucide-plane",
+      headerTitle: setup.modelName,
+      label: "ADMIN changed-status model detail header badges",
+    });
     await capture("admin-model-record", "Maintenance Needed");
   });
 

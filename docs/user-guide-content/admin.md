@@ -47,7 +47,7 @@ Create a model before recording flights for it. Choose the pilot it belongs to; 
 1. Select **Models** in the sidebar, then **Add Model**.
 2. Choose the assigned pilot, enter a model name, choose a **Type** and **Status**, and optionally enter a build date or battery compatibility guide. Review the populated Add form before selecting **Save model**.
 3. Open the saved model and select the **Edit details** icon to open the **Edit model** dialog. Update the fields you need, select **Save changes**, and confirm the dialog closes and the refreshed record shows the saved details.
-4. Use **Change status** on the model record to choose a new status. Confirm the refreshed status chip shows the selection.
+4. Use **Change status** on the model record to choose a new status. Confirm the refreshed status badge shows the selection.
 
 **Retired** is available for a model that is no longer in the hangar; a retired model stays readable and editable.
 

@@ -633,6 +633,12 @@ describe('model detail and edit form', () => {
     return detail.findAll('.detail-cell').find((item) => item.get('span').text().trim() === label)
   }
 
+  function badgeSummary(detail: ReturnType<typeof mount>) {
+    return detail.findAll('.model-header-meta .detail-badge').map((badge) => ({
+      label: badge.attributes('aria-label'), text: badge.text(),
+    }))
+  }
+
   it('shows the type and the model image from imageUrl', async () => {
     const detail = mount(ResourceDetailView, { global: { stubs: { RouterLink: true } } })
     await flushPromises()
@@ -692,8 +698,57 @@ describe('model detail and edit form', () => {
     await flushPromises()
     expect(mocks.updateModel).toHaveBeenCalledWith(7, expect.objectContaining({ status: 'RETIRED' }))
     expect(detail.find('[role="dialog"]').exists()).toBe(false)
-    expect(detail.get('.detail-heading > .status-chip').text()).toBe('Retired')
+    expect(detail.get('.model-header-meta [aria-label="Status: Retired"]').text()).toBe('Retired')
+    expect(detail.find('.detail-heading .status-chip').exists()).toBe(false)
     expect(document.activeElement).toBe(detail.find('button[aria-label="Edit details"]').element)
+  })
+
+  it('model-detail-badges-refresh updates every badge after a saved edit reloads the record', async () => {
+    const updated = {
+      ...modelWithMetadata, type: 'HELICOPTER', wingspanMm: 2500, buildDate: '2025-06-02',
+      manufacturer: 'Rotor Works', status: 'MAINTENANCE_NEEDED',
+    }
+    mocks.getModel.mockResolvedValueOnce(modelWithMetadata).mockResolvedValue(updated)
+    mocks.updateModel.mockClear()
+    mocks.updateModel.mockResolvedValue(updated)
+    const detail = mount(ResourceDetailView, { attachTo: document.body,
+      global: { stubs: { RouterLink: linkStub } } })
+    mountedBatteryDetails.push(detail)
+    await flushPromises()
+    expect(badgeSummary(detail)).toEqual([
+      { label: 'Type: Plane', text: 'Plane' },
+      { label: 'Wingspan: 2400 mm', text: '2400 mm' },
+      { label: 'Status: Ready', text: 'Ready' },
+      { label: 'Build date: 2024-05-01', text: '2024-05-01' },
+      { label: 'Manufacturer: Glider Works', text: 'Glider Works' },
+    ])
+    await openEditModal(detail)
+    await detail.get('#edit-model-type').setValue('HELICOPTER')
+    await detail.get('#edit-model-wingspan').setValue('2500')
+    await detail.get('#edit-model-date').setValue('2025-06-02')
+    await detail.get('#edit-model-manufacturer').setValue('Rotor Works')
+    await detail.get('#edit-model-status').setValue('MAINTENANCE_NEEDED')
+    await detail.get('[role="dialog"] form').trigger('submit')
+    await flushPromises()
+    expect(detail.find('[role="dialog"]').exists()).toBe(false)
+    expect(mocks.updateModel).toHaveBeenCalledWith(7, expect.objectContaining({
+      type: 'HELICOPTER', wingspanMm: 2500, buildDate: '2025-06-02',
+      manufacturer: 'Rotor Works', status: 'MAINTENANCE_NEEDED',
+    }))
+    expect(badgeSummary(detail)).toEqual([
+      { label: 'Type: Helicopter', text: 'Helicopter' },
+      { label: 'Rotor diameter: 2500 mm', text: '2500 mm' },
+      { label: 'Status: Maintenance Needed', text: 'Maintenance Needed' },
+      { label: 'Build date: 2025-06-02', text: '2025-06-02' },
+      { label: 'Manufacturer: Rotor Works', text: 'Rotor Works' },
+    ])
+    for (const label of ['Type', 'Build date', 'Wingspan', 'Rotor diameter', 'Manufacturer']) {
+      expect(detailCell(detail, label), label).toBeUndefined()
+    }
+    expect(detailCell(detail, 'Length')?.get('strong').text()).toBe('1180 mm')
+    expect(detailCell(detail, 'Empty weight')?.get('strong').text()).toBe('1234.5 g')
+    expect(detailCell(detail, 'Source URL')?.get('a').text()).toBe(modelMetadata.sourceUrl)
+    expect(detailCell(detail, 'Notes')?.get('strong').text()).toBe('Line one\nLine two')
   })
 
   it('uploads a replacement image after saving the details', async () => {
@@ -875,8 +930,12 @@ describe('model detail and edit form', () => {
       sourceUrl: 'https://example.com/new', notes: 'Updated notes',
     })
     expect(detail.find('[role="dialog"]').exists()).toBe(false)
-    expect(detailCell(detail, 'Wingspan')?.get('strong').text()).toBe('2500 mm')
-    expect(detailCell(detail, 'Manufacturer')?.get('strong').text()).toBe('New Maker')
+    expect(detail.get('.model-header-meta [aria-label="Wingspan: 2500 mm"]').text()).toBe('2500 mm')
+    expect(detail.get('.model-header-meta [aria-label="Manufacturer: New Maker"]').text()).toBe('New Maker')
+    expect(detailCell(detail, 'Wingspan')).toBeUndefined()
+    expect(detailCell(detail, 'Manufacturer')).toBeUndefined()
+    expect(detailCell(detail, 'Length')?.get('strong').text()).toBe('1180 mm')
+    expect(detailCell(detail, 'Empty weight')?.get('strong').text()).toBe('1234.5 g')
     expect(detailCell(detail, 'Source URL')?.get('a').text()).toBe('https://example.com/new')
     expect(detailCell(detail, 'Notes')?.get('strong').text()).toBe('Updated notes')
     expect(document.activeElement).toBe(detail.find('button[aria-label="Edit details"]').element)
@@ -902,8 +961,13 @@ describe('model detail and edit form', () => {
       wingspanMm: null, lengthMm: null, weightGrams: null,
       manufacturer: null, sourceUrl: null, notes: 'Edited note',
     }))
-    for (const label of ['Wingspan', 'Length', 'Empty weight', 'Manufacturer', 'Source URL']) {
+    expect(detail.get('.model-header-meta [aria-label="Wingspan: Not recorded"]').text()).toBe('Not recorded')
+    expect(detail.get('.model-header-meta [aria-label="Manufacturer: Not recorded"]').text()).toBe('Not recorded')
+    for (const label of ['Length', 'Empty weight', 'Source URL']) {
       expect(detailCell(detail, label)?.get('strong').text(), label).toBe('Not recorded')
+    }
+    for (const label of ['Type', 'Build date', 'Wingspan', 'Rotor diameter', 'Manufacturer']) {
+      expect(detailCell(detail, label), label).toBeUndefined()
     }
     expect(detailCell(detail, 'Notes')?.get('strong').text()).toBe('Edited note')
     detail.unmount()
@@ -927,6 +991,11 @@ describe('model detail and edit form', () => {
     expect((detail.get('#edit-model-source-url').element as HTMLInputElement).value)
       .toBe('https://192.168.0.1/product')
     expect((detail.get('#edit-model-notes').element as HTMLTextAreaElement).value).toBe('Draft note')
+    expect(detail.get('.model-header-meta [aria-label="Type: Plane"]').text()).toBe('Plane')
+    expect(detail.get('.model-header-meta [aria-label="Wingspan: 2400 mm"]').text()).toBe('2400 mm')
+    expect(detail.get('.model-header-meta [aria-label="Manufacturer: Glider Works"]').text()).toBe('Glider Works')
+    expect(detailCell(detail, 'Wingspan')).toBeUndefined()
+    expect(detailCell(detail, 'Manufacturer')).toBeUndefined()
     expect(detailCell(detail, 'Source URL')?.get('a').text()).toBe(modelMetadata.sourceUrl)
     detail.unmount()
   })
@@ -949,8 +1018,15 @@ describe('model detail and edit form', () => {
 
     expect(mocks.updateModel).not.toHaveBeenCalled()
     expect(detail.find('[role="dialog"]').exists()).toBe(false)
-    expect(detailCell(detail, 'Wingspan')?.get('strong').text()).toBe('2400 mm')
-    expect(detailCell(detail, 'Manufacturer')?.get('strong').text()).toBe('Glider Works')
+    expect(badgeSummary(detail)).toEqual([
+      { label: 'Type: Plane', text: 'Plane' },
+      { label: 'Wingspan: 2400 mm', text: '2400 mm' },
+      { label: 'Status: Ready', text: 'Ready' },
+      { label: 'Build date: 2024-05-01', text: '2024-05-01' },
+      { label: 'Manufacturer: Glider Works', text: 'Glider Works' },
+    ])
+    expect(detailCell(detail, 'Wingspan')).toBeUndefined()
+    expect(detailCell(detail, 'Manufacturer')).toBeUndefined()
     expect(document.activeElement).toBe(detail.find('button[aria-label="Edit details"]').element)
   })
 
@@ -959,10 +1035,13 @@ describe('model detail and edit form', () => {
     const detail = mount(ResourceDetailView, { global: { stubs: { RouterLink: linkStub } } })
     mountedBatteryDetails.push(detail)
     await flushPromises()
-    expect(detailCell(detail, 'Wingspan')?.get('strong').text()).toBe('2400 mm')
+    expect(detail.get('.model-header-meta [aria-label="Wingspan: 2400 mm"]').text()).toBe('2400 mm')
+    expect(detail.get('.model-header-meta [aria-label="Manufacturer: Glider Works"]').text()).toBe('Glider Works')
+    for (const label of ['Type', 'Build date', 'Wingspan', 'Rotor diameter', 'Manufacturer']) {
+      expect(detailCell(detail, label), label).toBeUndefined()
+    }
     expect(detailCell(detail, 'Length')?.get('strong').text()).toBe('1180 mm')
     expect(detailCell(detail, 'Empty weight')?.get('strong').text()).toBe('1234.5 g')
-    expect(detailCell(detail, 'Manufacturer')?.get('strong').text()).toBe('Glider Works')
     const link = detailCell(detail, 'Source URL')!.get('a')
     expect(link.text()).toBe('https://example.com/glider?ref=1')
     expect(link.attributes('href')).toBe('https://example.com/glider?ref=1')
@@ -975,13 +1054,19 @@ describe('model detail and edit form', () => {
     const nulls = mount(ResourceDetailView, { global: { stubs: { RouterLink: linkStub } } })
     mountedBatteryDetails.push(nulls)
     await flushPromises()
-    for (const label of ['Wingspan', 'Length', 'Empty weight', 'Manufacturer', 'Source URL', 'Notes']) {
+    expect(nulls.get('.model-header-meta [aria-label="Wingspan: Not recorded"]').text()).toBe('Not recorded')
+    expect(nulls.get('.model-header-meta [aria-label="Manufacturer: Not recorded"]').text()).toBe('Not recorded')
+    expect(nulls.get('.model-header-meta [aria-label="Build date: 2024-05-01"]').text()).toBe('2024-05-01')
+    for (const label of ['Length', 'Empty weight', 'Source URL', 'Notes']) {
       expect(detailCell(nulls, label)?.get('strong').text(), label).toBe('Not recorded')
+    }
+    for (const label of ['Type', 'Build date', 'Wingspan', 'Rotor diameter', 'Manufacturer']) {
+      expect(detailCell(nulls, label), label).toBeUndefined()
     }
     expect(detailCell(nulls, 'Source URL')?.find('a').exists()).toBe(false)
   })
 
-  it('labels the size detail cell by model type and keeps the value format', async () => {
+  it('labels the size badge by model type and keeps the value format', async () => {
     for (const [type, label] of [
       ['PLANE', 'Wingspan'],
       ['DRONE', 'Wingspan'],
@@ -992,19 +1077,19 @@ describe('model detail and edit form', () => {
       const detail = mount(ResourceDetailView, { global: { stubs: { RouterLink: linkStub } } })
       mountedBatteryDetails.push(detail)
       await flushPromises()
-      const cell = detailCell(detail, label)
-      expect(cell?.get('span').text().trim(), type).toBe(label)
-      expect(cell?.get('strong').text(), type).toBe('2400 mm')
-      const other = label === 'Wingspan' ? 'Rotor diameter' : 'Wingspan'
-      expect(detailCell(detail, other), `${type} ${other}`).toBeUndefined()
+      const badge = detail.get(`.model-header-meta [aria-label="${label}: 2400 mm"]`)
+      expect(badge.text(), type).toBe('2400 mm')
+      expect(detailCell(detail, 'Wingspan'), type).toBeUndefined()
+      expect(detailCell(detail, 'Rotor diameter'), type).toBeUndefined()
     }
 
     mocks.getModel.mockResolvedValue({ ...model, type: 'HELICOPTER', wingspanMm: null })
     const empty = mount(ResourceDetailView, { global: { stubs: { RouterLink: linkStub } } })
     mountedBatteryDetails.push(empty)
     await flushPromises()
-    expect(detailCell(empty, 'Rotor diameter')?.get('strong').text()).toBe('Not recorded')
+    expect(empty.get('.model-header-meta [aria-label="Rotor diameter: Not recorded"]').text()).toBe('Not recorded')
     expect(detailCell(empty, 'Wingspan')).toBeUndefined()
+    expect(detailCell(empty, 'Rotor diameter')).toBeUndefined()
   })
 })
 

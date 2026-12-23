@@ -97,9 +97,16 @@
                 <span class="detail-badge" :aria-label="`Type: ${batteryTypeLabel}`">{{ batteryTypeLabel }}</span>
                 <span v-if="recordStatus" class="detail-badge" :aria-label="`Status: ${batteryStatusLabel}`">{{ batteryStatusLabel }}</span>
               </div>
+              <div v-else-if="kind === 'models'" class="model-header-meta">
+                <span class="detail-badge" :aria-label="`Type: ${modelTypeLabel}`"><component :is="modelTypeIcon" class="model-type-icon" :size="14" aria-hidden="true" />{{ modelTypeLabel }}</span>
+                <span class="detail-badge" :aria-label="`${modelSizeFieldLabel}: ${modelSizeValue}`">{{ modelSizeValue }}</span>
+                <span class="detail-badge" :aria-label="`Status: ${modelStatusLabel}`">{{ modelStatusLabel }}</span>
+                <span class="detail-badge" :aria-label="`Build date: ${modelBuildDateLabel}`">{{ modelBuildDateLabel }}</span>
+                <span class="detail-badge" :aria-label="`Manufacturer: ${modelManufacturerLabel}`">{{ modelManufacturerLabel }}</span>
+              </div>
             </div>
           </div>
-          <span v-if="kind !== 'batteries' && recordStatus" class="status-chip" :class="statusClass(recordStatus)">{{ humanize(recordStatus) }}</span>
+          <span v-if="kind !== 'batteries' && kind !== 'models' && recordStatus" class="status-chip" :class="statusClass(recordStatus)">{{ humanize(recordStatus) }}</span>
         </header>
 
         <div class="detail-grid">
@@ -590,8 +597,9 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import {
-  Archive, ArrowLeft, ArrowUpRight, BatteryCharging, CircleAlert, CircleHelp, ExternalLink, Info,
-  LoaderCircle, MessageSquare, Minus, Pencil, Plus, Save, TrendingDown, TrendingUp, UserPlus, X,
+  Archive, ArrowLeft, ArrowUpRight, BatteryCharging, CircleAlert, CircleHelp, Drone, ExternalLink,
+  Helicopter, Info, LoaderCircle, MessageSquare, Minus, Pencil, Plane, Plus, Save, TrendingDown,
+  TrendingUp, UserPlus, X,
 } from '@lucide/vue'
 import AsyncState from '../../components/AsyncState.vue'
 import FormField from '../../components/FormField.vue'
@@ -714,6 +722,7 @@ const chargeDraft = reactive({ chargedAt: toLocalInput(new Date()), capacityChar
 const chargeErrors = reactive<Record<string, string>>({})
 const modelStatuses: ModelStatus[] = ['BUILDING', 'READY', 'MAINTENANCE_NEEDED', 'CRASHED', 'RETIRED']
 const modelTypes: ModelType[] = ['PLANE', 'HELICOPTER', 'DRONE', 'OTHER']
+const modelTypeIcons = { PLANE: Plane, HELICOPTER: Helicopter, DRONE: Drone, OTHER: CircleHelp }
 const imageVersion = ref(0)
 const recordImageUrl = computed(() => kind.value === 'models' ? (record.value as ModelResponse | null)?.imageUrl
   : kind.value === 'pilots' ? (record.value as PilotResponse | null)?.imageUrl : undefined)
@@ -898,6 +907,20 @@ const batteryCapacityValue = computed(() => {
 })
 const batteryTypeLabel = computed(() => (record.value as BatteryResponse | null)?.batteryType || 'Unknown')
 const batteryStatusLabel = computed(() => humanize(recordStatus.value))
+const modelTypeValue = computed<ModelType>(() => {
+  const type = (record.value as ModelResponse | null)?.type
+  return modelTypes.includes(type as ModelType) ? (type as ModelType) : 'OTHER'
+})
+const modelTypeIcon = computed(() => modelTypeIcons[modelTypeValue.value])
+const modelTypeLabel = computed(() => humanize(modelTypeValue.value))
+const modelSizeFieldLabel = computed(() => modelSizeLabel(modelTypeValue.value))
+const modelSizeValue = computed(() => {
+  const model = record.value as ModelResponse | null
+  return model?.wingspanMm == null ? 'Not recorded' : `${model.wingspanMm} mm`
+})
+const modelStatusLabel = computed(() => humanize(recordStatus.value))
+const modelBuildDateLabel = computed(() => (record.value as ModelResponse | null)?.buildDate || 'Not recorded')
+const modelManufacturerLabel = computed(() => (record.value as ModelResponse | null)?.manufacturer ?? 'Not recorded')
 function batteryCRatingLabel(value: number | null | undefined): string {
   return value == null ? 'Unknown' : `${value} C`
 }
@@ -946,12 +969,9 @@ const detailFields = computed<DetailField[]>(() => {
   const values: Record<Exclude<ResourceKind, 'batteries'>, Array<[string, unknown, string?]>> = {
     pilots: [['Registration', item.registration || 'Not registered'], ['Assigned managers', pilotManagers.value.length]],
     models: [['Pilots', (modelItem.pilots ?? []).map((pilot) => pilot.name).join(', ')],
-      ['Type', humanize(String(item.type ?? 'OTHER'))], ['Build date', item.buildDate || 'Not recorded'],
       ['Battery guide', guideSummary(modelItem.batteryCompatibility)],
-      [modelSizeLabel(modelItem.type), modelItem.wingspanMm == null ? 'Not recorded' : `${modelItem.wingspanMm} mm`],
       ['Length', modelItem.lengthMm == null ? 'Not recorded' : `${modelItem.lengthMm} mm`],
       ['Empty weight', modelItem.weightGrams == null ? 'Not recorded' : `${modelItem.weightGrams} g`],
-      ['Manufacturer', modelItem.manufacturer ?? 'Not recorded'],
       ['Source URL', modelItem.sourceUrl ?? 'Not recorded', sourceUrlHref || undefined],
       ['Notes', modelItem.notes ?? 'Not recorded']],
     airfields: [['Coordinates', `${item.latitude}, ${item.longitude}`],
@@ -2025,8 +2045,10 @@ onBeforeUnmount(() => {
 .detail-header-icon { width: 32px; height: 32px; flex: 0 0 32px; color: #53665a; background: #fff; border: 1px solid #dfe4dc; }
 .detail-header-icon:hover { color: #25322b; background: #f0f2ed; border-color: #bdc8be; }
 .detail-header-link { color: #516d58; }
-.airfield-header-meta, .battery-header-meta { position: relative; display: flex; flex-wrap: wrap; min-width: 0; align-items: center; gap: 8px; margin-top: 10px; }
+.airfield-header-meta, .battery-header-meta, .model-header-meta { position: relative; display: flex; flex-wrap: wrap; min-width: 0; align-items: center; gap: 8px; margin-top: 10px; }
 .detail-badge { display: inline-flex; max-width: 100%; min-height: 23px; align-items: center; padding: 2px 8px; color: #516d58; background: #e8eee6; border: 1px solid #d4e0d2; border-radius: 3px; font-family: 'DM Mono', monospace; font-size: 10px; overflow-wrap: anywhere; }
+.model-header-meta .detail-badge { gap: 4px; }
+.model-header-meta .detail-badge .model-type-icon { flex: 0 0 auto; }
 .detail-grid .detail-cell .health-cell { display: grid; grid-template-columns: 74px 24px 16px; align-items: center; column-gap: 6px; min-height: 23px; overflow-wrap: normal; color: #314036; font-size: 12px; }
 .detail-grid .detail-cell .health-cell .status-chip { justify-content: center; color: #516d58; font-family: 'DM Mono', monospace; font-size: 10px; text-transform: none; }
 .detail-grid .detail-cell .health-cell .status-chip.status-warning { color: #a56532; }

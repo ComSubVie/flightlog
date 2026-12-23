@@ -404,19 +404,35 @@ describe('model metadata detail visibility', () => {
     ...modelShared, wingspanMm: null, lengthMm: null, weightGrams: null,
     manufacturer: null, sourceUrl: null, notes: null,
   }
+  const badgeSummary = (wrapper: ReturnType<typeof mount>) =>
+    wrapper.findAll('.model-header-meta .detail-badge').map((badge) => ({
+      label: badge.attributes('aria-label'), text: badge.text(),
+    }))
 
-  it('shows formatted metadata, a safe source link, and Not recorded to every role that reads the model', async () => {
+  it('model-detail-badges-refresh shows formatted badges, a safe source link, and Not recorded to every role that reads the model', async () => {
     for (const role of ['ADMIN', 'PILOT', 'VIEWER'] as const) {
       mocks.role = role
       mocks.getModel.mockResolvedValue(metadataModel)
       const wrapper = trackedMount(ResourceDetailView, { global: { stubs: { RouterLink: linkStub } } })
       await flushPromises()
+      expect(wrapper.find('.detail-title-copy .model-header-meta').exists(), role).toBe(true)
+      expect(wrapper.find('.detail-title h1 + p').exists(), role).toBe(true)
+      expect(badgeSummary(wrapper), role).toEqual([
+        { label: 'Type: Plane', text: 'Plane' },
+        { label: 'Wingspan: 2400 mm', text: '2400 mm' },
+        { label: 'Status: Ready', text: 'Ready' },
+        { label: 'Build date: Not recorded', text: 'Not recorded' },
+        { label: 'Manufacturer: Glider Works', text: 'Glider Works' },
+      ])
+      expect(wrapper.find('.detail-heading .status-chip').exists(), role).toBe(false)
+      expect(wrapper.find('.detail-heading > .status-chip').exists(), role).toBe(false)
       const cell = (label: string) => wrapper.findAll('.detail-cell')
         .find((item) => item.get('span').text().trim() === label)
-      expect(cell('Wingspan')?.get('strong').text(), role).toBe('2400 mm')
+      for (const label of ['Type', 'Build date', 'Wingspan', 'Rotor diameter', 'Manufacturer']) {
+        expect(cell(label), `${role} ${label}`).toBeUndefined()
+      }
       expect(cell('Length')?.get('strong').text(), role).toBe('1180 mm')
       expect(cell('Empty weight')?.get('strong').text(), role).toBe('1234.5 g')
-      expect(cell('Manufacturer')?.get('strong').text(), role).toBe('Glider Works')
       const link = cell('Source URL')?.get('a')
       expect(link?.text(), role).toBe(metadataModel.sourceUrl)
       expect(link?.attributes('href'), role).toBe(metadataModel.sourceUrl)
@@ -428,40 +444,66 @@ describe('model metadata detail visibility', () => {
         mocks.getModel.mockResolvedValue({ ...metadataModel, type })
         const typed = trackedMount(ResourceDetailView, { global: { stubs: { RouterLink: linkStub } } })
         await flushPromises()
+        const expectedTypeLabel = type === 'DRONE' ? 'Drone' : 'Other'
+        expect(badgeSummary(typed), `${role} ${type}`).toEqual([
+          { label: `Type: ${expectedTypeLabel}`, text: expectedTypeLabel },
+          { label: 'Wingspan: 2400 mm', text: '2400 mm' },
+          { label: 'Status: Ready', text: 'Ready' },
+          { label: 'Build date: Not recorded', text: 'Not recorded' },
+          { label: 'Manufacturer: Glider Works', text: 'Glider Works' },
+        ])
         const typedCell = (label: string) => typed.findAll('.detail-cell')
           .find((item) => item.get('span').text().trim() === label)
-        expect(typedCell('Wingspan')?.get('span').text().trim(), `${role} ${type}`).toBe('Wingspan')
-        expect(typedCell('Wingspan')?.get('strong').text(), `${role} ${type}`).toBe('2400 mm')
+        expect(typedCell('Wingspan'), `${role} ${type}`).toBeUndefined()
         expect(typedCell('Rotor diameter'), `${role} ${type}`).toBeUndefined()
       }
 
       mocks.getModel.mockResolvedValue({ ...metadataModel, type: 'HELICOPTER' })
       const helicopter = trackedMount(ResourceDetailView, { global: { stubs: { RouterLink: linkStub } } })
       await flushPromises()
+      expect(badgeSummary(helicopter), role).toEqual([
+        { label: 'Type: Helicopter', text: 'Helicopter' },
+        { label: 'Rotor diameter: 2400 mm', text: '2400 mm' },
+        { label: 'Status: Ready', text: 'Ready' },
+        { label: 'Build date: Not recorded', text: 'Not recorded' },
+        { label: 'Manufacturer: Glider Works', text: 'Glider Works' },
+      ])
       const helicopterCell = (label: string) => helicopter.findAll('.detail-cell')
         .find((item) => item.get('span').text().trim() === label)
-      expect(helicopterCell('Rotor diameter')?.get('span').text().trim(), role).toBe('Rotor diameter')
-      expect(helicopterCell('Rotor diameter')?.get('strong').text(), role).toBe('2400 mm')
+      expect(helicopterCell('Rotor diameter'), role).toBeUndefined()
       expect(helicopterCell('Wingspan'), role).toBeUndefined()
 
       mocks.getModel.mockResolvedValue(emptyMetadataModel)
       const empty = trackedMount(ResourceDetailView, { global: { stubs: { RouterLink: linkStub } } })
       await flushPromises()
+      expect(badgeSummary(empty), role).toEqual([
+        { label: 'Type: Plane', text: 'Plane' },
+        { label: 'Wingspan: Not recorded', text: 'Not recorded' },
+        { label: 'Status: Ready', text: 'Ready' },
+        { label: 'Build date: Not recorded', text: 'Not recorded' },
+        { label: 'Manufacturer: Not recorded', text: 'Not recorded' },
+      ])
       const emptyCell = (label: string) => empty.findAll('.detail-cell')
         .find((item) => item.get('span').text().trim() === label)
-      for (const label of ['Wingspan', 'Length', 'Empty weight', 'Manufacturer', 'Source URL', 'Notes']) {
+      for (const label of ['Length', 'Empty weight', 'Source URL', 'Notes']) {
         expect(emptyCell(label)?.get('strong').text(), `${role} ${label}`).toBe('Not recorded')
+      }
+      for (const label of ['Type', 'Build date', 'Wingspan', 'Rotor diameter', 'Manufacturer']) {
+        expect(emptyCell(label), `${role} ${label}`).toBeUndefined()
       }
       expect(emptyCell('Source URL')?.find('a').exists()).toBe(false)
 
       mocks.getModel.mockResolvedValue({ ...emptyMetadataModel, type: 'HELICOPTER' })
       const emptyHelicopter = trackedMount(ResourceDetailView, { global: { stubs: { RouterLink: linkStub } } })
       await flushPromises()
+      expect(emptyHelicopter.get('.model-header-meta [aria-label="Rotor diameter: Not recorded"]').text(), role)
+        .toBe('Not recorded')
       const emptyHelicopterCell = (label: string) => emptyHelicopter.findAll('.detail-cell')
         .find((item) => item.get('span').text().trim() === label)
-      expect(emptyHelicopterCell('Rotor diameter')?.get('strong').text(), role).toBe('Not recorded')
+      expect(emptyHelicopterCell('Rotor diameter'), role).toBeUndefined()
       expect(emptyHelicopterCell('Wingspan'), role).toBeUndefined()
     }
+    mocks.role = 'ADMIN'
   })
 })
 

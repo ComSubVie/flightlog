@@ -149,7 +149,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Feature-T40](tickets/done/Feature-T40.md) | done | Record optional model metadata | 2026-12-22 | 75511190 |
 | [Feature-T41](tickets/done/Feature-T41.md) | done | Add a retired model status | 2026-12-23 |  |
 | [Feature-T42](tickets/done/Feature-T42.md) | done | Search and filter the models register | 2026-12-23 |  |
-| [Feature-T43](tickets/Feature-T43.md) | to-do | Show model summary badges in the detail header |  |  |
+| [Feature-T43](tickets/done/Feature-T43.md) | done | Show model summary badges in the detail header | 2026-12-23 |  |
 
 ### Optimizations
 
