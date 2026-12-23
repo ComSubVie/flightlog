@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import type { components, operations, paths } from '../api/schema'
-import type { BatteryImportCommitQuery, BatteryImportQuery, BatteryListQuery, BatteryTransferExportQuery, FlightFilters, FlightTransferExportQuery } from '../api/types'
+import type {
+  BatteryImportCommitQuery, BatteryImportQuery, BatteryListQuery, BatteryTransferExportQuery, FlightFilters,
+  FlightTransferExportQuery, ModelListQuery,
+} from '../api/types'
 import { flightlogApi } from './flightlogApi'
 
 const supportedEntityTypes = ['pilots', 'models', 'airfields', 'flights', 'batteries', 'maintenance'] as const
@@ -558,6 +561,72 @@ describe('battery list query contract', () => {
       '/api/batteries?page=0&size=20',
     ])
     expect(fetchMock.mock.calls.every((call) => (call[1].method ?? 'GET') === 'GET')).toBe(true)
+  })
+})
+
+describe('model list query contract', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  const emptyPage = { content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 }
+
+  it('uses the generated model list query type for the seven model filters', () => {
+    expectTypeOf<ModelListQuery>()
+      .toEqualTypeOf<NonNullable<paths['/api/models']['get']['parameters']['query']>>()
+    expectTypeOf<Pick<ModelListQuery,
+      'name' | 'type' | 'status' | 'minSizeMm' | 'maxSizeMm' | 'minWeightGrams' | 'maxWeightGrams'
+    >>().toEqualTypeOf<{
+      name?: string; type?: 'PLANE' | 'HELICOPTER' | 'DRONE' | 'OTHER';
+      status?: 'BUILDING' | 'READY' | 'MAINTENANCE_NEEDED' | 'CRASHED' | 'RETIRED';
+      minSizeMm?: number; maxSizeMm?: number; minWeightGrams?: number; maxWeightGrams?: number;
+    }>()
+  })
+
+  it('keeps existing positional callers and encodes only nonblank model filters', async () => {
+    const fetchMock = vi.fn().mockImplementation(() =>
+      Promise.resolve(new Response(JSON.stringify(emptyPage), { status: 200 })))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await flightlogApi.models.list()
+    await flightlogApi.models.list(2, 50)
+    await flightlogApi.models.list(1, 20, 7)
+    await flightlogApi.models.list(0, 20, undefined, {
+      name: '  Alpha  ', type: 'DRONE', status: 'MAINTENANCE_NEEDED',
+      minSizeMm: ' 1200 ', maxSizeMm: '1300', minWeightGrams: ' 1234.5 ', maxWeightGrams: '2000',
+    })
+    await flightlogApi.models.list(0, 20, undefined, {
+      name: '   ', type: undefined, status: '', minSizeMm: '  ', maxSizeMm: undefined,
+      minWeightGrams: '\t', maxWeightGrams: '',
+    })
+
+    expect(fetchMock.mock.calls.slice(0, 3).map((call) => call[0])).toEqual([
+      '/api/models?page=0&size=20',
+      '/api/models?page=2&size=50',
+      '/api/models?page=1&size=20&pilotId=7',
+    ])
+    const filteredUrl = new URL(fetchMock.mock.calls[3][0] as string, 'http://localhost')
+    expect(filteredUrl.pathname).toBe('/api/models')
+    expect(Object.fromEntries(filteredUrl.searchParams)).toEqual({
+      page: '0', size: '20', name: 'Alpha', type: 'DRONE', status: 'MAINTENANCE_NEEDED',
+      minSizeMm: '1200', maxSizeMm: '1300', minWeightGrams: '1234.5', maxWeightGrams: '2000',
+    })
+    expect(fetchMock.mock.calls[4][0]).toBe('/api/models?page=0&size=20')
+    expect(fetchMock.mock.calls.every((call) => (call[1].method ?? 'GET') === 'GET')).toBe(true)
+  })
+
+  it('forwards invalid numeric model filter text without local numeric validation', async () => {
+    const fetchMock = vi.fn().mockImplementation(() =>
+      Promise.resolve(new Response(JSON.stringify(emptyPage), { status: 200 })))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await flightlogApi.models.list(0, 20, undefined, {
+      minSizeMm: '1.5', maxSizeMm: 'abc', minWeightGrams: '0', maxWeightGrams: '-4.2',
+    })
+
+    const requestUrl = new URL(fetchMock.mock.calls[0][0] as string, 'http://localhost')
+    expect(requestUrl.pathname).toBe('/api/models')
+    expect(Object.fromEntries(requestUrl.searchParams)).toEqual({
+      page: '0', size: '20', minSizeMm: '1.5', maxSizeMm: 'abc', minWeightGrams: '0', maxWeightGrams: '-4.2',
+    })
   })
 })
 

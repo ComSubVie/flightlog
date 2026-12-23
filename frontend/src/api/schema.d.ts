@@ -3276,9 +3276,26 @@ export interface operations {
     list_1: {
         parameters: {
             query?: {
+                /** @description Zero-based page index; must be non-negative. */
                 page?: number;
+                /** @description Page size from 1 through 100. */
                 size?: number;
+                /** @description Optional pilot ID filter; returns models associated with this pilot. An unknown numeric ID returns an empty page. */
                 pilotId?: number;
+                /** @description Optional model name filter; surrounding whitespace is trimmed and a case-insensitive substring match is applied. Missing, empty, or whitespace-only values apply no filter. */
+                name?: string;
+                /** @description Optional exact model type filter. Missing applies no filter, and any other value returns 400. */
+                type?: "PLANE" | "HELICOPTER" | "DRONE" | "OTHER";
+                /** @description Optional exact model status filter. Missing applies no filter, and any other value returns 400. */
+                status?: "BUILDING" | "READY" | "MAINTENANCE_NEEDED" | "CRASHED" | "RETIRED";
+                /** @description Optional inclusive minimum wingspan or rotor diameter in whole millimetres, from 1 through 2147483647. Surrounding whitespace is trimmed and a blank value applies no filter. Models with a null wingspanMm are excluded when this bound or maxSizeMm is present; invalid values or a minimum greater than the maximum return 400. */
+                minSizeMm?: number;
+                /** @description Optional inclusive maximum wingspan or rotor diameter in whole millimetres, from 1 through 2147483647. Surrounding whitespace is trimmed and a blank value applies no filter. Models with a null wingspanMm are excluded when this bound or minSizeMm is present; invalid values return 400. */
+                maxSizeMm?: number;
+                /** @description Optional inclusive minimum weight in grams, as a strictly positive decimal with no maximum or fixed scale. Surrounding whitespace is trimmed and a blank value applies no filter. Bounds compare by decimal numeric value, and models with a null weightGrams are excluded when this bound or maxWeightGrams is present; invalid values or a minimum greater than the maximum return 400. */
+                minWeightGrams?: number;
+                /** @description Optional inclusive maximum weight in grams, as a strictly positive decimal with no maximum or fixed scale. Surrounding whitespace is trimmed and a blank value applies no filter. Bounds compare by decimal numeric value, and models with a null weightGrams are excluded when this bound or minWeightGrams is present; invalid values return 400. */
+                maxWeightGrams?: number;
             };
             header?: never;
             path?: never;

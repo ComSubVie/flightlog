@@ -5,10 +5,9 @@ import com.flightlog.backend.common.engagement.EntityType;
 import com.flightlog.backend.common.web.ApiException;
 import com.flightlog.backend.common.web.PageParameters;
 import com.flightlog.backend.common.web.PageResponse;
-import com.flightlog.backend.pilot.Pilot;
 import com.flightlog.backend.pilot.PilotRepository;
 import com.flightlog.backend.security.AccessPolicy;
-import org.springframework.data.domain.Pageable;
+import java.math.BigDecimal;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,7 +39,8 @@ public class ModelService {
         ModelMetadata.Values metadata = ModelMetadata.normalize(new ModelMetadata.Input(
                 request.wingspanMm(), request.lengthMm(), request.weightGrams(), request.manufacturer(),
                 request.sourceUrl(), request.notes()));
-        Pilot pilot = findPilot(request.pilotId());
+        var pilot = pilotRepository.findById(request.pilotId())
+                .orElseThrow(() -> ApiException.notFound("Pilot not found"));
         AircraftModel model = modelRepository.save(new AircraftModel(pilot, request.name(), request.buildDate(),
                 request.status(), request.type()));
         model.setBatteryCompatibility(request.batteryCompatibility());
@@ -51,11 +51,22 @@ public class ModelService {
 
     @Transactional(readOnly = true)
     @PreAuthorize("isAuthenticated()")
-    public PageResponse<ModelResponse> list(int page, int size, Long pilotId) {
-        Pageable pageable = PageParameters.pageable(page, size);
-        var models = pilotId == null ? modelRepository.findAll(pageable)
-                : modelRepository.findDistinctByPilotsId(pilotId, pageable);
-        return PageResponse.from(models, ModelResponse::from);
+    public PageResponse<ModelResponse> list(int page, int size, ModelListFilterValues query) {
+        PageParameters.pageable(page, size);
+        ModelFilters filters = ModelFilters.parse(query);
+        var matches = modelRepository.findAllOrderedWithPilots().stream()
+                .filter(filters::matches)
+                .toList();
+        int totalElements = matches.size();
+        int totalPages = (int) ((totalElements + (long) size - 1) / size);
+        long offset = (long) page * size;
+        int fromIndex = offset > totalElements ? totalElements : (int) offset;
+        long upper = offset + size;
+        int toIndex = upper > totalElements ? totalElements : (int) upper;
+        var content = matches.subList(fromIndex, toIndex).stream()
+                .map(ModelResponse::from)
+                .toList();
+        return new PageResponse<>(content, page, size, totalElements, totalPages);
     }
 
     @Transactional(readOnly = true)
@@ -104,7 +115,8 @@ public class ModelService {
     @PreAuthorize("hasRole('ADMIN')")
     public ModelResponse addPilot(Long modelId, Long pilotId) {
         AircraftModel model = findModel(modelId);
-        Pilot pilot = findPilot(pilotId);
+        var pilot = pilotRepository.findById(pilotId)
+                .orElseThrow(() -> ApiException.notFound("Pilot not found"));
         if (model.addPilot(pilot)) {
             auditService.record(EntityType.MODEL, modelId, "MODEL_PILOT_ADDED",
                     "Pilot " + pilot.getId() + " associated with model");
@@ -116,7 +128,8 @@ public class ModelService {
     @PreAuthorize("hasRole('ADMIN')")
     public void removePilot(Long modelId, Long pilotId) {
         AircraftModel model = findModel(modelId);
-        Pilot pilot = findPilot(pilotId);
+        var pilot = pilotRepository.findById(pilotId)
+                .orElseThrow(() -> ApiException.notFound("Pilot not found"));
         if (!model.hasPilot(pilotId)) {
             throw ApiException.notFound("Model-pilot association not found");
         }
@@ -137,10 +150,6 @@ public class ModelService {
         }
     }
 
-    private Pilot findPilot(Long id) {
-        return pilotRepository.findById(id).orElseThrow(() -> ApiException.notFound("Pilot not found"));
-    }
-
     private void validateBatteryCompatibility(BatteryCompatibilityRequest guide) {
         if (guide == null) {
             return;
@@ -152,11 +161,182 @@ public class ModelService {
                 "batteryCompatibility.minWeightGrams");
     }
 
-    private void validateOrderedBound(java.math.BigDecimal minimum, java.math.BigDecimal maximum, String label,
-            String field) {
+    private void validateOrderedBound(BigDecimal minimum, BigDecimal maximum, String label, String field) {
         if (minimum != null && maximum != null && minimum.compareTo(maximum) > 0) {
             throw ApiException.badRequest("Minimum " + label + " must not exceed maximum " + label,
                     field, "Must not exceed maximum " + label);
+        }
+    }
+
+    public record ModelListFilterValues(Long pilotId, String name, String type, String status, String minSizeMm,
+            String maxSizeMm, String minWeightGrams, String maxWeightGrams) {
+    }
+
+    private record ModelFilters(Long pilotId, String name, String type, String status,
+            int minSizeMm, int maxSizeMm, BigDecimal minWeightGrams, BigDecimal maxWeightGrams) {
+        private static final int SIZE_DIGIT_LIMIT = 10;
+
+        static ModelFilters parse(ModelListFilterValues query) {
+            String name = blankToNull(query.name());
+            String type = parseType(query.type());
+            String status = parseStatus(query.status());
+            int minSize = parseSizeMm(query.minSizeMm(), "minSizeMm");
+            int maxSize = parseSizeMm(query.maxSizeMm(), "maxSizeMm");
+            BigDecimal minWeight = parseWeightGrams(query.minWeightGrams(), "minWeightGrams");
+            BigDecimal maxWeight = parseWeightGrams(query.maxWeightGrams(), "maxWeightGrams");
+            requireOrderedSize(minSize, maxSize);
+            requireOrderedWeight(minWeight, maxWeight);
+            return new ModelFilters(query.pilotId(), name, type, status, minSize, maxSize, minWeight, maxWeight);
+        }
+
+        private static String parseType(String raw) {
+            if (raw == null) {
+                return null;
+            }
+            return switch (raw) {
+                case "PLANE", "HELICOPTER", "DRONE", "OTHER" -> raw;
+                default -> throw ApiException.badRequest("Model type must be PLANE, HELICOPTER, DRONE, or OTHER",
+                        "type", "Must be a valid model type");
+            };
+        }
+
+        private static String parseStatus(String raw) {
+            if (raw == null) {
+                return null;
+            }
+            return switch (raw) {
+                case "BUILDING", "READY", "MAINTENANCE_NEEDED", "CRASHED", "RETIRED" -> raw;
+                default -> throw ApiException.badRequest("Model status must be BUILDING, READY, MAINTENANCE_NEEDED, "
+                        + "CRASHED, or RETIRED", "status", "Must be a valid model status");
+            };
+        }
+
+        private static int parseSizeMm(String raw, String field) {
+            String trimmed = blankToNull(raw);
+            if (trimmed == null) {
+                return 0;
+            }
+            return parseRequiredSizeMm(trimmed, field);
+        }
+
+        private static int parseRequiredSizeMm(String trimmed, String field) {
+            if (!trimmed.matches("[+-]?[0-9]+") || tooLongSize(trimmed)) {
+                throw invalidSize(field);
+            }
+            long value = Long.parseLong(trimmed);
+            if (value < 1 || value > ModelMetadata.MILLIMETRE_MAX) {
+                throw invalidSize(field);
+            }
+            return (int) value;
+        }
+
+        private static boolean tooLongSize(String trimmed) {
+            int start = trimmed.startsWith("+") || trimmed.startsWith("-") ? 1 : 0;
+            return trimmed.length() - start > SIZE_DIGIT_LIMIT;
+        }
+
+        private static ApiException invalidSize(String field) {
+            return ApiException.badRequest("Size bounds must be whole millimetres from 1 through "
+                    + ModelMetadata.MILLIMETRE_MAX, field,
+                    "Must be a whole number from 1 through " + ModelMetadata.MILLIMETRE_MAX);
+        }
+
+        private static BigDecimal parseWeightGrams(String raw, String field) {
+            String trimmed = blankToNull(raw);
+            if (trimmed == null) {
+                return null;
+            }
+            if (!trimmed.matches("[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?")) {
+                throw invalidWeight(field);
+            }
+            BigDecimal value = new BigDecimal(trimmed);
+            if (value.signum() <= 0) {
+                throw invalidWeight(field);
+            }
+            return value;
+        }
+
+        private static ApiException invalidWeight(String field) {
+            return ApiException.badRequest("Weight bounds must be positive decimals", field,
+                    "Must be a positive decimal");
+        }
+
+        private static void requireOrderedSize(int minimum, int maximum) {
+            if (minimum != 0 && maximum != 0 && minimum > maximum) {
+                throw ApiException.badRequest("Minimum size must not exceed maximum size",
+                        "minSizeMm", "Must not exceed maximum size");
+            }
+        }
+
+        private static void requireOrderedWeight(BigDecimal minimum, BigDecimal maximum) {
+            if (minimum != null && maximum != null && minimum.compareTo(maximum) > 0) {
+                throw ApiException.badRequest("Minimum weight must not exceed maximum weight",
+                        "minWeightGrams", "Must not exceed maximum weight");
+            }
+        }
+
+        private static String blankToNull(String value) {
+            if (value == null) {
+                return null;
+            }
+            String trimmed = value.trim();
+            return trimmed.isEmpty() ? null : trimmed;
+        }
+
+        private boolean matches(AircraftModel model) {
+            return matchesIdentity(model) && matchesValues(model);
+        }
+
+        private boolean matchesIdentity(AircraftModel model) {
+            return matchesAssociation(model) && matchesName(model) && matchesType(model);
+        }
+
+        private boolean matchesValues(AircraftModel model) {
+            return matchesStatus(model) && matchesSize(model) && matchesWeight(model);
+        }
+
+        private boolean matchesAssociation(AircraftModel model) {
+            return pilotId == null || model.hasPilot(pilotId);
+        }
+
+        private boolean matchesName(AircraftModel model) {
+            return name == null || containsIgnoreCase(model.getName(), name);
+        }
+
+        private static boolean containsIgnoreCase(String value, String needle) {
+            int maximum = value.length() - needle.length();
+            for (int index = 0; index <= maximum; index++) {
+                if (value.regionMatches(true, index, needle, 0, needle.length())) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private boolean matchesType(AircraftModel model) {
+            return type == null || model.getType().name().equals(type);
+        }
+
+        private boolean matchesStatus(AircraftModel model) {
+            return status == null || model.getStatus().name().equals(status);
+        }
+
+        private boolean matchesSize(AircraftModel model) {
+            if (minSizeMm == 0 && maxSizeMm == 0) {
+                return true;
+            }
+            var size = model.getWingspanMm();
+            return size != null && (minSizeMm == 0 || size >= minSizeMm)
+                    && (maxSizeMm == 0 || size <= maxSizeMm);
+        }
+
+        private boolean matchesWeight(AircraftModel model) {
+            if (minWeightGrams == null && maxWeightGrams == null) {
+                return true;
+            }
+            BigDecimal weight = model.getWeightGrams();
+            return weight != null && (minWeightGrams == null || weight.compareTo(minWeightGrams) >= 0)
+                    && (maxWeightGrams == null || weight.compareTo(maxWeightGrams) <= 0);
         }
     }
 }
