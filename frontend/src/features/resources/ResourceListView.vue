@@ -62,7 +62,7 @@
     </section>
 
     <div v-if="!batteryHealthMode" class="table-shell">
-      <div class="table-toolbar">
+      <div class="table-toolbar" :class="{ 'models-register-toolbar': kind === 'models' }">
         <span class="table-toolbar-title">{{ pageData.totalElements }} RECORDS</span>
         <div v-if="kind === 'flights'" class="filter-row" role="search" aria-label="Filter flights">
           <select v-model="filters.pilotId" class="filter-select" aria-label="Filter by pilot"><option value="">All pilots</option><option v-for="pilot in pilots" :key="pilot.id" :value="String(pilot.id)">{{ pilot.name }}</option></select>
@@ -73,6 +73,53 @@
           <input v-model="filters.toDate" class="filter-input" type="date" aria-label="Takeoff on or before" />
           <button class="button button-secondary filter-apply" type="button" @click="applyFilters"><SlidersHorizontal :size="14" /> Apply</button>
         </div>
+        <form v-else-if="kind === 'models'" class="filter-row model-filter-form" role="search"
+          aria-label="Search and filter models" @submit.prevent="applyModelFilters">
+          <div class="model-filter-field">
+            <label class="field-label" for="model-filter-name">Model name</label>
+            <input id="model-filter-name" v-model="modelFilters.name" class="filter-input" type="text" />
+          </div>
+          <div class="model-filter-field">
+            <label class="field-label" for="model-filter-type">Type</label>
+            <select id="model-filter-type" v-model="modelFilters.type" class="filter-select">
+              <option value="">All types</option>
+              <option value="PLANE">Plane</option>
+              <option value="HELICOPTER">Helicopter</option>
+              <option value="DRONE">Drone</option>
+              <option value="OTHER">Other</option>
+            </select>
+          </div>
+          <div class="model-filter-field">
+            <label class="field-label" for="model-filter-status">Status</label>
+            <select id="model-filter-status" v-model="modelFilters.status" class="filter-select">
+              <option value="">All statuses</option>
+              <option value="BUILDING">Building</option>
+              <option value="READY">Ready</option>
+              <option value="MAINTENANCE_NEEDED">Maintenance Needed</option>
+              <option value="CRASHED">Crashed</option>
+              <option value="RETIRED">Retired</option>
+            </select>
+          </div>
+          <div class="model-filter-field">
+            <label class="field-label" for="model-filter-min-size">Minimum size (mm)</label>
+            <input id="model-filter-min-size" v-model="modelFilters.minSizeMm" class="filter-input" type="text" inputmode="numeric" />
+          </div>
+          <div class="model-filter-field">
+            <label class="field-label" for="model-filter-max-size">Maximum size (mm)</label>
+            <input id="model-filter-max-size" v-model="modelFilters.maxSizeMm" class="filter-input" type="text" inputmode="numeric" />
+          </div>
+          <div class="model-filter-field">
+            <label class="field-label" for="model-filter-min-weight">Minimum weight (g)</label>
+            <input id="model-filter-min-weight" v-model="modelFilters.minWeightGrams" class="filter-input" type="text" inputmode="decimal" />
+          </div>
+          <div class="model-filter-field">
+            <label class="field-label" for="model-filter-max-weight">Maximum weight (g)</label>
+            <input id="model-filter-max-weight" v-model="modelFilters.maxWeightGrams" class="filter-input" type="text" inputmode="decimal" />
+          </div>
+          <div class="model-filter-actions">
+            <button class="button button-secondary filter-apply" type="submit" @click.prevent="applyModelFilters"><SlidersHorizontal :size="14" /> Apply</button>
+          </div>
+        </form>
         <form v-else-if="kind === 'batteries'" class="filter-row battery-search" role="search" aria-label="Search batteries"
           @submit.prevent="applyBatterySearch">
           <label class="battery-search-label" for="battery-search-input">Search batteries</label>
@@ -85,7 +132,7 @@
       <AsyncState :busy="busy" :error="error" :empty="rows.length === 0" :empty-title="emptyTitle"
         :empty-message="`When a ${resourceLabels[kind].singular} is added, it will appear in this register.`" @retry="load">
         <template #empty-action><button v-if="canCreate" class="button button-primary" type="button" @click="openEditor"><Plus :size="15" /> Add first {{ resourceLabels[kind].singular }}</button></template>
-        <div class="table-scroll" :class="{ 'battery-register-scroll': kind === 'batteries' }">
+        <div class="table-scroll" :class="{ 'battery-register-scroll': kind === 'batteries', 'models-register-scroll': kind === 'models' }">
           <table class="data-table">
             <thead><tr><th v-for="column in columns" :key="column.key">{{ column.title }}</th><th><span class="sr-only">Open record</span></th></tr></thead>
             <tbody>
@@ -164,6 +211,20 @@ import { fetchAllPages } from './resourcePaging'
 
 type Row = Record<string, unknown>
 type Column = { key: string; title: string; mono?: boolean }
+type ModelFilterKey = 'name' | 'type' | 'status' | 'minSizeMm' | 'maxSizeMm' | 'minWeightGrams' | 'maxWeightGrams'
+type ModelFilterValues = Partial<Record<ModelFilterKey, string>>
+
+const modelFilterKeys: ModelFilterKey[] = [
+  'name', 'type', 'status', 'minSizeMm', 'maxSizeMm', 'minWeightGrams', 'maxWeightGrams',
+]
+const modelTypes = new Set(['PLANE', 'HELICOPTER', 'DRONE', 'OTHER'])
+const modelStatuses = new Set(['BUILDING', 'READY', 'MAINTENANCE_NEEDED', 'CRASHED', 'RETIRED'])
+
+function emptyModelFilters(): Record<ModelFilterKey, string> {
+  return {
+    name: '', type: '', status: '', minSizeMm: '', maxSizeMm: '', minWeightGrams: '', maxWeightGrams: '',
+  }
+}
 
 function safeExternalUrl(value: unknown): string {
   if (typeof value !== 'string' || value.trim() === '') return ''
@@ -237,15 +298,21 @@ const totalPages = ref(0)
 const totalElements = ref(0)
 const pageData = reactive({ totalElements: 0 })
 const filters = reactive({ pilotId: '', modelId: '', airfieldId: '', batteryId: '', fromDate: '', toDate: '' })
+const modelFilters = reactive<Record<ModelFilterKey, string>>(emptyModelFilters())
+const activeModelFilters = ref<ModelFilterValues>({})
 const batterySearch = ref('')
 const batteryQuery = ref('')
 let listGeneration = 0
 let airfieldListGeneration = 0
 let overviewGeneration = 0
 let viewActive = true
-const emptyTitle = computed(() => kind.value === 'batteries' && batteryQuery.value !== ''
-  ? 'No batteries match this search'
-  : `No ${resourceLabels[kind.value].plural.toLowerCase()} yet`)
+const emptyTitle = computed(() => {
+  if (kind.value === 'batteries' && batteryQuery.value !== '') return 'No batteries match this search'
+  if (kind.value === 'models' && Object.keys(activeModelFilters.value).length > 0) {
+    return 'No models match this search'
+  }
+  return `No ${resourceLabels[kind.value].plural.toLowerCase()} yet`
+})
 const overviewMapPoints = computed<MapPoint[]>(() => overviewData.value
   .filter((field) => field.id !== undefined && field.name !== undefined
     && Number.isFinite(field.latitude) && Number.isFinite(field.longitude)
@@ -382,7 +449,10 @@ async function loadListForVisit(isCurrent: () => boolean): Promise<void> {
         break
       }
       case 'models': {
-        const result = await flightlogApi.models.list(page.value)
+        const result = await flightlogApi.models.list(page.value, 20, undefined, {
+          ...activeModelFilters.value,
+        })
+        if (!isCurrent()) return
         rows.value = mapRows(result.content)
         setPageMeta(result)
         break
@@ -428,6 +498,53 @@ function applyFilters(): void {
   load()
 }
 
+function clearModelFilters(): void {
+  for (const key of modelFilterKeys) modelFilters[key] = ''
+}
+
+function applyModelFilters(): void {
+  const active: ModelFilterValues = {}
+  for (const key of modelFilterKeys) {
+    const trimmed = modelFilters[key].trim()
+    if (key === 'name') modelFilters.name = trimmed
+    if (trimmed === '') continue
+    if (key === 'type' && !modelTypes.has(trimmed)) continue
+    if (key === 'status' && !modelStatuses.has(trimmed)) continue
+    active[key] = trimmed
+  }
+  if (Object.keys(active).length === 0) clearModelFilters()
+  activeModelFilters.value = active
+  page.value = 0
+  saveFilters()
+  load()
+}
+
+function restoreModelFilters(): void {
+  const controls = emptyModelFilters()
+  const active: ModelFilterValues = {}
+  for (const key of modelFilterKeys) {
+    const value = route.query[key]
+    if (typeof value !== 'string') continue
+    const trimmed = value.trim()
+    if (trimmed === '') continue
+    if (key === 'type' && !modelTypes.has(trimmed)) continue
+    if (key === 'status' && !modelStatuses.has(trimmed)) continue
+    controls[key] = trimmed
+    active[key] = trimmed
+  }
+  Object.assign(modelFilters, controls)
+  activeModelFilters.value = active
+}
+
+function modelFilterRouteQuery(): Record<string, string | undefined> {
+  const query: Record<string, string | undefined> = {}
+  for (const key of modelFilterKeys) {
+    const value = activeModelFilters.value[key]
+    if (value !== undefined && value !== '') query[key] = value
+  }
+  return query
+}
+
 function applyBatterySearch(): void {
   batteryQuery.value = batterySearch.value.trim()
   batterySearch.value = batteryQuery.value
@@ -443,6 +560,7 @@ function saveFilters(): void {
     fromDate: filters.fromDate || undefined, toDate: filters.toDate || undefined,
     page: page.value || undefined,
   } : { page: page.value || undefined,
+    ...(kind.value === 'models' ? modelFilterRouteQuery() : {}),
     ...(kind.value === 'batteries' && batteryQuery.value ? { name: batteryQuery.value } : {}),
     ...(kind.value === 'airfields' && airfieldMapView.value ? { view: 'map' } : {}) }
   router.replace({ query })
@@ -555,6 +673,7 @@ function statusClass(value: string): string {
 onMounted(() => {
   airfieldMapView.value = kind.value === 'airfields' && route.query.view === 'map'
   if (route.query.create === '1' && canCreate.value) editorOpen.value = true
+  if (kind.value === 'models') restoreModelFilters()
   if (kind.value === 'batteries' && typeof route.query.name === 'string' && route.query.name.trim() !== '') {
     const restoredName = route.query.name.trim()
     batterySearch.value = restoredName
@@ -603,10 +722,17 @@ watch(() => route.query.view, (view) => {
 .cell-with-image-text { display: grid; gap: 3px; }
 .battery-search-label { color: #405046; font-size: 11px; font-weight: 600; white-space: nowrap; }
 .battery-register-scroll { position: relative; }
+.models-register-scroll { position: relative; }
+.models-register-toolbar { flex-wrap: wrap; align-items: flex-start; }
+.model-filter-form { display: grid; flex: 1 1 100%; min-width: 0; grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr)); align-items: start; gap: 8px; }
+.model-filter-field { display: grid; grid-template-rows: subgrid; grid-row: span 3; min-width: 0; gap: 5px; }
+.model-filter-field .filter-input, .model-filter-field .filter-select { width: 100%; min-width: 0; box-sizing: border-box; }
+.model-filter-actions { display: grid; grid-template-rows: subgrid; grid-row: span 3; gap: 5px; align-items: start; }
+.model-filter-actions .button { grid-row: 2; justify-self: start; }
 .health-cell { display: grid; grid-template-columns: 74px 24px 16px; align-items: center; column-gap: 6px; min-height: 23px; }
 .health-cell .status-chip { justify-content: center; }
 .health-score { display: block; color: #2b382f; font-family: 'DM Mono', monospace; font-size: 11px; font-variant-numeric: tabular-nums; text-align: right; }
 .health-trend { display: inline-grid; width: 16px; height: 16px; place-items: center; color: #536158; }
 .health-unknown { grid-column: 1 / -1; }
-@media (max-width: 780px) { .filter-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } .filter-select, .filter-input { min-width: 0; } .battery-search { grid-template-columns: 1fr; } }
+@media (max-width: 780px) { .filter-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } .filter-select, .filter-input { min-width: 0; } .battery-search { grid-template-columns: 1fr; } .model-filter-form { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>

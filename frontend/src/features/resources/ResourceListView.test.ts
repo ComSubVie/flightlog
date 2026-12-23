@@ -900,3 +900,328 @@ describe('battery workspace list and health views', () => {
     }
   })
 })
+
+function modelRegisterRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 7, pilots: [{ id: 3, name: 'Sam Pilot' }], name: 'Ridge Glider', buildDate: '2025-01-02',
+    status: 'READY', type: 'PLANE', imageUrl: '/api/models/7/image', batteryCompatibility: null,
+    wingspanMm: 1500, lengthMm: 1200, weightGrams: 1234.5, manufacturer: null, sourceUrl: null,
+    notes: null, ...overrides,
+  }
+}
+
+function modelRegisterPage(rows: ReturnType<typeof modelRegisterRow>[], totalElements = rows.length,
+  totalPages = totalElements > 0 ? 1 : 0): Record<string, unknown> {
+  return { ...emptyPage, content: rows, totalElements, totalPages }
+}
+
+function trackedMountWithRouteLinks() {
+  identity.role = mocks.role
+  const wrapper = mount(ResourceListView, {
+    global: {
+      stubs: {
+        RouterLink: {
+          props: ['to'],
+          template: '<a :data-to="JSON.stringify(to ?? null)"><slot /></a>',
+        },
+        ResourceEditor: {
+          props: ['open', 'kind'],
+          template: '<div class="resource-editor-stub" :data-open="String(open)" :data-kind="String(kind)" />',
+        },
+      },
+    },
+  })
+  mounted.push(wrapper)
+  return wrapper
+}
+
+const MODEL_FILTER_KEYS = [
+  'name', 'type', 'status', 'minSizeMm', 'maxSizeMm', 'minWeightGrams', 'maxWeightGrams',
+] as const
+
+function modelFilterForm(wrapper: ReturnType<typeof trackedMount>) {
+  return wrapper.get('form[role="search"][aria-label="Search and filter models"]')
+}
+
+describe('models register filter', () => {
+  it('renders one accessible Search and filter models form only on /models', async () => {
+    route.meta.resource = 'models'
+    route.fullPath = '/models'
+    const wrapper = trackedMount()
+    await flushPromises()
+    const forms = wrapper.findAll('form[role="search"][aria-label="Search and filter models"]')
+    expect(forms).toHaveLength(1)
+    const form = forms[0]
+    const labels = form.findAll('label')
+    expect(labels.map((label) => label.text())).toEqual([
+      'Model name', 'Type', 'Status', 'Minimum size (mm)', 'Maximum size (mm)',
+      'Minimum weight (g)', 'Maximum weight (g)',
+    ])
+    const controls = labels.map((label) => form.get(`#${label.attributes('for')}`))
+    expect(controls.map((control) => control.element.tagName)).toEqual([
+      'INPUT', 'SELECT', 'SELECT', 'INPUT', 'INPUT', 'INPUT', 'INPUT',
+    ])
+    expect((controls[0].element as HTMLInputElement).type).toBe('text')
+    expect(controls[1].findAll('option').map((option) => option.text())).toEqual([
+      'All types', 'Plane', 'Helicopter', 'Drone', 'Other',
+    ])
+    expect(controls[2].findAll('option').map((option) => option.text())).toEqual([
+      'All statuses', 'Building', 'Ready', 'Maintenance Needed', 'Crashed', 'Retired',
+    ])
+    for (const control of controls) {
+      expect(form.element.contains(control.element)).toBe(true)
+    }
+    expect(form.get('button[type="submit"]').text()).toContain('Apply')
+    expect(form.findAll('button[type="submit"]')).toHaveLength(1)
+
+    for (const resource of ['pilots', 'airfields', 'flights', 'batteries']) {
+      route.meta.resource = resource
+      route.fullPath = `/${resource}`
+      mocks.role = 'VIEWER'
+      const other = trackedMount()
+      await flushPromises()
+      expect(other.find('form[role="search"][aria-label="Search and filter models"]').exists()).toBe(false)
+      if (resource === 'batteries') {
+        const healthButton = other.findAll('.battery-view-controls button')
+          .find((button) => button.text() === 'Health')!
+        await healthButton.trigger('click')
+        await flushPromises()
+        expect(other.find('form[role="search"][aria-label="Search and filter models"]').exists()).toBe(false)
+      }
+      other.unmount()
+      mounted.splice(mounted.indexOf(other), 1)
+    }
+  })
+
+  it('applies all model filters from Apply or Enter on page zero and saves the route query', async () => {
+    route.meta.resource = 'models'
+    route.fullPath = '/models'
+    mocks.role = 'ADMIN'
+    mocks.listModels.mockResolvedValue(modelRegisterPage([modelRegisterRow()]))
+    const wrapper = trackedMount()
+    await flushPromises()
+    const form = modelFilterForm(wrapper)
+    await wrapper.get('#model-filter-name').setValue('  Ridge  ')
+    await wrapper.get('#model-filter-type').setValue('DRONE')
+    await wrapper.get('#model-filter-status').setValue('MAINTENANCE_NEEDED')
+    await wrapper.get('#model-filter-min-size').setValue(' 1000 ')
+    await wrapper.get('#model-filter-max-size').setValue('2000')
+    await wrapper.get('#model-filter-min-weight').setValue(' 50.5 ')
+    await wrapper.get('#model-filter-max-weight').setValue('100')
+    mocks.replace.mockClear()
+    mocks.listModels.mockClear()
+    await form.trigger('submit')
+    await flushPromises()
+    const expectedFilters = {
+      name: 'Ridge', type: 'DRONE', status: 'MAINTENANCE_NEEDED', minSizeMm: '1000',
+      maxSizeMm: '2000', minWeightGrams: '50.5', maxWeightGrams: '100',
+    }
+    expect(mocks.listModels).toHaveBeenLastCalledWith(0, 20, undefined, expectedFilters)
+    expect(mocks.replace).toHaveBeenLastCalledWith({
+      query: { page: undefined, ...expectedFilters },
+    })
+    expect((wrapper.get('#model-filter-name').element as HTMLInputElement).value).toBe('Ridge')
+    expect((wrapper.get('#model-filter-min-size').element as HTMLInputElement).value).toBe(' 1000 ')
+
+    mocks.replace.mockClear()
+    mocks.listModels.mockClear()
+    await wrapper.get('#model-filter-name').setValue('  Other  ')
+    await form.get('button[type="submit"]').trigger('click')
+    await flushPromises()
+    expect(mocks.listModels).toHaveBeenLastCalledWith(0, 20, undefined, {
+      ...expectedFilters, name: 'Other',
+    })
+    expect(mocks.replace).toHaveBeenLastCalledWith({
+      query: { page: undefined, ...expectedFilters, name: 'Other' },
+    })
+  })
+
+  it('clears active model filters on an empty submission and reloads unfiltered page zero', async () => {
+    route.meta.resource = 'models'
+    route.fullPath = '/models?name=Ridge&minSizeMm=1000&page=2'
+    route.query = { name: 'Ridge', minSizeMm: '1000', page: '2' }
+    mocks.listModels.mockResolvedValue(modelRegisterPage([modelRegisterRow()]))
+    const wrapper = trackedMount()
+    await flushPromises()
+    expect(mocks.listModels).toHaveBeenLastCalledWith(2, 20, undefined,
+      { name: 'Ridge', minSizeMm: '1000' })
+    const controlIds: Record<(typeof MODEL_FILTER_KEYS)[number], string> = {
+      name: '#model-filter-name',
+      type: '#model-filter-type',
+      status: '#model-filter-status',
+      minSizeMm: '#model-filter-min-size',
+      maxSizeMm: '#model-filter-max-size',
+      minWeightGrams: '#model-filter-min-weight',
+      maxWeightGrams: '#model-filter-max-weight',
+    }
+    for (const key of MODEL_FILTER_KEYS) {
+      await wrapper.get(controlIds[key]).setValue(key === 'type' || key === 'status' ? '' : '   ')
+    }
+    mocks.replace.mockClear()
+    mocks.listModels.mockClear()
+    await modelFilterForm(wrapper).trigger('submit')
+    await flushPromises()
+    expect(mocks.listModels).toHaveBeenLastCalledWith(0, 20, undefined, {})
+    expect(mocks.replace).toHaveBeenLastCalledWith({ query: { page: undefined } })
+    expect((wrapper.get('#model-filter-name').element as HTMLInputElement).value).toBe('')
+    expect((wrapper.get('#model-filter-min-size').element as HTMLInputElement).value).toBe('')
+  })
+
+  it('restores all seven filters and page from the route query and ignores invalid values', async () => {
+    route.meta.resource = 'models'
+    route.fullPath = '/models?name=Ridge&page=2'
+    route.query = {
+      name: '  Ridge  ', type: 'DRONE', status: 'MAINTENANCE_NEEDED', minSizeMm: '1000',
+      maxSizeMm: '2000', minWeightGrams: '50.5', maxWeightGrams: '100', page: '2',
+    }
+    mocks.listModels.mockResolvedValue(modelRegisterPage([modelRegisterRow()]))
+    const wrapper = trackedMount()
+    await flushPromises()
+    expect(mocks.listModels).toHaveBeenLastCalledWith(2, 20, undefined, {
+      name: 'Ridge', type: 'DRONE', status: 'MAINTENANCE_NEEDED', minSizeMm: '1000',
+      maxSizeMm: '2000', minWeightGrams: '50.5', maxWeightGrams: '100',
+    })
+    expect((wrapper.get('#model-filter-name').element as HTMLInputElement).value).toBe('Ridge')
+    expect((wrapper.get('#model-filter-type').element as HTMLSelectElement).value).toBe('DRONE')
+    expect((wrapper.get('#model-filter-status').element as HTMLSelectElement).value).toBe('MAINTENANCE_NEEDED')
+    expect((wrapper.get('#model-filter-min-size').element as HTMLInputElement).value).toBe('1000')
+    expect((wrapper.get('#model-filter-max-weight').element as HTMLInputElement).value).toBe('100')
+    wrapper.unmount()
+    mounted.splice(mounted.indexOf(wrapper), 1)
+
+    route.fullPath = '/models'
+    route.query = {
+      type: 'HOVERCRAFT', status: 'UNKNOWN', name: ['Alpha', 'Beta'], minSizeMm: '   ', page: '1',
+    } as unknown as Record<string, string>
+    mocks.listModels.mockClear()
+    const invalid = trackedMount()
+    await flushPromises()
+    expect(mocks.listModels).toHaveBeenLastCalledWith(1, 20, undefined, {})
+    expect((invalid.get('#model-filter-name').element as HTMLInputElement).value).toBe('')
+    expect((invalid.get('#model-filter-type').element as HTMLSelectElement).value).toBe('')
+    expect((invalid.get('#model-filter-status').element as HTMLSelectElement).value).toBe('')
+    expect(invalid.find('.table-shell').exists()).toBe(true)
+  })
+
+  it('keeps filters through pagination and restores a filtered route, page, and detail link', async () => {
+    route.meta.resource = 'models'
+    route.fullPath = '/models?name=Ridge&type=DRONE&minSizeMm=1000'
+    route.query = { name: 'Ridge', type: 'DRONE', minSizeMm: '1000' }
+    const filteredPage = modelRegisterPage([modelRegisterRow()], 3, 2)
+    mocks.listModels.mockResolvedValue(filteredPage)
+    const wrapper = trackedMount()
+    await flushPromises()
+    mocks.replace.mockClear()
+    mocks.listModels.mockClear()
+    await wrapper.get('button[aria-label="Next page"]').trigger('click')
+    await flushPromises()
+    expect(mocks.listModels).toHaveBeenLastCalledWith(1, 20, undefined, {
+      name: 'Ridge', type: 'DRONE', minSizeMm: '1000',
+    })
+    expect(mocks.replace).toHaveBeenLastCalledWith({
+      query: { page: 1, name: 'Ridge', type: 'DRONE', minSizeMm: '1000' },
+    })
+    wrapper.unmount()
+    mounted.splice(mounted.indexOf(wrapper), 1)
+
+    const savedQuery = { page: '1', name: 'Ridge', type: 'DRONE', minSizeMm: '1000' }
+    route.fullPath = '/models?page=1&name=Ridge&type=DRONE&minSizeMm=1000'
+    route.query = savedQuery
+    mocks.listModels.mockClear()
+    const restored = trackedMountWithRouteLinks()
+    await flushPromises()
+    expect(mocks.listModels).toHaveBeenLastCalledWith(1, 20, undefined, {
+      name: 'Ridge', type: 'DRONE', minSizeMm: '1000',
+    })
+    expect((restored.get('#model-filter-name').element as HTMLInputElement).value).toBe('Ridge')
+    expect((restored.get('#model-filter-type').element as HTMLSelectElement).value).toBe('DRONE')
+    expect((restored.get('#model-filter-min-size').element as HTMLInputElement).value).toBe('1000')
+    expect(restored.get('.data-table tbody tr').text()).toContain('Ridge Glider')
+    expect(restored.get('.pager').text()).toContain('PAGE 2 OF 2')
+    const detailLink = restored.get('.data-table tbody tr a.table-link')
+    expect(JSON.parse(detailLink.attributes('data-to') ?? '{}').query).toEqual(savedQuery)
+  })
+
+  it('shows the distinct filtered empty title and keeps the generic unfiltered title', async () => {
+    route.meta.resource = 'models'
+    route.fullPath = '/models'
+    mocks.listModels.mockReset()
+      .mockResolvedValueOnce(modelRegisterPage([modelRegisterRow()]))
+      .mockResolvedValueOnce(emptyPage)
+    const wrapper = trackedMount()
+    await flushPromises()
+    expect(wrapper.get('.table-shell').text()).toContain('Ridge Glider')
+    const form = modelFilterForm(wrapper)
+    await wrapper.get('#model-filter-name').setValue('Missing model')
+    await form.trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('.data-table tbody tr').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Ridge Glider')
+    expect(wrapper.get('.async-state h3').text()).toBe('No models match this search')
+    wrapper.unmount()
+    mounted.splice(mounted.indexOf(wrapper), 1)
+
+    route.fullPath = '/models'
+    route.query = {}
+    mocks.listModels.mockReset().mockResolvedValue(emptyPage)
+    const unfiltered = trackedMount()
+    await flushPromises()
+    expect(unfiltered.get('.async-state h3').text()).toBe('No models yet')
+  })
+
+  it('keeps entered values and active filters on failure and reuses them on retry', async () => {
+    route.meta.resource = 'models'
+    route.fullPath = '/models?name=Ridge&type=DRONE'
+    route.query = { name: 'Ridge', type: 'DRONE' }
+    mocks.listModels.mockReset()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(modelRegisterPage([modelRegisterRow()]))
+    const wrapper = trackedMount()
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('Unable to load records.')
+    expect((wrapper.get('#model-filter-name').element as HTMLInputElement).value).toBe('Ridge')
+    expect((wrapper.get('#model-filter-type').element as HTMLSelectElement).value).toBe('DRONE')
+    expect(mocks.listModels).toHaveBeenLastCalledWith(0, 20, undefined, { name: 'Ridge', type: 'DRONE' })
+    await wrapper.get('.async-state button').trigger('click')
+    await flushPromises()
+    expect(mocks.listModels).toHaveBeenLastCalledWith(0, 20, undefined, { name: 'Ridge', type: 'DRONE' })
+    expect(wrapper.get('.table-shell').text()).toContain('Ridge Glider')
+  })
+
+  it('ignores stale model responses after a newer query and after unmount', async () => {
+    route.meta.resource = 'models'
+    route.fullPath = '/models'
+    const stale = modelRegisterPage([modelRegisterRow({ id: 1, name: 'Stale model' })])
+    const fresh = modelRegisterPage([modelRegisterRow({ id: 2, name: 'Fresh model' })])
+    const pending = deferred<ReturnType<typeof modelRegisterPage>>()
+    mocks.listModels.mockReset()
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce(fresh)
+    const wrapper = trackedMount()
+    await flushPromises()
+    const form = modelFilterForm(wrapper)
+    await wrapper.get('#model-filter-name').setValue('Fresh')
+    await form.trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('.table-shell').text()).toContain('Fresh model')
+    pending.resolve(stale)
+    await flushPromises()
+    expect(wrapper.get('.table-shell').text()).toContain('Fresh model')
+    expect(wrapper.get('.table-shell').text()).not.toContain('Stale model')
+    wrapper.unmount()
+    mounted.splice(mounted.indexOf(wrapper), 1)
+
+    const abandoned = deferred<ReturnType<typeof modelRegisterPage>>()
+    mocks.listModels.mockReset().mockReturnValueOnce(abandoned.promise)
+    const unmounted = trackedMount()
+    await flushPromises()
+    unmounted.unmount()
+    mounted.splice(mounted.indexOf(unmounted), 1)
+    abandoned.resolve(modelRegisterPage([modelRegisterRow({ id: 3, name: 'Late model' })]))
+    await flushPromises()
+    expect(unmounted.find('.data-table').exists()).toBe(false)
+    expect(mocks.replace).not.toHaveBeenCalledWith({
+      query: expect.objectContaining({ name: 'Late model' }),
+    })
+  })
+})

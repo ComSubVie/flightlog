@@ -9524,6 +9524,67 @@ function assertBackupPayload(bytes, setup) {
   );
 }
 
+async function createModelFilterFixtures(token, pilotId, nonce) {
+  const needle = `BrowserFilter${nonce}`;
+  const matchName = `${needle} Match`;
+  const decoyName = `${needle} Decoy`;
+  const unrelatedName = `BrowserFilterOther${nonce}`;
+  const match = await authenticatedRequest("/api/models", {
+    method: "POST",
+    token,
+    body: {
+      pilotId,
+      name: matchName,
+      buildDate: "2024-03-04",
+      status: "MAINTENANCE_NEEDED",
+      type: "DRONE",
+      wingspanMm: 1200,
+      weightGrams: 1234.5,
+    },
+  });
+  await authenticatedRequest("/api/models", {
+    method: "POST",
+    token,
+    body: {
+      pilotId,
+      name: decoyName,
+      buildDate: "2024-03-05",
+      status: "READY",
+      type: "PLANE",
+      wingspanMm: 900,
+      weightGrams: 900,
+    },
+  });
+  await authenticatedRequest("/api/models", {
+    method: "POST",
+    token,
+    body: {
+      pilotId,
+      name: unrelatedName,
+      buildDate: "2024-03-06",
+      status: "MAINTENANCE_NEEDED",
+      type: "DRONE",
+      wingspanMm: 1200,
+      weightGrams: 1234.5,
+    },
+  });
+  return Object.freeze({
+    needle,
+    matchId: match.id,
+    matchName,
+    decoyName,
+    unrelatedName,
+    type: "DRONE",
+    typeLabel: "Drone",
+    status: "MAINTENANCE_NEEDED",
+    statusLabel: "Maintenance Needed",
+    minSizeMm: "1200",
+    maxSizeMm: "1200",
+    minWeightGrams: "1234.5",
+    maxWeightGrams: "1234.5",
+  });
+}
+
 async function createSyntheticSetup(config, browser, signal, captureSetup) {
   const { cdp, apiEvents } = browser;
   const nonce = randomBytes(8).toString("hex");
@@ -10144,6 +10205,7 @@ async function createSyntheticSetup(config, browser, signal, captureSetup) {
     signal,
   );
   const flightBatteryId = Number(openedBattery.path.split("/").at(-1));
+  const modelFilter = await createModelFilterFixtures(adminSession.token, pilotId, nonce);
   return {
     admin: { username: config.adminUsername, password: config.adminPassword },
     pilot: { username: pilotUsername, password },
@@ -10172,6 +10234,7 @@ async function createSyntheticSetup(config, browser, signal, captureSetup) {
     airfieldName,
     flightBatteryId,
     flightBatteryName,
+    modelFilter,
     pilotUserId: pilotSession.userId,
     forbiddenCaptureText: createForbiddenCaptureText(
       config.adminPassword,
@@ -12483,6 +12546,348 @@ async function verifyBatteryHealthTabKeyboard(cdp, signal, role, fixture) {
     activeIndex: spaceIndex,
     title: BATTERY_HEALTH_ALL_CHART_TITLES[spaceIndex],
   };
+}
+
+async function verifyModelRegisterFilters({
+  cdp,
+  browser,
+  signal,
+  role,
+  credentials,
+  setup,
+  evidenceDir,
+}) {
+  const fixture = setup.modelFilter;
+  if (!fixture) {
+    throw new Error("The synthetic model filter fixtures are missing.");
+  }
+  const formSelector = 'form[role="search"][aria-label="Search and filter models"]';
+  const expectedFilters = {
+    name: fixture.needle,
+    type: fixture.type,
+    status: fixture.status,
+    minSizeMm: fixture.minSizeMm,
+    maxSizeMm: fixture.maxSizeMm,
+    minWeightGrams: fixture.minWeightGrams,
+    maxWeightGrams: fixture.maxWeightGrams,
+  };
+  await signIn(cdp, FRONTEND_URL, credentials, signal);
+  await setBrowserViewport(cdp, 1280, 900, signal);
+  await visit(cdp, `${FRONTEND_URL}/models`, signal);
+  await waitForElementTextIncludes(cdp, ".page-heading h1", "Models", signal, `${role} Models page heading`);
+  await waitForBrowser(
+    cdp,
+    'Boolean(document.querySelector(".table-shell .data-table"))'
+      + ' && !document.querySelector(".table-shell .async-state")',
+    signal,
+    `The ${role} Models register did not finish loading.`,
+  );
+  const formState = await browserEvaluate(
+    cdp,
+    `(() => {
+      const forms = [...document.querySelectorAll(${JSON.stringify(formSelector)})];
+      if (forms.length !== 1) return { formCount: forms.length };
+      const form = forms[0];
+      const labels = [...form.querySelectorAll("label")].map((label) => {
+        const control = label.htmlFor ? document.getElementById(label.htmlFor) : null;
+        return {
+          text: label.innerText.trim(),
+          htmlFor: label.getAttribute("for"),
+          tag: control?.tagName ?? null,
+          inForm: Boolean(control && form.contains(control)),
+        };
+      });
+      const type = document.querySelector("#model-filter-type");
+      const status = document.querySelector("#model-filter-status");
+      const apply = [...form.querySelectorAll('button[type="submit"]')].filter((button) => {
+        const rect = button.getBoundingClientRect();
+        return button.getClientRects().length > 0 && rect.width > 0 && rect.height > 0
+          && button.innerText.trim().includes("Apply");
+      });
+      return {
+        formCount: 1,
+        labels,
+        typeOptions: [...(type?.options ?? [])].map((option) => option.textContent.trim()),
+        statusOptions: [...(status?.options ?? [])].map((option) => option.textContent.trim()),
+        applyCount: apply.length,
+      };
+    })()`,
+  );
+  const expectedLabels = [
+    "Model name",
+    "Type",
+    "Status",
+    "Minimum size (mm)",
+    "Maximum size (mm)",
+    "Minimum weight (g)",
+    "Maximum weight (g)",
+  ];
+  const expectedTags = ["INPUT", "SELECT", "SELECT", "INPUT", "INPUT", "INPUT", "INPUT"];
+  if (
+    formState.formCount !== 1 ||
+    JSON.stringify(formState.labels?.map((item) => item.text)) !== JSON.stringify(expectedLabels) ||
+    JSON.stringify(formState.labels?.map((item) => item.tag)) !== JSON.stringify(expectedTags) ||
+    (formState.labels ?? []).some((item) => !item.htmlFor || !item.inForm) ||
+    JSON.stringify(formState.typeOptions) !== JSON.stringify(["All types", "Plane", "Helicopter", "Drone", "Other"]) ||
+    JSON.stringify(formState.statusOptions) !==
+      JSON.stringify(["All statuses", "Building", "Ready", "Maintenance Needed", "Crashed", "Retired"]) ||
+    formState.applyCount !== 1
+  ) {
+    throw new Error(
+      `The ${role} Models register did not show the exact accessible model filter form: ${JSON.stringify(formState)}.`,
+    );
+  }
+  if (role === "ADMIN") {
+    const desktopRegister = await browserEvaluate(
+      cdp,
+      `(() => {
+        const form = document.querySelector(${JSON.stringify(formSelector)});
+        const rect = form?.getBoundingClientRect();
+        return {
+          visible: Boolean(form && form.getClientRects().length && rect.width > 0 && rect.height > 0),
+          overflow: document.documentElement.scrollWidth > innerWidth || document.body.scrollWidth > innerWidth,
+        };
+      })()`,
+    );
+    if (!desktopRegister.visible || desktopRegister.overflow) {
+      throw new Error(
+        `The ADMIN model register desktop state did not show the filter form without overflow: ${JSON.stringify(desktopRegister)}.`,
+      );
+    }
+    await waitForPageEntryAnimation(cdp, signal, "ADMIN model register filter desktop evidence");
+    await captureTicketEvidence(cdp, evidenceDir, "model-register-filter-desktop");
+  }
+
+  await setValue(cdp, "#model-filter-name", `  ${fixture.needle}  `);
+  await selectOption(cdp, "#model-filter-type", fixture.typeLabel, signal, { exact: true });
+  await selectOption(cdp, "#model-filter-status", fixture.statusLabel, signal, { exact: true });
+  await setValue(cdp, "#model-filter-min-size", fixture.minSizeMm);
+  await setValue(cdp, "#model-filter-max-size", fixture.maxSizeMm);
+  await setValue(cdp, "#model-filter-min-weight", fixture.minWeightGrams);
+  await setValue(cdp, "#model-filter-max-weight", fixture.maxWeightGrams);
+  const searchStart = browser.apiEventSequence;
+  await clickText(cdp, "Apply", {
+    selector: `${formSelector} button[type="submit"]`,
+    exact: true,
+  });
+  const searchResponse = await waitForApiEvent(
+    browser,
+    (event) =>
+      event.type === "response" &&
+      event.method === "GET" &&
+      event.pathname === "/api/models" &&
+      event.startedAtSequence > searchStart &&
+      event.query?.name === expectedFilters.name &&
+      event.query?.type === expectedFilters.type &&
+      event.query?.status === expectedFilters.status &&
+      event.query?.minSizeMm === expectedFilters.minSizeMm &&
+      event.query?.maxSizeMm === expectedFilters.maxSizeMm &&
+      event.query?.minWeightGrams === expectedFilters.minWeightGrams &&
+      event.query?.maxWeightGrams === expectedFilters.maxWeightGrams &&
+      event.query?.page === "0",
+    signal,
+    `The ${role} model filter submission did not request GET /api/models with every trimmed filter.`,
+  );
+  if (searchResponse.status !== 200 || searchResponse.query?.size !== "20") {
+    throw new Error(
+      `The ${role} filtered GET /api/models request had an unexpected result: ${JSON.stringify({
+        status: searchResponse.status,
+        query: searchResponse.query,
+      })}.`,
+    );
+  }
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const name = document.querySelector("#model-filter-name");
+      const type = document.querySelector("#model-filter-type");
+      const status = document.querySelector("#model-filter-status");
+      const rows = [...document.querySelectorAll(".table-shell .data-table tbody tr")];
+      const query = new URLSearchParams(location.search);
+      const expected = ${JSON.stringify(expectedFilters)};
+      return name?.value === expected.name
+        && type?.value === expected.type
+        && status?.value === expected.status
+        && rows.length === 1
+        && rows[0].innerText.includes(${JSON.stringify(fixture.matchName)})
+        && !rows[0].innerText.includes(${JSON.stringify(fixture.decoyName)})
+        && document.querySelector(".table-toolbar-title")?.innerText.trim() === "1 RECORDS"
+        && Object.entries(expected).every(([key, value]) => query.get(key) === value)
+        && !query.has("page");
+    })()`,
+    signal,
+    `The ${role} model search did not show the single matching row, count, controls, and route query.`,
+  );
+  if (role === "ADMIN") {
+    await waitForPageEntryAnimation(cdp, signal, "ADMIN filtered model register evidence");
+    await captureTicketEvidence(cdp, evidenceDir, "model-register-filtered");
+  }
+
+  await clickWithBrowserInput(cdp, ".table-shell .data-table tbody tr a.table-link", signal);
+  await waitForBrowser(
+    cdp,
+    `location.pathname === ${JSON.stringify(`/models/${fixture.matchId}`)}
+      && !document.querySelector(".table-shell")`,
+    signal,
+    `The ${role} filtered model row did not open its detail record.`,
+  );
+  await waitForElementTextIncludes(
+    cdp,
+    ".workspace-content h1",
+    fixture.matchName,
+    signal,
+    `${role} filtered model detail heading`,
+  );
+  await browserEvaluate(cdp, "history.back(); true");
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const query = new URLSearchParams(location.search);
+      const expected = ${JSON.stringify(expectedFilters)};
+      const rows = [...document.querySelectorAll(".table-shell .data-table tbody tr")];
+      return location.pathname === "/models"
+        && Object.entries(expected).every(([key, value]) => query.get(key) === value)
+        && !query.has("page")
+        && document.querySelector("#model-filter-name")?.value === expected.name
+        && rows.length === 1
+        && rows[0].innerText.includes(${JSON.stringify(fixture.matchName)});
+    })()`,
+    signal,
+    `The ${role} model detail Back action did not restore the filtered model register.`,
+  );
+
+  await setValue(cdp, "#model-filter-name", "");
+  await selectOption(cdp, "#model-filter-type", "All types", signal, { exact: true });
+  await selectOption(cdp, "#model-filter-status", "All statuses", signal, { exact: true });
+  await setValue(cdp, "#model-filter-min-size", "");
+  await setValue(cdp, "#model-filter-max-size", "");
+  await setValue(cdp, "#model-filter-min-weight", "");
+  await setValue(cdp, "#model-filter-max-weight", "");
+  const clearStart = browser.apiEventSequence;
+  await clickText(cdp, "Apply", {
+    selector: `${formSelector} button[type="submit"]`,
+    exact: true,
+  });
+  const clearResponse = await waitForApiEvent(
+    browser,
+    (event) =>
+      event.type === "response" &&
+      event.method === "GET" &&
+      event.pathname === "/api/models" &&
+      event.startedAtSequence > clearStart &&
+      event.query?.name === undefined &&
+      event.query?.type === undefined &&
+      event.query?.status === undefined &&
+      event.query?.minSizeMm === undefined &&
+      event.query?.maxSizeMm === undefined &&
+      event.query?.minWeightGrams === undefined &&
+      event.query?.maxWeightGrams === undefined &&
+      event.query?.page === "0",
+    signal,
+    `The ${role} cleared model filter form did not request the unfiltered register.`,
+  );
+  if (clearResponse.status !== 200) {
+    throw new Error(`The ${role} cleared model filter request returned HTTP ${clearResponse.status}.`);
+  }
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const query = new URLSearchParams(location.search);
+      const rows = [...document.querySelectorAll(".table-shell .data-table tbody tr")];
+      return rows.length > 1
+        && Boolean(document.querySelector(".pager"))
+        && document.querySelector("#model-filter-name")?.value === ""
+        && ["name", "type", "status", "minSizeMm", "maxSizeMm", "minWeightGrams", "maxWeightGrams"]
+          .every((key) => !query.has(key));
+    })()`,
+    signal,
+    `The ${role} cleared model filter form did not restore the unfiltered rows, pager, and empty controls.`,
+  );
+  await visit(cdp, `${FRONTEND_URL}/pilots`, signal);
+  await waitForElementTextIncludes(cdp, ".page-heading h1", "Pilots", signal, "Pilots page heading");
+  await waitForBrowser(
+    cdp,
+    'Boolean(document.querySelector(".table-shell .data-table"))'
+      + ' && !document.querySelector(".table-shell .async-state")',
+    signal,
+    `The ${role} Pilots register did not finish loading for the model filter form absence check.`,
+  );
+  const foreignForm = await browserEvaluate(
+    cdp,
+    `Boolean(document.querySelector(${JSON.stringify(formSelector)}))`,
+  );
+  if (foreignForm) {
+    throw new Error(`The ${role} Pilots register showed the model filter form.`);
+  }
+
+  await visit(cdp, `${FRONTEND_URL}/models`, signal);
+  await waitForElementTextIncludes(cdp, ".page-heading h1", "Models", signal, `${role} Models page heading`);
+  await setBrowserViewport(cdp, 390, 844, signal);
+  await waitForBrowser(
+    cdp,
+    `innerWidth === 390 && innerHeight === 844
+      && Boolean(document.querySelector(${JSON.stringify(formSelector)}))
+      && (() => {
+        const sidebar = document.querySelector(".sidebar");
+        return !sidebar || (sidebar.getBoundingClientRect().right <= 0
+          && sidebar.getAnimations().every((animation) => animation.playState === "finished"));
+      })()`,
+    signal,
+    `The ${role} model register did not reach the mobile viewport.`,
+  );
+  await waitForPageEntryAnimation(cdp, signal, `${role} model register mobile evidence`);
+  const mobileState = await browserEvaluate(
+    cdp,
+    `(() => {
+      const form = document.querySelector(${JSON.stringify(formSelector)});
+      const controls = [...(form?.querySelectorAll('input, select, button[type="submit"]') ?? [])];
+      const visible = controls.every((control) => {
+        const rect = control.getBoundingClientRect();
+        const style = getComputedStyle(control);
+        return control.getClientRects().length > 0
+          && style.display !== "none"
+          && style.visibility !== "hidden"
+          && rect.width > 0
+          && rect.height > 0
+          && rect.left >= 0
+          && rect.right <= innerWidth
+          && rect.top >= 0
+          && rect.bottom <= innerHeight;
+      });
+      return {
+        controlCount: controls.length,
+        visible,
+        overflow: document.documentElement.scrollWidth > innerWidth || document.body.scrollWidth > innerWidth,
+        documentElementScrollWidth: document.documentElement.scrollWidth,
+        bodyScrollWidth: document.body.scrollWidth,
+        innerWidth,
+      };
+    })()`,
+  );
+  if (
+    mobileState.controlCount !== 8 ||
+    !mobileState.visible ||
+    mobileState.overflow
+  ) {
+    throw new Error(
+      `The ${role} model register mobile state did not show every filter control without page-level overflow: ${JSON.stringify(mobileState)}.`,
+    );
+  }
+  if (role === "ADMIN") {
+    await captureTicketEvidence(cdp, evidenceDir, "model-register-mobile");
+  }
+  await setBrowserViewport(cdp, 1280, 900, signal);
+  await waitForBrowser(
+    cdp,
+    `innerWidth === 1280 && innerHeight === 900
+      && (() => {
+        const sidebar = document.querySelector(".sidebar");
+        return !sidebar
+          || sidebar.getAnimations().every((animation) => animation.playState === "finished");
+      })()`,
+    signal,
+    `The ${role} model register did not return to the desktop viewport.`,
+  );
 }
 
 async function verifyBatteryHealthRole({
@@ -21671,6 +22076,15 @@ async function runRealScenarios(
       throw new Error(
         "The UI-created shared guide model did not reach the master READY status.",
       );
+    await verifyModelRegisterFilters({
+      cdp,
+      browser,
+      signal,
+      role: "PILOT",
+      credentials: setup.pilot,
+      setup,
+      evidenceDir,
+    });
   });
 
   const compatibilityBrowserJourney = async () => {
@@ -26099,6 +26513,15 @@ async function runRealScenarios(
         "Viewer direct /users navigation did not return to the non-admin view.",
       );
       await assertShell(cdp, "VIEWER", false, signal);
+      await verifyModelRegisterFilters({
+        cdp,
+        browser,
+        signal,
+        role: "VIEWER",
+        credentials: setup.viewer,
+        setup,
+        evidenceDir,
+      });
     },
   );
 
@@ -29629,6 +30052,15 @@ async function runRealScenarios(
       signal,
       "reloaded ADMIN model build date",
     );
+    await verifyModelRegisterFilters({
+      cdp,
+      browser,
+      signal,
+      role: "ADMIN",
+      credentials: setup.admin,
+      setup,
+      evidenceDir,
+    });
   });
 
   await scenario("ADMIN", "battery create and charge", async () => {

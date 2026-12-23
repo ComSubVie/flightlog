@@ -28,6 +28,7 @@ import type {
   MaintenanceRequest,
   MaintenanceResponse,
   ManagerAssignmentRequest,
+  ModelListQuery,
   ModelPilotRequest,
   ModelRequest,
   ModelResponse,
@@ -75,6 +76,25 @@ const BATTERY_TRANSFER_MEDIA_TYPES: Record<BatteryTransferExportQuery['format'],
 }
 
 const pageQuery = (page = 0, size = 20) => http.queryString({ page, size })
+
+const MODEL_LIST_FILTER_KEYS = [
+  'name', 'type', 'status', 'minSizeMm', 'maxSizeMm', 'minWeightGrams', 'maxWeightGrams',
+] as const
+type ModelListFilterKey = (typeof MODEL_LIST_FILTER_KEYS)[number]
+type ModelListFilterValues = {
+  [K in ModelListFilterKey]?: ModelListQuery[K] | string | undefined
+}
+
+function modelListFilters(filters: ModelListFilterValues = {}): Record<string, string | number | undefined> {
+  const encoded: Record<string, string | number | undefined> = {}
+  for (const key of MODEL_LIST_FILTER_KEYS) {
+    const value = filters[key] as string | number | undefined
+    const trimmed = typeof value === 'string' ? value.trim() : value
+    if (trimmed === undefined || trimmed === '') continue
+    encoded[key] = trimmed
+  }
+  return encoded
+}
 
 function flightImportQuery(values: FlightImportQueryValues): string {
   const query = new URLSearchParams({ format: values.format, mode: values.mode })
@@ -124,8 +144,10 @@ export const flightlogApi = {
   },
 
   models: {
-    list: (page = 0, size = 20, pilotId?: number) =>
-      http.get<PageResponse<ModelResponse>>(`/api/models${http.queryString({ page, size, pilotId })}`),
+    list: (page = 0, size = 20, pilotId?: number, filters: ModelListFilterValues = {}) =>
+      http.get<PageResponse<ModelResponse>>(
+        `/api/models${http.queryString({ page, size, pilotId, ...modelListFilters(filters) })}`,
+      ),
     get: (id: number) => http.get<ModelResponse>(`/api/models/${id}`),
     create: (data: ModelRequest) => http.post<ModelResponse>('/api/models', data),
     update: (id: number, data: ModelUpdateRequest) => http.put<ModelResponse>(`/api/models/${id}`, data),

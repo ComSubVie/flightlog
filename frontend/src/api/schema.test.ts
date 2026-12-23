@@ -7,7 +7,7 @@ import { createRequire } from 'node:module'
 import type { components, paths } from './schema'
 import type {
   AirfieldRequest, AirfieldResponse, BatteryHealthStatus, BatteryHealthSummaryResponse,
-  BatteryHealthTrend, BatteryListQuery, LoginRequest, PilotRequest,
+  BatteryHealthTrend, BatteryListQuery, LoginRequest, ModelListQuery, PilotRequest,
 } from './types'
 
 const requireFromFrontend = createRequire(`${process.cwd()}/package.json`)
@@ -30,7 +30,9 @@ type OpenApiSchema = {
 }
 type OpenApiMediaType = { schema?: Record<string, unknown> }
 type OpenApiOperation = {
-  parameters: Array<{ name: string; in: string; required: boolean; schema: Record<string, unknown> }>
+  parameters: Array<{
+    name: string; in: string; required: boolean; description?: string; schema: Record<string, unknown>
+  }>
   requestBody?: { content?: Record<string, OpenApiMediaType> }
   responses: Record<string, { content?: Record<string, OpenApiMediaType> }>
   operationId?: string
@@ -432,6 +434,63 @@ describe('generated response contract types', () => {
       .toEqualTypeOf<BatteryListQuery>()
     expectTypeOf<BatteryListQuery>()
       .toEqualTypeOf<{ page?: number; size?: number; name?: string }>()
+  })
+
+  it('documents every optional model list query parameter and the retired status enum', () => {
+    const operation = openApi.paths['/api/models'].get
+    expect(operation?.parameters.map((parameter) => [parameter.name, parameter.in, parameter.required]))
+      .toEqual([
+        ['page', 'query', false], ['size', 'query', false], ['pilotId', 'query', false],
+        ['name', 'query', false], ['type', 'query', false], ['status', 'query', false],
+        ['minSizeMm', 'query', false], ['maxSizeMm', 'query', false],
+        ['minWeightGrams', 'query', false], ['maxWeightGrams', 'query', false],
+      ])
+    const parameters = new Map((operation?.parameters ?? []).map((parameter) => [parameter.name, parameter]))
+    for (const name of parameters.keys()) {
+      expect(parameters.get(name)?.description, `${name} description`).toMatch(/\S/u)
+    }
+    expect(parameters.get('page')?.schema).toMatchObject({
+      type: 'integer', format: 'int32', minimum: 0, default: 0,
+    })
+    expect(parameters.get('size')?.schema).toMatchObject({
+      type: 'integer', format: 'int32', minimum: 1, maximum: 100, default: 20,
+    })
+    expect(parameters.get('pilotId')?.schema).toMatchObject({ type: 'integer', format: 'int64' })
+    expect(parameters.get('name')?.schema).toMatchObject({ type: 'string' })
+    expect(parameters.get('name')?.schema).not.toHaveProperty('nullable')
+    expect(parameters.get('type')?.schema).toMatchObject({
+      type: 'string', enum: ['PLANE', 'HELICOPTER', 'DRONE', 'OTHER'],
+    })
+    expect(parameters.get('status')?.schema).toMatchObject({
+      type: 'string', enum: ['BUILDING', 'READY', 'MAINTENANCE_NEEDED', 'CRASHED', 'RETIRED'],
+    })
+    for (const name of ['minSizeMm', 'maxSizeMm']) {
+      expect(parameters.get(name)?.schema, name).toMatchObject({
+        type: 'integer', format: 'int32', minimum: 1, maximum: 2147483647,
+      })
+    }
+    for (const name of ['minWeightGrams', 'maxWeightGrams']) {
+      expect(parameters.get(name)?.schema, name).toMatchObject({
+        type: 'number', minimum: 0, exclusiveMinimum: 0,
+      })
+      expect(parameters.get(name)?.schema, name).not.toHaveProperty('maximum')
+      expect(parameters.get(name)?.schema, name).not.toHaveProperty('format')
+    }
+    expect(operation?.responses?.['200']?.content?.['application/json']?.schema)
+      .toEqual({ $ref: '#/components/schemas/PageResponseModelResponse' })
+    for (const status of ['400', '401']) {
+      expect(operation?.responses?.[status]?.content?.['application/json']?.schema)
+        .toEqual({ $ref: '#/components/schemas/ApiErrorResponse' })
+    }
+    expectTypeOf<ModelListQuery>().toEqualTypeOf<NonNullable<paths['/api/models']['get']['parameters']['query']>>()
+    expectTypeOf<ModelListQuery>().toEqualTypeOf<{
+      page?: number; size?: number; pilotId?: number; name?: string;
+      type?: 'PLANE' | 'HELICOPTER' | 'DRONE' | 'OTHER';
+      status?: 'BUILDING' | 'READY' | 'MAINTENANCE_NEEDED' | 'CRASHED' | 'RETIRED';
+      minSizeMm?: number; maxSizeMm?: number; minWeightGrams?: number; maxWeightGrams?: number;
+    }>()
+    expectTypeOf<ModelListQuery['name']>().toEqualTypeOf<string | undefined>()
+    expectTypeOf<ModelListQuery['minWeightGrams']>().toEqualTypeOf<number | undefined>()
   })
 
   it('documents battery pilot association endpoints and minimal pilot summaries', () => {

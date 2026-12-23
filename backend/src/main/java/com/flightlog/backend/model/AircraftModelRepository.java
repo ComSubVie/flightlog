@@ -15,6 +15,10 @@ public interface AircraftModelRepository extends JpaRepository<AircraftModel, Lo
     Page<AircraftModel> findAll(Pageable pageable);
 
     @EntityGraph(attributePaths = "pilots")
+    @Query("select model from AircraftModel model order by model.id")
+    List<AircraftModel> findAllOrderedWithPilots();
+
+    @EntityGraph(attributePaths = "pilots")
     Optional<AircraftModel> findWithPilotsById(Long id);
 
     @EntityGraph(attributePaths = "pilots")
