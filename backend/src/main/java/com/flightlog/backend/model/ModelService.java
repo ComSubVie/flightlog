@@ -249,7 +249,12 @@ public class ModelService {
             if (!trimmed.matches("[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?")) {
                 throw invalidWeight(field);
             }
-            BigDecimal value = new BigDecimal(trimmed);
+            BigDecimal value;
+            try {
+                value = new BigDecimal(trimmed);
+            } catch (NumberFormatException exception) {
+                throw invalidWeight(field);
+            }
             if (value.signum() <= 0) {
                 throw invalidWeight(field);
             }

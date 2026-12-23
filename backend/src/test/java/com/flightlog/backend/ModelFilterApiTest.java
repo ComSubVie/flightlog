@@ -204,6 +204,14 @@ class ModelFilterApiTest {
                 "minWeightGrams=1.2.3", "minWeightGrams=1000&maxWeightGrams=999.5")) {
             assertStandardBadRequest(json(get("/api/models?" + query).param("name", needle), admin));
         }
+        for (String weightParameter : List.of("minWeightGrams", "maxWeightGrams")) {
+            for (String token : List.of("1e9999999999", "1.5e-2147483647", "1e-2147483648",
+                    "1.0e99999999999")) {
+                Map<String, Object> body = assertStandardBadRequest(json(get("/api/models")
+                        .param("name", needle).param(weightParameter, token), admin));
+                assertTrue(((Map<?, ?>) body.get("fieldErrors")).containsKey(weightParameter));
+            }
+        }
         assertSamePage(beforeInvalid, unfilteredModels(admin));
     }
 
@@ -298,7 +306,7 @@ class ModelFilterApiTest {
         return (Map<?, ?>) parameter.get("schema");
     }
 
-    private void assertStandardBadRequest(MockHttpServletRequestBuilder request) throws Exception {
+    private Map<String, Object> assertStandardBadRequest(MockHttpServletRequestBuilder request) throws Exception {
         Map<String, Object> body = JsonPath.read(mockMvc.perform(request)
                 .andExpect(status().isBadRequest())
                 .andReturn().getResponse().getContentAsString(), "$");
@@ -307,6 +315,7 @@ class ModelFilterApiTest {
         assertEquals("Bad Request", body.get("error"));
         assertTrue(body.get("message") instanceof String message && !message.isBlank());
         assertTrue(body.get("fieldErrors") instanceof Map<?, ?>);
+        return body;
     }
 
     private String unfilteredModels(String token) throws Exception {
