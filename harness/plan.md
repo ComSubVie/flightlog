@@ -147,7 +147,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Feature-T38](tickets/done/Feature-T38.md) | done | Show battery health and per-battery charts on the battery detail page | 2026-12-20 | 66251507 |
 | [Feature-T39](tickets/done/Feature-T39.md) | done | Show all-battery health charts in full-width tabs | 2026-12-20 | 31098988 |
 | [Feature-T40](tickets/done/Feature-T40.md) | done | Record optional model metadata | 2026-12-22 | 75511190 |
-| [Feature-T41](tickets/Feature-T41.md) | to-do | Add a retired model status |  |  |
+| [Feature-T41](tickets/done/Feature-T41.md) | done | Add a retired model status | 2026-12-23 |  |
 | [Feature-T42](tickets/Feature-T42.md) | to-do | Search and filter the models register |  |  |
 | [Feature-T43](tickets/Feature-T43.md) | to-do | Show model summary badges in the detail header |  |  |
 
