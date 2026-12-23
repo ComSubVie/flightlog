@@ -864,7 +864,7 @@ export interface components {
             /** Format: date */
             buildDate?: string | null;
             /** @enum {string} */
-            status: "BUILDING" | "READY" | "MAINTENANCE_NEEDED" | "CRASHED";
+            status: "BUILDING" | "READY" | "MAINTENANCE_NEEDED" | "CRASHED" | "RETIRED";
             /** @enum {string} */
             type: "PLANE" | "HELICOPTER" | "DRONE" | "OTHER";
             /** @description Omission or null on full update clears the battery compatibility guide. */
@@ -916,7 +916,7 @@ export interface components {
             /** Format: date */
             buildDate: string | null;
             /** @enum {string} */
-            status: "BUILDING" | "READY" | "MAINTENANCE_NEEDED" | "CRASHED";
+            status: "BUILDING" | "READY" | "MAINTENANCE_NEEDED" | "CRASHED" | "RETIRED";
             /** @enum {string} */
             type: "PLANE" | "HELICOPTER" | "DRONE" | "OTHER";
             imageUrl: string;
@@ -1182,7 +1182,7 @@ export interface components {
             /** Format: date */
             buildDate?: string | null;
             /** @enum {string} */
-            status: "BUILDING" | "READY" | "MAINTENANCE_NEEDED" | "CRASHED";
+            status: "BUILDING" | "READY" | "MAINTENANCE_NEEDED" | "CRASHED" | "RETIRED";
             /** @enum {string} */
             type: "PLANE" | "HELICOPTER" | "DRONE" | "OTHER";
             /** @description Optional inclusive combination guide; null or no bounds means no guide. */
@@ -1404,7 +1404,7 @@ export interface components {
         };
         ModelStatusRequest: {
             /** @enum {string} */
-            status: "BUILDING" | "READY" | "MAINTENANCE_NEEDED" | "CRASHED";
+            status: "BUILDING" | "READY" | "MAINTENANCE_NEEDED" | "CRASHED" | "RETIRED";
         };
         PageResponseCommentResponse: {
             content: components["schemas"]["CommentResponse"][];
@@ -1705,7 +1705,7 @@ export interface components {
             /** @enum {string} */
             type: "PLANE" | "HELICOPTER" | "DRONE" | "OTHER";
             /** @enum {string} */
-            status: "BUILDING" | "READY" | "MAINTENANCE_NEEDED" | "CRASHED";
+            status: "BUILDING" | "READY" | "MAINTENANCE_NEEDED" | "CRASHED" | "RETIRED";
             pilotKeys: string[];
             batteryCompatibility: components["schemas"]["BatteryCompatibilityResponse"] | null;
             /**

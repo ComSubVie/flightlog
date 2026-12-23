@@ -508,6 +508,35 @@ class DevSeedProfileTest {
     }
 
     @Test
+    void testOwnedSeedImportsRetiredModelStatusAndRejectsInvalidStatus() throws Exception {
+        Path directory = Files.createTempDirectory("flightlog retired model seed ");
+        ObjectNode seed = (ObjectNode) readTestFixture().deepCopy();
+        seed.withArray("models").add(MAPPER.readTree("""
+                {"key":"model-retired","name":"Retired Demo","buildDate":"2024-07-08","status":"RETIRED",
+                 "type":"DRONE","pilotKeys":["pilot-one"]}
+                """));
+        Path file = directory.resolve("retired model seed.json");
+        Files.writeString(file, MAPPER.writeValueAsString(seed));
+        try (ConfigurableApplicationContext context = start("--spring.profiles.active=dev",
+                "--flightlog.dev.data-file=" + file)) {
+            int port = context.getEnvironment().getProperty("local.server.port", Integer.class);
+            String token = post(port, "/api/auth/login",
+                    Map.of("username", "fixture-admin", "password", "FixtureAdmin2026!"), null)
+                    .path("token").asText();
+            JsonNode models = get(port, "/api/models?page=0&size=100", token);
+            assertEquals(Set.of("Sparrow Demo", "Glider Demo", "Retired Demo"), names(models));
+            assertEquals("RETIRED", requiredText(findByName(models, "Retired Demo"), "status"));
+            assertEquals("READY", requiredText(findByName(models, "Sparrow Demo"), "status"));
+            assertEquals("BUILDING", requiredText(findByName(models, "Glider Demo"), "status"));
+        }
+        ObjectNode invalid = seed.deepCopy();
+        ((ObjectNode) findByKey(invalid.path("models"), "model-retired")).put("status", "FLYING");
+        Path invalidFile = directory.resolve("invalid model status seed.json");
+        Files.writeString(invalidFile, MAPPER.writeValueAsString(invalid));
+        expectStartupFailure(invalidFile, "models");
+    }
+
+    @Test
     void testOwnedResourceGuard() throws Exception {
         assertTestFixtureResource(Thread.currentThread().getContextClassLoader());
         JsonNode fixture = readTestFixture();

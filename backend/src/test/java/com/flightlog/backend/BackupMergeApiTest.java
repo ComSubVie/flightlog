@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -1370,6 +1371,113 @@ class BackupMergeApiTest {
                 textValues(findModel(EXACT_MAPPER.readTree(export(token)), key).path("pilotKeys")));
         assertTrue(images.findAll().stream().anyMatch(row -> ("image-" + key).equals(row.getTransferKey())),
                 "Replace keeps the model image relationship");
+    }
+
+    @Test
+    void retiredModelStatusBackupMergeReplaceRoundTripsAllStatuses() throws Exception {
+        String token = login("snapshot-admin", PASSWORD);
+        Pilot pilot = pilots.saveAndFlush(new Pilot("Retired model backup pilot", null, null));
+        String readyKey = saveBackupModel(pilot, "Backup ready model", ModelStatus.READY).getTransferKey();
+        String readyToRetireKey = saveBackupModel(pilot, "Backup ready to retire", ModelStatus.READY)
+                .getTransferKey();
+        String buildingKey = saveBackupModel(pilot, "Backup building model", ModelStatus.BUILDING)
+                .getTransferKey();
+        String maintenanceKey = saveBackupModel(pilot, "Backup maintenance model", ModelStatus.MAINTENANCE_NEEDED)
+                .getTransferKey();
+        String crashedKey = saveBackupModel(pilot, "Backup crashed model", ModelStatus.CRASHED).getTransferKey();
+        String retiredKey = saveBackupModel(pilot, "Backup retired model", ModelStatus.RETIRED).getTransferKey();
+        Set<String> allStatuses = Set.of("BUILDING", "READY", "MAINTENANCE_NEEDED", "CRASHED", "RETIRED");
+
+        String originalJson = export(token);
+        JsonNode original = EXACT_MAPPER.readTree(originalJson);
+        assertEquals(1, original.path("formatVersion").intValue());
+        assertBackupModelFieldSets(original);
+        assertEquals("READY", findModel(original, readyKey).path("status").asText());
+        assertEquals("READY", findModel(original, readyToRetireKey).path("status").asText());
+        assertEquals("BUILDING", findModel(original, buildingKey).path("status").asText());
+        assertEquals("MAINTENANCE_NEEDED", findModel(original, maintenanceKey).path("status").asText());
+        assertEquals("CRASHED", findModel(original, crashedKey).path("status").asText());
+        assertEquals("RETIRED", findModel(original, retiredKey).path("status").asText());
+
+        JsonNode unchangedPreview = MAPPER.readTree(preview(originalJson, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        JsonNode unchangedCounts = unchangedPreview.path("collections").path("models");
+        assertEquals(0, unchangedCounts.path("create").intValue());
+        assertEquals(0, unchangedCounts.path("update").intValue());
+        assertEquals(original.path("models").size(), unchangedCounts.path("noOp").intValue());
+        JsonNode unchangedImport = MAPPER.readTree(importFile(originalJson, token,
+                unchangedPreview.path("previewToken").asText()).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        assertEquals(0, unchangedImport.path("collections").path("models").path("create").intValue());
+        assertEquals(0, unchangedImport.path("collections").path("models").path("update").intValue());
+        JsonNode afterUnchanged = EXACT_MAPPER.readTree(export(token));
+        assertEquals(1, afterUnchanged.path("formatVersion").intValue());
+        assertBackupModelFieldSets(afterUnchanged);
+        assertEquals("RETIRED", findModel(afterUnchanged, retiredKey).path("status").asText());
+        assertEquals("READY", findModel(afterUnchanged, readyKey).path("status").asText());
+        assertEquals("BUILDING", findModel(afterUnchanged, buildingKey).path("status").asText());
+        assertEquals("MAINTENANCE_NEEDED", findModel(afterUnchanged, maintenanceKey).path("status").asText());
+        assertEquals("CRASHED", findModel(afterUnchanged, crashedKey).path("status").asText());
+
+        ObjectNode createIncoming = (ObjectNode) EXACT_MAPPER.readTree(export(token));
+        ObjectNode newRetired = ((ObjectNode) findModel(createIncoming, readyKey)).deepCopy();
+        String newRetiredKey = "retired-merge-" + UUID.randomUUID();
+        newRetired.put("key", newRetiredKey);
+        newRetired.put("name", "Merged retired model");
+        newRetired.put("status", "RETIRED");
+        createIncoming.withArray("models").add(newRetired);
+        String createInput = MAPPER.writeValueAsString(createIncoming);
+        JsonNode createPreview = MAPPER.readTree(preview(createInput, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        assertEquals(1, createPreview.path("collections").path("models").path("create").intValue());
+        assertEquals(0, createPreview.path("collections").path("models").path("update").intValue());
+        importFile(createInput, token, createPreview.path("previewToken").asText())
+                .andExpect(status().isOk());
+        JsonNode afterCreate = EXACT_MAPPER.readTree(export(token));
+        assertEquals("RETIRED", findModel(afterCreate, newRetiredKey).path("status").asText());
+        assertEquals(ModelStatus.RETIRED, modelByKey(newRetiredKey).getStatus());
+        assertEquals(1, afterCreate.path("formatVersion").intValue());
+        assertBackupModelFieldSets(afterCreate);
+
+        ObjectNode updateIncoming = (ObjectNode) EXACT_MAPPER.readTree(export(token));
+        ((ObjectNode) findModel(updateIncoming, readyToRetireKey)).put("status", "RETIRED");
+        String updateInput = MAPPER.writeValueAsString(updateIncoming);
+        JsonNode updatePreview = MAPPER.readTree(preview(updateInput, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        JsonNode updateCounts = updatePreview.path("collections").path("models");
+        assertEquals(0, updateCounts.path("create").intValue());
+        assertEquals(1, updateCounts.path("update").intValue());
+        importFile(updateInput, token, updatePreview.path("previewToken").asText())
+                .andExpect(status().isOk());
+        JsonNode afterUpdate = EXACT_MAPPER.readTree(export(token));
+        assertEquals("RETIRED", findModel(afterUpdate, readyToRetireKey).path("status").asText());
+        assertEquals(ModelStatus.RETIRED, modelByKey(readyToRetireKey).getStatus());
+        assertTrue(modelStatuses(afterUpdate).containsAll(allStatuses));
+
+        String replaceSnapshot = export(token);
+        long retiredId = modelByKey(retiredKey).getId();
+        mockMvc.perform(patch("/api/models/{id}/status", retiredId)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(token)).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"READY\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("READY"));
+        assertEquals(ModelStatus.READY, modelByKey(retiredKey).getStatus());
+        String replaceToken = MAPPER.readTree(replacePreview(replaceSnapshot, token)
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString())
+                .path("previewToken").asText();
+        replaceImport(replaceSnapshot, token, replaceToken, true).andExpect(status().isOk());
+        token = login("snapshot-admin", PASSWORD);
+        JsonNode afterReplace = EXACT_MAPPER.readTree(export(token));
+        assertEquals(1, afterReplace.path("formatVersion").intValue());
+        assertBackupModelFieldSets(afterReplace);
+        assertEquals("READY", findModel(afterReplace, readyKey).path("status").asText());
+        assertEquals("RETIRED", findModel(afterReplace, readyToRetireKey).path("status").asText());
+        assertEquals("BUILDING", findModel(afterReplace, buildingKey).path("status").asText());
+        assertEquals("MAINTENANCE_NEEDED", findModel(afterReplace, maintenanceKey).path("status").asText());
+        assertEquals("CRASHED", findModel(afterReplace, crashedKey).path("status").asText());
+        assertEquals("RETIRED", findModel(afterReplace, retiredKey).path("status").asText());
+        assertEquals("RETIRED", findModel(afterReplace, newRetiredKey).path("status").asText());
+        assertEquals(ModelStatus.RETIRED, modelByKey(retiredKey).getStatus());
+        assertTrue(modelStatuses(afterReplace).containsAll(allStatuses));
     }
 
     @Test
@@ -3367,5 +3475,28 @@ class BackupMergeApiTest {
         if (!field.has("aeroclub")) {
             field.putNull("aeroclub");
         }
+    }
+
+    private AircraftModel saveBackupModel(Pilot pilot, String name, ModelStatus status) {
+        return models.saveAndFlush(new AircraftModel(pilot, name, LocalDate.of(2024, 2, 3), status,
+                ModelType.PLANE));
+    }
+
+    private void assertBackupModelFieldSets(JsonNode snapshot) {
+        assertTrue(snapshot.path("models").isArray(), "models must be an array");
+        Set<String> expected = Set.of("key", "name", "buildDate", "type", "status", "pilotKeys",
+                "batteryCompatibility", "wingspanMm", "lengthMm", "weightGrams", "manufacturer",
+                "sourceUrl", "notes");
+        for (JsonNode record : snapshot.path("models")) {
+            Set<String> fields = new HashSet<>();
+            record.fieldNames().forEachRemaining(fields::add);
+            assertEquals(expected, fields, "Model backup record fields");
+        }
+    }
+
+    private Set<String> modelStatuses(JsonNode snapshot) {
+        Set<String> statuses = new HashSet<>();
+        snapshot.path("models").forEach(record -> statuses.add(record.path("status").asText()));
+        return statuses;
     }
 }

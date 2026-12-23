@@ -300,6 +300,27 @@ describe('model create form', () => {
     expect(wrapper.text()).toContain('Select a model type.')
   })
 
+  it('offers every model status and submits RETIRED through the create path', async () => {
+    mocks.createModel.mockClear()
+    mocks.createModel.mockResolvedValueOnce({ ...model, status: 'RETIRED' })
+    const wrapper = mount(ResourceEditor, { props: { open: true, kind: 'models' } })
+    await flushPromises()
+    const status = wrapper.get('#model-status')
+    expect(status.findAll('option').map((option) => [option.attributes('value'), option.text()]))
+      .toEqual([
+        ['BUILDING', 'Building'], ['READY', 'Ready'], ['MAINTENANCE_NEEDED', 'Maintenance Needed'],
+        ['CRASHED', 'Crashed'], ['RETIRED', 'Retired'],
+      ])
+    expect((status.element as HTMLSelectElement).value).toBe('BUILDING')
+    await fillCreate(wrapper, 'PLANE')
+    await status.setValue('RETIRED')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(mocks.createModel).toHaveBeenCalledWith(expect.objectContaining({
+      status: 'RETIRED', type: 'PLANE',
+    }))
+  })
+
   it('submits blank guide bounds as no guide and renders nested create validation errors without losing drafts', async () => {
     const wrapper = mount(ResourceEditor, { props: { open: true, kind: 'models' } })
     await flushPromises()
@@ -638,6 +659,41 @@ describe('model detail and edit form', () => {
       }, wingspanMm: null, lengthMm: null, weightGrams: null, manufacturer: null, sourceUrl: null, notes: null })
     expect(mocks.uploadImage).not.toHaveBeenCalled()
     expect(mocks.removeImage).not.toHaveBeenCalled()
+  })
+
+  it('offers every model status, saves RETIRED in the edit dialog, and keeps unchanged drafts disabled', async () => {
+    const updated = { ...model, status: 'RETIRED' }
+    mocks.updateModel.mockClear()
+    mocks.updateModel.mockResolvedValueOnce(updated)
+    mocks.getModel.mockResolvedValueOnce(model).mockResolvedValue(updated)
+    const detail = mount(ResourceDetailView, { attachTo: document.body,
+      global: { stubs: { RouterLink: linkStub } } })
+    mountedBatteryDetails.push(detail)
+    await flushPromises()
+    await openEditModal(detail)
+    const status = detail.get('#edit-model-status')
+    expect(status.findAll('option').map((option) => [option.attributes('value'), option.text()]))
+      .toEqual([
+        ['BUILDING', 'Building'], ['READY', 'Ready'], ['MAINTENANCE_NEEDED', 'Maintenance Needed'],
+        ['CRASHED', 'Crashed'], ['RETIRED', 'Retired'],
+      ])
+    const saveButton = () => detail.get('[role="dialog"]').findAll('button')
+      .find((button) => button.text() === 'Save changes')!
+    expect(saveButton().attributes('disabled')).toBeDefined()
+    await status.setValue('RETIRED')
+    expect(saveButton().attributes('disabled')).toBeUndefined()
+    await status.setValue('READY')
+    expect(saveButton().attributes('disabled')).toBeDefined()
+    await saveButton().trigger('click')
+    await flushPromises()
+    expect(mocks.updateModel).not.toHaveBeenCalled()
+    await status.setValue('RETIRED')
+    await detail.get('[role="dialog"] form').trigger('submit')
+    await flushPromises()
+    expect(mocks.updateModel).toHaveBeenCalledWith(7, expect.objectContaining({ status: 'RETIRED' }))
+    expect(detail.find('[role="dialog"]').exists()).toBe(false)
+    expect(detail.get('.detail-heading > .status-chip').text()).toBe('Retired')
+    expect(document.activeElement).toBe(detail.find('button[aria-label="Edit details"]').element)
   })
 
   it('uploads a replacement image after saving the details', async () => {

@@ -2558,6 +2558,44 @@ class FlightLogApiIntegrationTest {
     }
 
     @Test
+    void modelStatusOpenApiSchemasHaveExactEnumValuesAndUnchangedProperties() throws Exception {
+        String document = mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        Map<String, Map<String, Object>> schemas = JsonPath.read(document, "$.components.schemas");
+        List<String> statuses = List.of("BUILDING", "READY", "MAINTENANCE_NEEDED", "CRASHED", "RETIRED");
+        Map<String, Set<String>> expectedProperties = Map.of(
+                "ModelStatusRequest", Set.of("status"),
+                "ModelRequest", Set.of("pilotId", "name", "buildDate", "status", "type",
+                        "batteryCompatibility", "wingspanMm", "lengthMm", "weightGrams", "manufacturer",
+                        "sourceUrl", "notes"),
+                "ModelUpdateRequest", Set.of("name", "buildDate", "status", "type", "batteryCompatibility",
+                        "wingspanMm", "lengthMm", "weightGrams", "manufacturer", "sourceUrl", "notes"),
+                "ModelResponse", Set.of("id", "pilots", "name", "buildDate", "status", "type", "imageUrl",
+                        "batteryCompatibility", "wingspanMm", "lengthMm", "weightGrams", "manufacturer",
+                        "sourceUrl", "notes"),
+                "ModelRecord", Set.of("key", "name", "buildDate", "type", "status", "pilotKeys",
+                        "batteryCompatibility", "wingspanMm", "lengthMm", "weightGrams", "manufacturer",
+                        "sourceUrl", "notes"));
+        Map<String, Set<String>> expectedRequired = Map.of(
+                "ModelStatusRequest", Set.of("status"),
+                "ModelRequest", Set.of("pilotId", "name", "status", "type"),
+                "ModelUpdateRequest", Set.of("name", "status", "type"),
+                "ModelResponse", expectedProperties.get("ModelResponse"),
+                "ModelRecord", expectedProperties.get("ModelRecord"));
+        for (String schemaName : List.of("ModelStatusRequest", "ModelRequest", "ModelUpdateRequest",
+                "ModelResponse", "ModelRecord")) {
+            Map<?, ?> schema = schemas.get(schemaName);
+            Map<?, ?> properties = (Map<?, ?>) schema.get("properties");
+            assertEquals(expectedProperties.get(schemaName), properties.keySet(), schemaName + " properties");
+            assertEquals(expectedRequired.get(schemaName), Set.copyOf((List<?>) schema.get("required")),
+                    schemaName + " required");
+            Map<?, ?> statusProperty = (Map<?, ?>) properties.get("status");
+            assertEquals("string", statusProperty.get("type"), schemaName + " status type");
+            assertEquals(statuses, statusProperty.get("enum"), schemaName + " status enum");
+        }
+    }
+
+    @Test
     void modelMetadataSerializesExplicitNullsAcrossResponsesAndBackupExport() throws Exception {
         String admin = loginAdmin();
         long pilotId = createBoundaryResource("/api/pilots", admin,
@@ -3930,7 +3968,8 @@ class FlightLogApiIntegrationTest {
         long modelId = id(modelJson);
         assertStoredTransferKey("models", modelId);
 
-        for (String modelStatus : new String[] {"BUILDING", "READY", "MAINTENANCE_NEEDED", "CRASHED"}) {
+        for (String modelStatus : new String[] {"BUILDING", "READY", "MAINTENANCE_NEEDED", "CRASHED", "RETIRED",
+                "BUILDING", "READY", "MAINTENANCE_NEEDED", "CRASHED"}) {
             mockMvc.perform(authenticated(patch("/api/models/{id}/status", modelId), pilotToken)
                             .content("{\"status\":\"" + modelStatus + "\"}"))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.status").value(modelStatus));
@@ -3975,7 +4014,7 @@ class FlightLogApiIntegrationTest {
         mockMvc.perform(authenticated(get("/api/models/{id}/comments", modelId), pilotToken))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.content[0].text").value("Inspection complete"));
         mockMvc.perform(authenticated(get("/api/models/{id}/audit", modelId), pilotToken))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(6));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(11));
     }
 
     @Test

@@ -560,6 +560,38 @@ describe('resource-detail-retained-management-controls', () => {
     expect(viewer.text()).not.toContain('Manage this model')
   })
 
+  it('offers every model status on the quick control and shows Retired after saving it', async () => {
+    mocks.setStatus.mockResolvedValueOnce({ ...model, status: 'RETIRED' })
+    const wrapper = await renderDetail('models', 102)
+    const select = wrapper.get('#model-status-quick')
+    expect(select.findAll('option').map((option) => [option.attributes('value'), option.text()]))
+      .toEqual([
+        ['BUILDING', 'Building'], ['READY', 'Ready'], ['MAINTENANCE_NEEDED', 'Maintenance Needed'],
+        ['CRASHED', 'Crashed'], ['RETIRED', 'Retired'],
+      ])
+    expect((select.element as HTMLSelectElement).value).toBe('READY')
+    await select.setValue('RETIRED')
+    await flushPromises()
+    expect(mocks.setStatus).toHaveBeenCalledWith(102, { status: 'RETIRED' })
+    const chip = wrapper.get('.detail-heading > .status-chip')
+    expect(chip.text()).toBe('Retired')
+    expect(chip.classes()).toContain('status-danger')
+  })
+
+  it('keeps the displayed status and shows the error when a quick status request fails', async () => {
+    mocks.setStatus.mockRejectedValueOnce(new ApiError(409, 'Model status was rejected'))
+    const wrapper = await renderDetail('models', 102)
+    await wrapper.get('#model-status-quick').setValue('RETIRED')
+    await flushPromises()
+    expect(mocks.setStatus).toHaveBeenCalledWith(102, { status: 'RETIRED' })
+    expect(wrapper.get('[role="alert"]').text()).toContain('Model status was rejected')
+    expect(wrapper.find('.detail-heading > .status-chip').exists()).toBe(false)
+    await wrapper.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.detail-heading > .status-chip').text()).toBe('Ready')
+    expect((wrapper.get('#model-status-quick').element as HTMLSelectElement).value).toBe('READY')
+  })
+
   it('keeps ADMIN manager assignment for pilots and hides the empty panel from pilot managers', async () => {
     const admin = await renderDetail('pilots', 101)
     expect(admin.find('.manager-assignment').exists()).toBe(true)

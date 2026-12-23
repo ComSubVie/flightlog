@@ -312,7 +312,7 @@ import { fetchAllPages } from './resourcePaging'
 const props = defineProps<{ open: boolean; kind: ResourceKind }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
 const auth = useAuthStore()
-const modelStatuses: ModelStatus[] = ['BUILDING', 'READY', 'MAINTENANCE_NEEDED', 'CRASHED']
+const modelStatuses: ModelStatus[] = ['BUILDING', 'READY', 'MAINTENANCE_NEEDED', 'CRASHED', 'RETIRED']
 const modelTypes: ModelType[] = ['PLANE', 'HELICOPTER', 'DRONE', 'OTHER']
 type AirfieldType = NonNullable<AirfieldResponse['types']>[number]
 const airfieldTypes: AirfieldType[] = ['CONVENTIONAL', 'SLOPE_SOARING', 'WATER_FLYING', 'HELIPAD', 'INDOOR', 'OTHER']
