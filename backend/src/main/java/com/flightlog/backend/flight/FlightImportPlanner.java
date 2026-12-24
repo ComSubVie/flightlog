@@ -177,7 +177,8 @@ final class FlightImportPlanner {
         boolean sameModel = samePilot
                 && proposal.existing().getModel().getId().equals(proposal.model().getId());
         if (!proposal.model().hasPilot(proposal.pilot().getId()) && !sameModel) {
-            throw ApiException.badRequest("The model is not associated with the selected actual pilot");
+            throw ApiException.badRequest("The model \"" + proposal.model().getName()
+                    + "\" is not associated with the selected actual pilot \"" + proposal.pilot().getName() + "\"");
         }
         for (Battery battery : proposal.batteries()) {
             validateBattery(proposal, battery, samePilot);

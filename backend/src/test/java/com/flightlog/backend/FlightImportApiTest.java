@@ -577,6 +577,40 @@ class FlightImportApiTest {
     }
 
     @Test
+    void unassociatedModelPreviewNamesResolvedModelAndActualPilotWithoutWrites() throws Exception {
+        String admin = login("import-admin", "StrongImportPassword123!");
+        TestPilot owner = registerPilotAccount("association-owner");
+        String ownerPilotName = "Association Owner Pilot";
+        long ownerPilotId = create(owner.token(), "/api/pilots", Map.of("name", ownerPilotName));
+        String modelName = "Association Owner Model";
+        long modelId = create(owner.token(), "/api/models", Map.of("pilotId", ownerPilotId,
+                "name", modelName, "buildDate", "2025-01-01", "status", "READY", "type", "PLANE"));
+        String actualPilotName = "Association Actual Pilot";
+        long actualPilotId = create(admin, "/api/pilots", Map.of("name", actualPilotName));
+        long airfieldId = create(admin, "/api/airfields", Map.of("name", "Association Field",
+                "latitude", 0, "longitude", 0));
+        byte[] bytes = (HEADER + row(UUID.randomUUID().toString(), key("pilots", actualPilotId),
+                key("airfields", airfieldId), key("models", modelId), "[]", "2026-04-01T10:00:00Z",
+                "480", "1", "unassociated model error", "false", "SERIES",
+                "Context Pilot Name", "Context Field Name", "Context Model Name", "[]"))
+                .getBytes(StandardCharsets.UTF_8);
+        JsonNode before = snapshot(admin);
+        int flightsBefore = jdbcTemplate.queryForObject("select count(*) from flights", Integer.class);
+        int auditsBefore = jdbcTemplate.queryForObject("select count(*) from audit_entries", Integer.class);
+        preview(admin, bytes, "csv")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value("The model \"" + modelName
+                        + "\" is not associated with the selected actual pilot \"" + actualPilotName + "\""));
+        assertEquals(before, snapshot(admin), "unassociated model preview writes no state");
+        assertEquals(flightsBefore, jdbcTemplate.queryForObject("select count(*) from flights", Integer.class));
+        assertEquals(auditsBefore, jdbcTemplate.queryForObject("select count(*) from audit_entries", Integer.class));
+        assertEquals(ownerPilotId, jdbcTemplate.queryForObject(
+                "select pilot_id from models where id = ?", Long.class, modelId),
+                "the model stays associated only with the first pilot");
+    }
+
+    @Test
     void flightMergeHistoricalEdgesCanRemainWhileOtherAssociationsChange() throws Exception {
         String admin = login("import-admin", "StrongImportPassword123!");
         ImportFixture fixture = fixture(admin);
