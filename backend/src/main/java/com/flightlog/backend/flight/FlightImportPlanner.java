@@ -65,9 +65,13 @@ final class FlightImportPlanner {
         }
         List<List<String>> rows = FlightImportParser.parse(bytes, format);
         PlanningContext context = new PlanningContext(new ArrayList<>(), new HashSet<>(), references, actor, scope);
-        for (List<String> row : rows) {
-            FlightImportService.FlightData data = FlightImportRowParser.parse(row);
-            addRow(context, data);
+        List<String[]> associationErrors = new ArrayList<>();
+        for (int index = 0; index < rows.size(); index++) {
+            FlightImportService.FlightData data = FlightImportRowParser.parse(rows.get(index));
+            addRow(context, data, index + 1, associationErrors);
+        }
+        if (!associationErrors.isEmpty()) {
+            throw ApiException.badRequest(associationErrorMessage(associationErrors));
         }
         List<Flight> removed = scope != null ? references.flights().values().stream()
                 .filter(flight -> inScope(flight.getPilot().getTransferKey(), flight.getTakeoffAt().atOffset(ZoneOffset.UTC)
@@ -80,15 +84,25 @@ final class FlightImportPlanner {
         return new FlightImportPlan(context.rows(), removed);
     }
 
-    private void addRow(PlanningContext context, FlightImportService.FlightData data) {
+    private void addRow(PlanningContext context, FlightImportService.FlightData data, int row,
+            List<String[]> associationErrors) {
         if (!context.incomingKeys().add(data.key())) {
             throw ApiException.badRequest("Flight import contains duplicate flight keys");
         }
         FlightImportProposal proposal = resolve(data, context.references());
         authorize(context.actor(), proposal.pilot(), proposal.existing());
         validateRowScope(data, proposal, context.scope());
-        validateAssociations(proposal);
+        validateAssociations(proposal, row, associationErrors);
         context.rows().add(plannedFlight(data, proposal));
+    }
+
+    private String associationErrorMessage(List<String[]> errors) {
+        if (errors.size() == 1) {
+            return errors.getFirst()[1];
+        }
+        List<String> entries = errors.stream()
+                .map(error -> "data row " + error[0] + ": " + error[1]).toList();
+        return "Flight import has " + entries.size() + " association errors: " + String.join("; ", entries);
     }
 
     private PlannedFlight plannedFlight(FlightImportService.FlightData data, FlightImportProposal proposal) {
@@ -171,34 +185,39 @@ final class FlightImportPlanner {
         return new FlightImportProposal(data, existing, pilot, model, airfield, rowBatteries);
     }
 
-    private void validateAssociations(FlightImportProposal proposal) {
+    private void validateAssociations(FlightImportProposal proposal, int row,
+            List<String[]> associationErrors) {
         boolean samePilot = proposal.existing() != null
                 && proposal.existing().getPilot().getId().equals(proposal.pilot().getId());
         boolean sameModel = samePilot
                 && proposal.existing().getModel().getId().equals(proposal.model().getId());
         if (!proposal.model().hasPilot(proposal.pilot().getId()) && !sameModel) {
-            throw ApiException.badRequest("The model \"" + proposal.model().getName()
+            addAssociationError(associationErrors, row, "The model \"" + proposal.model().getName()
                     + "\" is not associated with the selected actual pilot \"" + proposal.pilot().getName() + "\"");
         }
         for (Battery battery : proposal.batteries()) {
-            validateBattery(proposal, battery, samePilot);
+            validateBattery(proposal, battery, samePilot, row, associationErrors);
         }
     }
 
-    private void validateBattery(FlightImportProposal proposal, Battery battery, boolean samePilot) {
+    private void validateBattery(FlightImportProposal proposal, Battery battery, boolean samePilot, int row,
+            List<String[]> associationErrors) {
         boolean unchangedBattery = samePilot && proposal.existing().getBatteries().stream()
                 .anyMatch(old -> old.getId().equals(battery.getId()));
         boolean validOwner = battery.hasPilot(proposal.pilot().getId());
         boolean active = battery.getStatus() == BatteryStatus.ACTIVE;
-        if ((!validOwner || !active) && !unchangedBattery) {
-            if (!validOwner) {
-                throw ApiException.badRequest("The battery \"" + battery.getName()
-                        + "\" is not associated with the selected actual pilot \"" + proposal.pilot().getName()
-                        + "\"");
-            }
-            throw ApiException.badRequest("The battery \"" + battery.getName()
+        if (!unchangedBattery && !validOwner) {
+            addAssociationError(associationErrors, row, "The battery \"" + battery.getName()
+                    + "\" is not associated with the selected actual pilot \"" + proposal.pilot().getName()
+                    + "\"");
+        } else if (!unchangedBattery && !active) {
+            addAssociationError(associationErrors, row, "The battery \"" + battery.getName()
                     + "\" is retired and cannot be used for flights");
         }
+    }
+
+    private void addAssociationError(List<String[]> associationErrors, int row, String message) {
+        associationErrors.add(new String[] {String.valueOf(row), message});
     }
 
     private void authorize(UserAccount actor, Pilot destination, Flight existing) {

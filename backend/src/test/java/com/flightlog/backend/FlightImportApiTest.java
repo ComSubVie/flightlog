@@ -655,6 +655,123 @@ class FlightImportApiTest {
     }
 
     @Test
+    void multipleAssociationMismatchesAreCollectedAcrossRowsWithExactCombinedMessage() throws Exception {
+        String admin = login("import-admin", "StrongImportPassword123!");
+        TestPilot owner = registerPilotAccount("multi-association-owner");
+        long ownerPilotId = create(owner.token(), "/api/pilots", Map.of("name", "Multi Owner Pilot"));
+        String unassociatedModelName = "Multi Unassociated Model";
+        long unassociatedModelId = create(owner.token(), "/api/models", Map.of("pilotId", ownerPilotId,
+                "name", unassociatedModelName, "buildDate", "2025-01-01", "status", "READY", "type", "PLANE"));
+        String actualPilotName = "Multi Actual Pilot";
+        long actualPilotId = create(admin, "/api/pilots", Map.of("name", actualPilotName));
+        String associatedModelName = "Multi Associated Model";
+        long associatedModelId = create(admin, "/api/models", Map.of("pilotId", actualPilotId,
+                "name", associatedModelName, "buildDate", "2025-01-01", "status", "READY", "type", "PLANE"));
+        long airfieldId = create(admin, "/api/airfields", Map.of("name", "Multi Association Field",
+                "latitude", 0, "longitude", 0));
+        String firstBatteryName = "Multi Unassociated Battery One";
+        long firstBatteryId = create(owner.token(), "/api/batteries", Map.of("pilotId", ownerPilotId,
+                "name", firstBatteryName, "cellCount", 3, "capacity", 2200, "cRating", 45,
+                "purchaseDate", "2025-01-01"));
+        String secondBatteryName = "Multi Unassociated Battery Two";
+        long secondBatteryId = create(owner.token(), "/api/batteries", Map.of("pilotId", ownerPilotId,
+                "name", secondBatteryName, "cellCount", 3, "capacity", 2200, "cRating", 45,
+                "purchaseDate", "2025-01-01"));
+        String retiredBatteryName = "Multi Retired Battery";
+        long retiredBatteryId = create(admin, "/api/batteries", Map.of("pilotId", actualPilotId,
+                "name", retiredBatteryName, "cellCount", 3, "capacity", 2200, "cRating", 45,
+                "purchaseDate", "2025-01-01"));
+        mockMvc.perform(authenticated(post("/api/batteries/{id}/retire", retiredBatteryId), admin))
+                .andExpect(status().isNoContent());
+        Map<String, String> batteryNamesByKey = new java.util.TreeMap<>();
+        batteryNamesByKey.put(key("batteries", firstBatteryId), firstBatteryName);
+        batteryNamesByKey.put(key("batteries", secondBatteryId), secondBatteryName);
+        List<String> orderedBatteryKeys = new ArrayList<>(batteryNamesByKey.keySet());
+        java.util.Collections.reverse(orderedBatteryKeys);
+        String expectedFirstBatteryName = batteryNamesByKey.get(orderedBatteryKeys.get(0));
+        String expectedSecondBatteryName = batteryNamesByKey.get(orderedBatteryKeys.get(1));
+        byte[] bytes = (HEADER
+                + row(UUID.randomUUID().toString(), key("pilots", actualPilotId), key("airfields", airfieldId),
+                        key("models", unassociatedModelId), json(orderedBatteryKeys), "2026-04-01T10:00:00Z",
+                        "480", "1", "multi mismatch row one", "false", "SERIES",
+                        "Context Row One Pilot", "Context Row One Field", "Context Row One Model",
+                        json(List.of("Context Battery One", "Context Battery Two")))
+                + row(UUID.randomUUID().toString(), key("pilots", actualPilotId), key("airfields", airfieldId),
+                        key("models", associatedModelId), json(List.of(key("batteries", retiredBatteryId))),
+                        "2026-04-01T12:00:00Z", "480", "1", "multi mismatch row two", "false", "SERIES",
+                        "Context Row Two Pilot", "Context Row Two Field", "Context Row Two Model",
+                        json(List.of("Context Retired Battery"))))
+                .getBytes(StandardCharsets.UTF_8);
+        String expected = "Flight import has 4 association errors: data row 1: The model \""
+                + unassociatedModelName + "\" is not associated with the selected actual pilot \""
+                + actualPilotName + "\"; data row 1: The battery \"" + expectedFirstBatteryName
+                + "\" is not associated with the selected actual pilot \"" + actualPilotName
+                + "\"; data row 1: The battery \"" + expectedSecondBatteryName
+                + "\" is not associated with the selected actual pilot \"" + actualPilotName
+                + "\"; data row 2: The battery \"" + retiredBatteryName
+                + "\" is retired and cannot be used for flights";
+        JsonNode before = snapshot(admin);
+        int flightsBefore = jdbcTemplate.queryForObject("select count(*) from flights", Integer.class);
+        int auditsBefore = jdbcTemplate.queryForObject("select count(*) from audit_entries", Integer.class);
+        preview(admin, bytes, "csv")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value(expected));
+        assertEquals(before, snapshot(admin), "multiple association mismatches preview writes no state");
+        assertEquals(flightsBefore, jdbcTemplate.queryForObject("select count(*) from flights", Integer.class));
+        assertEquals(auditsBefore, jdbcTemplate.queryForObject("select count(*) from audit_entries", Integer.class));
+        mockMvc.perform(importRequest(admin, bytes, "csv", "untrusted"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value(expected));
+        assertEquals(before, snapshot(admin), "multiple association mismatches import writes no state");
+        assertEquals(flightsBefore, jdbcTemplate.queryForObject("select count(*) from flights", Integer.class));
+        assertEquals(auditsBefore, jdbcTemplate.queryForObject("select count(*) from audit_entries", Integer.class));
+    }
+
+    @Test
+    void singleAssociationMismatchAcrossRowsKeepsIndividualMessageWithoutPrefix() throws Exception {
+        String admin = login("import-admin", "StrongImportPassword123!");
+        TestPilot owner = registerPilotAccount("single-mismatch-owner");
+        long ownerPilotId = create(owner.token(), "/api/pilots", Map.of("name", "Single Owner Pilot"));
+        String unassociatedModelName = "Single Unassociated Model";
+        long unassociatedModelId = create(owner.token(), "/api/models", Map.of("pilotId", ownerPilotId,
+                "name", unassociatedModelName, "buildDate", "2025-01-01", "status", "READY", "type", "PLANE"));
+        String actualPilotName = "Single Actual Pilot";
+        long actualPilotId = create(admin, "/api/pilots", Map.of("name", actualPilotName));
+        long associatedModelId = create(admin, "/api/models", Map.of("pilotId", actualPilotId,
+                "name", "Single Associated Model", "buildDate", "2025-01-01", "status", "READY", "type", "PLANE"));
+        long airfieldId = create(admin, "/api/airfields", Map.of("name", "Single Mismatch Field",
+                "latitude", 0, "longitude", 0));
+        byte[] bytes = (HEADER
+                + row(UUID.randomUUID().toString(), key("pilots", actualPilotId), key("airfields", airfieldId),
+                        key("models", unassociatedModelId), "[]", "2026-05-01T10:00:00Z", "480", "1",
+                        "single mismatch row one", "false", "SERIES", "Context Single Pilot One",
+                        "Context Single Field One", "Context Single Model One", "[]")
+                + row(UUID.randomUUID().toString(), key("pilots", actualPilotId), key("airfields", airfieldId),
+                        key("models", associatedModelId), "[]", "2026-05-01T12:00:00Z", "480", "1",
+                        "valid row two", "false", "SERIES", "Context Single Pilot Two",
+                        "Context Single Field Two", "Context Single Model Two", "[]"))
+                .getBytes(StandardCharsets.UTF_8);
+        String expected = "The model \"" + unassociatedModelName
+                + "\" is not associated with the selected actual pilot \"" + actualPilotName + "\"";
+        JsonNode before = snapshot(admin);
+        int flightsBefore = jdbcTemplate.queryForObject("select count(*) from flights", Integer.class);
+        int auditsBefore = jdbcTemplate.queryForObject("select count(*) from audit_entries", Integer.class);
+        preview(admin, bytes, "csv")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value(expected));
+        mockMvc.perform(importRequest(admin, bytes, "csv", "untrusted"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value(expected));
+        assertEquals(before, snapshot(admin), "single association mismatch writes no state");
+        assertEquals(flightsBefore, jdbcTemplate.queryForObject("select count(*) from flights", Integer.class));
+        assertEquals(auditsBefore, jdbcTemplate.queryForObject("select count(*) from audit_entries", Integer.class));
+    }
+
+    @Test
     void flightMergeHistoricalEdgesCanRemainWhileOtherAssociationsChange() throws Exception {
         String admin = login("import-admin", "StrongImportPassword123!");
         ImportFixture fixture = fixture(admin);
