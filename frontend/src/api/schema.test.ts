@@ -1849,4 +1849,286 @@ describe('generated response contract types', () => {
     }
   })
 
+  it('validates the flight statistics response schemas and tracked declarations', () => {
+    type StatisticsResponse = Schemas['FlightStatisticsResponse']
+    type StatisticsQuery =
+      NonNullable<paths['/api/flight-statistics']['get']['parameters']['query']>
+    expectTypeOf<StatisticsResponse['summary']['flightCount']>().toEqualTypeOf<number>()
+    expectTypeOf<StatisticsResponse['durationDistribution']['histogram'][number]['maximumSeconds']>()
+      .toEqualTypeOf<number | null>()
+    expectTypeOf<StatisticsResponse['rankings']['airfields'][number]['airfieldId']>()
+      .toEqualTypeOf<number | null>()
+    expectTypeOf<StatisticsResponse['rankings']['airfields'][number]['name']>()
+      .toEqualTypeOf<string | null>()
+    expectTypeOf<StatisticsResponse['rankings']['pilots'][number]['name']>().toEqualTypeOf<string>()
+    expectTypeOf<StatisticsResponse['batteryUsage']['averageBatteryPacksPerFlight']>().toEqualTypeOf<number>()
+    expectTypeOf<StatisticsQuery['pilotId']>().toEqualTypeOf<number | undefined>()
+    expectTypeOf<StatisticsQuery['fromDate']>().toEqualTypeOf<string | undefined>()
+
+    const expectedProperties: Record<string, string[]> = {
+      FlightStatisticsResponse: ['summary', 'timeline', 'durationDistribution', 'timePatterns', 'rankings',
+        'batteryUsage', 'yearOverYear'],
+      FlightStatisticsSummaryResponse: ['flightCount', 'totalDurationSeconds', 'averageDurationSeconds',
+        'medianDurationSeconds', 'totalTakeoffs', 'totalLandings'],
+      FlightStatisticsTimelineResponse: ['daily', 'monthly'],
+      FlightStatisticsDayResponse: ['date', 'flights'],
+      FlightStatisticsMonthResponse: ['year', 'month', 'flights', 'totalDurationSeconds'],
+      FlightStatisticsDurationDistributionResponse: ['histogram', 'shortestDurationSeconds',
+        'longestDurationSeconds', 'p10Seconds', 'p25Seconds', 'p50Seconds', 'p75Seconds', 'p90Seconds'],
+      FlightStatisticsDurationBucketResponse: ['label', 'minimumSeconds', 'maximumSeconds', 'flights'],
+      FlightStatisticsTimePatternsResponse: ['weekdays', 'hours', 'months'],
+      FlightStatisticsPeriodResponse: ['key', 'flights', 'totalDurationSeconds'],
+      FlightStatisticsRankingsResponse: ['pilots', 'models', 'airfields'],
+      FlightStatisticsRankingResponse: ['id', 'name', 'flights', 'totalDurationSeconds'],
+      FlightStatisticsAirfieldRankingResponse: ['airfieldId', 'name', 'flights', 'totalDurationSeconds'],
+      FlightStatisticsBatteryUsageResponse: ['totalBatteryPacks', 'averageBatteryPacksPerFlight', 'batteries'],
+      FlightStatisticsBatteryResponse: ['batteryId', 'name', 'flights', 'totalDurationSeconds'],
+      FlightStatisticsYearOverYearResponse: ['years'],
+      FlightStatisticsYearResponse: ['year', 'flights', 'totalDurationSeconds', 'months'],
+    }
+    const expectedNullable: Record<string, string[]> = {
+      FlightStatisticsDurationBucketResponse: ['maximumSeconds'],
+      FlightStatisticsAirfieldRankingResponse: ['airfieldId', 'name'],
+    }
+    for (const [name, properties] of Object.entries(expectedProperties)) {
+      const schema = openApi.components.schemas[name]
+      expect(schema, name).toBeDefined()
+      expect(Object.keys(schema.properties ?? {}).sort(), name + ' properties')
+        .toEqual([...properties].sort())
+      expect([...(schema.required ?? [])].sort(), name + ' required')
+        .toEqual([...properties].sort())
+      const nullable = Object.entries(schema.properties ?? {})
+        .filter(([, property]) => Array.isArray((property as { type?: unknown }).type)
+          && ((property as { type: string[] }).type).includes('null'))
+        .map(([field]) => field)
+        .sort()
+      expect(nullable, name + ' nullable').toEqual([...(expectedNullable[name] ?? [])].sort())
+    }
+
+    const summaryProperties = openApi.components.schemas.FlightStatisticsSummaryResponse.properties ?? {}
+    for (const field of expectedProperties.FlightStatisticsSummaryResponse) {
+      expect(summaryProperties[field]).toMatchObject({ type: 'integer', format: 'int64', minimum: 0 })
+      expect(summaryProperties[field]).not.toHaveProperty('maximum')
+    }
+    expect(openApi.components.schemas.FlightStatisticsMonthResponse.properties?.month)
+      .toMatchObject({ type: 'integer', format: 'int32', minimum: 1, maximum: 12 })
+    expect(openApi.components.schemas.FlightStatisticsMonthResponse.properties?.year)
+      .toMatchObject({ type: 'integer', format: 'int32', minimum: 1 })
+    expect(openApi.components.schemas.FlightStatisticsYearResponse.properties?.year)
+      .toMatchObject({ type: 'integer', format: 'int32', minimum: 1 })
+    expect(openApi.components.schemas.FlightStatisticsDayResponse.properties?.date)
+      .toMatchObject({ type: 'string', format: 'date' })
+    const bucketProperties = openApi.components.schemas.FlightStatisticsDurationBucketResponse.properties ?? {}
+    expect(bucketProperties.maximumSeconds).toEqual({
+      type: ['integer', 'null'],
+      format: 'int64',
+      minimum: 0,
+      description: 'Exclusive upper bound in seconds; null only for the final open-ended bucket.',
+    })
+    const airfieldProperties = openApi.components.schemas.FlightStatisticsAirfieldRankingResponse.properties ?? {}
+    expect(airfieldProperties.airfieldId).toEqual({
+      type: ['integer', 'null'],
+      format: 'int64',
+      description: 'Readable airfield ID; null only for the combined hidden-airfield entry.',
+    })
+    expect(airfieldProperties.name).toEqual({
+      type: ['string', 'null'],
+      description: 'Readable airfield name; null only for the combined hidden-airfield entry.',
+    })
+    expect(openApi.components.schemas.FlightStatisticsBatteryUsageResponse.properties
+      ?.averageBatteryPacksPerFlight).toEqual({
+      type: 'number',
+      minimum: 0,
+      description: 'Mean number of distinct batteries per matching flight, rounded half up to two decimal places; 0 when no flights match.',
+    })
+    const integerFields: Array<[string, string]> = [
+      ['FlightStatisticsSummaryResponse', 'flightCount'],
+      ['FlightStatisticsSummaryResponse', 'totalDurationSeconds'],
+      ['FlightStatisticsSummaryResponse', 'averageDurationSeconds'],
+      ['FlightStatisticsSummaryResponse', 'medianDurationSeconds'],
+      ['FlightStatisticsSummaryResponse', 'totalTakeoffs'],
+      ['FlightStatisticsSummaryResponse', 'totalLandings'],
+      ['FlightStatisticsDayResponse', 'flights'],
+      ['FlightStatisticsMonthResponse', 'flights'],
+      ['FlightStatisticsMonthResponse', 'totalDurationSeconds'],
+      ['FlightStatisticsDurationDistributionResponse', 'shortestDurationSeconds'],
+      ['FlightStatisticsDurationDistributionResponse', 'longestDurationSeconds'],
+      ['FlightStatisticsDurationDistributionResponse', 'p10Seconds'],
+      ['FlightStatisticsDurationDistributionResponse', 'p25Seconds'],
+      ['FlightStatisticsDurationDistributionResponse', 'p50Seconds'],
+      ['FlightStatisticsDurationDistributionResponse', 'p75Seconds'],
+      ['FlightStatisticsDurationDistributionResponse', 'p90Seconds'],
+      ['FlightStatisticsDurationBucketResponse', 'minimumSeconds'],
+      ['FlightStatisticsDurationBucketResponse', 'flights'],
+      ['FlightStatisticsPeriodResponse', 'flights'],
+      ['FlightStatisticsPeriodResponse', 'totalDurationSeconds'],
+      ['FlightStatisticsRankingResponse', 'id'],
+      ['FlightStatisticsRankingResponse', 'flights'],
+      ['FlightStatisticsRankingResponse', 'totalDurationSeconds'],
+      ['FlightStatisticsAirfieldRankingResponse', 'flights'],
+      ['FlightStatisticsAirfieldRankingResponse', 'totalDurationSeconds'],
+      ['FlightStatisticsBatteryUsageResponse', 'totalBatteryPacks'],
+      ['FlightStatisticsBatteryResponse', 'batteryId'],
+      ['FlightStatisticsBatteryResponse', 'flights'],
+      ['FlightStatisticsBatteryResponse', 'totalDurationSeconds'],
+      ['FlightStatisticsYearResponse', 'flights'],
+      ['FlightStatisticsYearResponse', 'totalDurationSeconds'],
+    ]
+    for (const [schemaName, field] of integerFields) {
+      const property = openApi.components.schemas[schemaName].properties?.[field]
+      expect(property, schemaName + '.' + field).toMatchObject({
+        type: 'integer', format: 'int64', minimum: 0,
+      })
+      expect(property, schemaName + '.' + field).not.toHaveProperty('maximum')
+    }
+
+    const statisticsOperation = openApi.paths['/api/flight-statistics'].get
+    expect(statisticsOperation.operationId).toBe('getFlightStatistics')
+    expect(statisticsOperation.summary).toBe('Get aggregated flight statistics')
+    expect(statisticsOperation.description).toBe(
+      'Returns headline totals, a flight timeline, duration distribution, time patterns, rankings, battery usage, '
+      + 'and year-over-year statistics for the matching flights. All authenticated roles can read it; airfields the '
+      + 'caller cannot read are grouped as one hidden entry in airfield rankings. The response is a single aggregate '
+      + 'object and is not paginated.')
+    expect(statisticsOperation.parameters.map((parameter) => parameter.name)).toEqual([
+      'pilotId', 'modelId', 'airfieldId', 'batteryId', 'fromDate', 'toDate',
+    ])
+    for (const parameter of statisticsOperation.parameters) {
+      expect(parameter.in).toBe('query')
+      expect(parameter.required).toBe(false)
+      expect(parameter.description).toBeTruthy()
+      if (parameter.name.endsWith('Id')) {
+        expect(parameter.schema).toMatchObject({ type: 'integer', format: 'int64' })
+      } else {
+        expect(parameter.schema).toMatchObject({ type: 'string', format: 'date' })
+      }
+    }
+    expect(Object.keys(statisticsOperation.responses).sort()).toEqual(['200', '400', '401'])
+    expect(statisticsOperation.responses['200'].content?.['application/json'].schema)
+      .toEqual({ $ref: '#/components/schemas/FlightStatisticsResponse' })
+    for (const status of ['400', '401']) {
+      expect(statisticsOperation.responses[status].content?.['application/json'].schema)
+        .toEqual({ $ref: '#/components/schemas/ApiErrorResponse' })
+    }
+
+    const bucket = (label: string, minimumSeconds: number, maximumSeconds: number | null, flights: number) => ({
+      label, minimumSeconds, maximumSeconds, flights,
+    })
+    const period = (key: string) => ({ key, flights: 1, totalDurationSeconds: 60 })
+    const monthEntry = (year: number, month: number, flights = 0, totalDurationSeconds = 0) => ({
+      year, month, flights, totalDurationSeconds,
+    })
+    const validBucket = bucket('60 min or more', 3600, null, 1)
+    const validAirfield = { airfieldId: null, name: null, flights: 1, totalDurationSeconds: 60 }
+    const valid = {
+      summary: { flightCount: 2, totalDurationSeconds: 120, averageDurationSeconds: 60,
+        medianDurationSeconds: 60, totalTakeoffs: 2, totalLandings: 2 },
+      timeline: { daily: [{ date: '2025-01-01', flights: 1 }], monthly: [monthEntry(2025, 1, 2, 120)] },
+      durationDistribution: {
+        histogram: [bucket('Under 1 min', 0, 60, 1), validBucket],
+        shortestDurationSeconds: 30,
+        longestDurationSeconds: 60,
+        p10Seconds: 30,
+        p25Seconds: 30,
+        p50Seconds: 60,
+        p75Seconds: 60,
+        p90Seconds: 60,
+      },
+      timePatterns: { weekdays: [period('MONDAY')], hours: [period('0')], months: [period('1')] },
+      rankings: {
+        pilots: [{ id: 1, name: 'Pilot', flights: 1, totalDurationSeconds: 60 }],
+        models: [{ id: 2, name: 'Model', flights: 1, totalDurationSeconds: 60 }],
+        airfields: [{ airfieldId: 3, name: 'Field', flights: 1, totalDurationSeconds: 60 }, validAirfield],
+      },
+      batteryUsage: { totalBatteryPacks: 1, averageBatteryPacksPerFlight: 0.5,
+        batteries: [{ batteryId: 4, name: 'Pack', flights: 1, totalDurationSeconds: 60 }] },
+      yearOverYear: { years: [{ year: 2025, flights: 2, totalDurationSeconds: 120,
+        months: Array.from({ length: 12 }, (_, index) => monthEntry(2025, index + 1, 2, 120)) }] },
+    }
+    const validateResponse = validateComponent('FlightStatisticsResponse')
+    expect(validateResponse(valid), 'valid complete statistics response').toBe(true)
+    expect(validateComponent('FlightStatisticsDurationBucketResponse')(validBucket)).toBe(true)
+    expect(validateComponent('FlightStatisticsDurationBucketResponse')({ ...validBucket, maximumSeconds: 60 }))
+      .toBe(true)
+    expect(validateComponent('FlightStatisticsAirfieldRankingResponse')(validAirfield)).toBe(true)
+    expect(validateComponent('FlightStatisticsAirfieldRankingResponse')({
+      airfieldId: 3, name: 'Field', flights: 1, totalDurationSeconds: 60,
+    })).toBe(true)
+
+    const invalid: Array<[string, unknown]> = [
+      ['missing summary', { ...valid, summary: undefined }],
+      ['missing yearOverYear', { ...valid, yearOverYear: undefined }],
+      ['null summary', { ...valid, summary: null }],
+      ['null history', { ...valid, durationDistribution: { ...valid.durationDistribution, histogram: null } }],
+      ['negative flightCount', { ...valid, summary: { ...valid.summary, flightCount: -1 } }],
+      ['null flightCount', { ...valid, summary: { ...valid.summary, flightCount: null } }],
+      ['fractional flightCount', { ...valid, summary: { ...valid.summary, flightCount: 1.5 } }],
+      ['null totalDurationSeconds', { ...valid, summary: { ...valid.summary, totalDurationSeconds: null } }],
+      ['negative duration percentile', { ...valid, durationDistribution: {
+        ...valid.durationDistribution, p50Seconds: -2 } }],
+      ['null date', { ...valid, timeline: { ...valid.timeline, daily: [
+        { date: '2025-01-01', flights: null }] } }],
+      ['invalid date', { ...valid, timeline: { ...valid.timeline, daily: [
+        { date: '2025-02-30', flights: 1 }] } }],
+      ['month 0', { ...valid, timeline: { ...valid.timeline, monthly: [monthEntry(2025, 0)] } }],
+      ['month 13', { ...valid, timeline: { ...valid.timeline, monthly: [monthEntry(2025, 13)] } }],
+      ['year 0', { ...valid, yearOverYear: { years: [{ ...valid.yearOverYear.years[0], year: 0 }] } }],
+      ['null bucket label', { ...valid, durationDistribution: { ...valid.durationDistribution, histogram: [
+        { ...validBucket, label: null }] } }],
+      ['string maximumSeconds', { ...valid, durationDistribution: {
+        ...valid.durationDistribution, histogram: [{ ...validBucket, maximumSeconds: '60' }] } }],
+      ['null minimumSeconds', { ...valid, durationDistribution: {
+        ...valid.durationDistribution, histogram: [{ ...validBucket, minimumSeconds: null }] } }],
+      ['negative bucket flights', { ...valid, durationDistribution: {
+        ...valid.durationDistribution, histogram: [{ ...validBucket, flights: -1 }] } }],
+      ['null period key', { ...valid, timePatterns: { ...valid.timePatterns, weekdays: [
+        { key: null, flights: 1, totalDurationSeconds: 60 }] } }],
+      ['null pilot ranking id', { ...valid, rankings: { ...valid.rankings, pilots: [
+        { id: null, name: 'Pilot', flights: 1, totalDurationSeconds: 60 }] } }],
+      ['null pilot ranking name', { ...valid, rankings: { ...valid.rankings, pilots: [
+        { id: 1, name: null, flights: 1, totalDurationSeconds: 60 }] } }],
+      ['string airfieldId', { ...valid, rankings: { ...valid.rankings, airfields: [
+        { ...validAirfield, airfieldId: '3' }] } }],
+      ['null airfield flights', { ...valid, rankings: { ...valid.rankings, airfields: [
+        { ...validAirfield, flights: null }] } }],
+      ['null average battery packs', { ...valid, batteryUsage: {
+        ...valid.batteryUsage, averageBatteryPacksPerFlight: null } }],
+      ['negative average battery packs', { ...valid, batteryUsage: {
+        ...valid.batteryUsage, averageBatteryPacksPerFlight: -0.01 } }],
+      ['null battery name', { ...valid, batteryUsage: { ...valid.batteryUsage, batteries: [
+        { batteryId: 4, name: null, flights: 1, totalDurationSeconds: 60 }] } }],
+      ['null months array', { ...valid, yearOverYear: { years: [
+        { ...valid.yearOverYear.years[0], months: null }] } }],
+      ['null month number', { ...valid, yearOverYear: { years: [
+        { ...valid.yearOverYear.years[0], months: [{ year: 2025, month: null, flights: 0,
+          totalDurationSeconds: 0 }] }] } }],
+    ]
+    for (const [label, candidate] of invalid) {
+      expect(validateResponse(candidate), label).toBe(false)
+    }
+
+    const tracked = readFileSync(path.resolve(process.cwd(), 'src/api/schema.d.ts'), 'utf8')
+    for (const name of Object.keys(expectedProperties)) {
+      expect(tracked).toContain(name)
+    }
+    expect(tracked).toContain('"/api/flight-statistics"')
+    expect(tracked).toContain('get: operations["getFlightStatistics"]')
+    const declaredTypes = readFileSync(path.resolve(process.cwd(), 'src/api/types.ts'), 'utf8')
+    expect(declaredTypes).toContain('export type FlightStatisticsResponse')
+    expect(declaredTypes).toContain('export type FlightStatisticsQuery')
+    const temporaryDirectory = mkdtempSync(path.join(os.tmpdir(), 'flightlog-statistics-schema-repeat-'))
+    try {
+      const output = path.join(temporaryDirectory, 'schema.d.ts')
+      execFileSync(process.execPath, [
+        'node_modules/openapi-typescript/bin/cli.js',
+        '../contracts/openapi.yaml',
+        '--default-non-nullable', 'false',
+        '-o', output,
+      ], { cwd: process.cwd(), stdio: 'pipe' })
+      expect(readFileSync(output, 'utf8')).toBe(tracked)
+    } finally {
+      rmSync(temporaryDirectory, { recursive: true, force: true })
+    }
+  })
+
 })

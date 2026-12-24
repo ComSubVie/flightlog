@@ -34,6 +34,18 @@
           <strong class="stat-value">{{ pilotPage?.totalElements ?? 0 }}</strong>
           <span class="stat-foot">Across {{ airfieldCount }} shared airfield{{ airfieldCount === 1 ? '' : 's' }}</span>
         </article>
+        <template v-if="statistics">
+          <article class="stat-card">
+            <div class="stat-top"><span class="stat-label">TOTAL FLIGHT TIME</span><ChartColumn :size="17" /></div>
+            <strong class="stat-value">{{ formatDuration(statistics.summary.totalDurationSeconds) }}</strong>
+            <span class="stat-foot">Across {{ formatPlainInteger(statistics.summary.flightCount) }} recorded flights</span>
+          </article>
+          <article class="stat-card">
+            <div class="stat-top"><span class="stat-label">AVERAGE FLIGHT DURATION</span><ChartColumn :size="17" /></div>
+            <strong class="stat-value">{{ formatDuration(statistics.summary.averageDurationSeconds) }}</strong>
+            <span class="stat-foot">Median {{ formatDuration(statistics.summary.medianDurationSeconds) }}</span>
+          </article>
+        </template>
       </section>
 
       <div class="dashboard-columns">
@@ -86,19 +98,66 @@
           </div>
         </aside>
       </div>
+
+      <template v-if="statistics">
+        <section class="dashboard-section dashboard-timeline" aria-labelledby="dashboard-timeline-title">
+          <div class="section-band dashboard-section-head">
+            <div><p class="eyebrow">FLIGHT ACTIVITY</p><h2 id="dashboard-timeline-title">Flight timeline</h2></div>
+            <RouterLink class="text-link" to="/statistics">Open statistics <ArrowUpRight :size="14" /></RouterLink>
+          </div>
+          <FlightTimeline :timeline="statistics.timeline" />
+        </section>
+
+        <section class="dashboard-section dashboard-rankings" aria-labelledby="dashboard-rankings-title">
+          <div class="section-band dashboard-section-head">
+            <div><p class="eyebrow">TOP RESOURCES</p><h2 id="dashboard-rankings-title">Top rankings</h2></div>
+          </div>
+          <p v-if="statistics.summary.flightCount === 0" class="inline-state">No flight statistics are available yet.</p>
+          <div v-else class="dashboard-ranking-grid">
+            <div v-for="ranking in dashboardRankings" :key="ranking.key" class="table-shell dashboard-ranking-card">
+              <h3>{{ ranking.title }}</h3>
+              <div class="table-scroll">
+                <table class="data-table" :aria-label="ranking.title">
+                  <thead><tr><th>Name</th><th>Flights</th><th>Flight time</th></tr></thead>
+                  <tbody>
+                    <tr v-for="(row, index) in ranking.rows" :key="`${ranking.key}-${index}`">
+                      <td>{{ rankingName(row) }}</td>
+                      <td>{{ formatPlainInteger(row.flights) }}</td>
+                      <td>{{ formatDuration(row.totalDurationSeconds) }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+      </template>
     </AsyncState>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import { ArrowUpRight, BatteryCharging, Eye, MapPinned, Plane, Plus, ShieldCheck } from '@lucide/vue'
+import { ArrowUpRight, BatteryCharging, ChartColumn, Eye, MapPinned, Plane, Plus, ShieldCheck } from '@lucide/vue'
 import AsyncState from '../../components/AsyncState.vue'
 import { ApiError } from '../../api/client'
-import type { PageResponse, BatteryResponse, FlightResponse, ModelResponse, PilotResponse } from '../../api/types'
+import type {
+  PageResponse, BatteryResponse, FlightResponse, FlightStatisticsResponse, ModelResponse, PilotResponse,
+} from '../../api/types'
 import { flightlogApi } from '../../services/flightlogApi'
 import { useAuthStore } from '../../stores/auth'
+import FlightTimeline from '../statistics/FlightTimeline.vue'
+import {
+  FLIGHT_STATISTICS_DASHBOARD_RANKING_LIMIT,
+  airfieldRankingRows,
+  formatDuration,
+  formatPlainInteger,
+  rankingName,
+  rankingRows,
+  sortRankings,
+  topRankings,
+} from '../statistics/flightStatistics'
 
 const auth = useAuthStore()
 const busy = ref(true)
@@ -107,6 +166,7 @@ const flightPage = ref<PageResponse<FlightResponse>>()
 const modelPage = ref<PageResponse<ModelResponse>>()
 const pilotPage = ref<PageResponse<PilotResponse>>()
 const batteryPage = ref<PageResponse<BatteryResponse>>()
+const statistics = ref<FlightStatisticsResponse>()
 const monthlyFlightCount = ref(0)
 const airfieldCount = ref(0)
 const recentFlights = computed(() => flightPage.value?.content ?? [])
@@ -124,39 +184,72 @@ function formatDateTime(value?: string): string {
   return new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(value))
 }
 
-function formatDuration(value?: number): string {
-  if (!value) return '—'
-  return `${Math.floor(value / 60)}m ${String(value % 60).padStart(2, '0')}s`
-}
+const dashboardRankings = computed(() => {
+  const rankings = statistics.value?.rankings
+  return [
+    {
+      key: 'pilots',
+      title: 'Top pilots',
+      rows: topRankings(sortRankings(rankingRows(rankings?.pilots ?? []), 'flights'),
+        FLIGHT_STATISTICS_DASHBOARD_RANKING_LIMIT),
+    },
+    {
+      key: 'models',
+      title: 'Top models',
+      rows: topRankings(sortRankings(rankingRows(rankings?.models ?? []), 'flights'),
+        FLIGHT_STATISTICS_DASHBOARD_RANKING_LIMIT),
+    },
+    {
+      key: 'airfields',
+      title: 'Top airfields',
+      rows: topRankings(sortRankings(airfieldRankingRows(rankings?.airfields ?? []), 'flights'),
+        FLIGHT_STATISTICS_DASHBOARD_RANKING_LIMIT),
+    },
+  ]
+})
+
+let loadGeneration = 0
+let viewActive = true
 
 async function load(): Promise<void> {
+  const generation = ++loadGeneration
+  const isCurrent = () => viewActive && generation === loadGeneration
   busy.value = true
   error.value = ''
+  statistics.value = undefined
   try {
     const now = new Date()
     const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`
     const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
-    const [flights, models, pilots, batteries, airfields, monthlyFlights] = await Promise.all([
+    const [flights, models, pilots, batteries, airfields, monthlyFlights, flightStatistics] = await Promise.all([
       flightlogApi.flights.list({ page: 0, size: 6 }), flightlogApi.models.list(0, 100), flightlogApi.pilots.list(),
       flightlogApi.batteries.list(0, 100), flightlogApi.airfields.list(),
       flightlogApi.flights.list({ fromDate: monthStart, toDate: today, page: 0, size: 1 }),
+      flightlogApi.statistics.get(),
     ])
+    if (!isCurrent()) return
     flightPage.value = flights
     modelPage.value = models
     pilotPage.value = pilots
     batteryPage.value = batteries
     monthlyFlightCount.value = monthlyFlights.totalElements
     airfieldCount.value = airfields.totalElements
+    statistics.value = flightStatistics
     pilotNames.value = new Map(pilots.content.map((pilot) => [pilot.id ?? 0, pilot.name ?? 'Unnamed pilot']))
     modelNames.value = new Map(models.content.map((model) => [model.id ?? 0, model.name ?? 'Unnamed model']))
   } catch (cause) {
+    if (!isCurrent()) return
     error.value = cause instanceof ApiError ? cause.message : 'Unable to reach the flight log.'
   } finally {
-    busy.value = false
+    if (isCurrent()) busy.value = false
   }
 }
 
 onMounted(load)
+onBeforeUnmount(() => {
+  viewActive = false
+  loadGeneration++
+})
 </script>
 
 <style scoped>
@@ -200,6 +293,12 @@ onMounted(load)
 .note-icon { color: #67816d; }
 .flight-note strong { color: #45574a; font-size: 10px; }
 .flight-note p { margin: 5px 0 0; color: #819087; font-size: 10px; line-height: 1.55; }
+.dashboard-timeline, .dashboard-rankings { margin-top: 24px; min-width: 0; }
+.dashboard-ranking-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 12px; min-width: 0; }
+.dashboard-ranking-card { display: grid; min-width: 0; gap: 8px; padding: 12px 14px; }
+.dashboard-ranking-card h3 { margin: 0; color: #35443a; font-size: 15px; font-weight: 600; }
+.dashboard-ranking-card .data-table th, .dashboard-ranking-card .data-table td { padding-right: 8px; padding-left: 8px; }
+.table-scroll { max-width: 100%; min-width: 0; overflow-x: auto; }
 .read-only-mark { display: flex; align-items: center; gap: 7px; color: #d2dfd2; font-family: 'DM Mono', monospace; font-size: 9px; }
 @media (max-width: 1000px) { .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .dashboard-columns { grid-template-columns: 1fr; } }
 @media (max-width: 560px) { .dashboard-banner { min-height: 182px; align-items: flex-start; flex-direction: column; padding: 22px 19px; } .dashboard-banner h1 { font-size: 34px; } .dashboard-banner::after { right: -90px; } .stat-grid { gap: 8px; } .stat-card { min-height: 110px; padding: 12px; } .stat-value { font-size: 32px; } .dashboard-section-head { align-items: flex-start; flex-direction: column; } }

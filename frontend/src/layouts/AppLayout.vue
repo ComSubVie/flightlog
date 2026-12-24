@@ -76,6 +76,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import {
   BatteryCharging,
+  ChartColumn,
   Download,
   LayoutDashboard,
   LogOut,
@@ -99,12 +100,13 @@ const resourceLinks = [
   { name: 'airfields', label: 'Airfields', icon: MapPinned },
   { name: 'flights', label: 'Flights', icon: Wrench },
   { name: 'batteries', label: 'Batteries', icon: BatteryCharging },
+  { name: 'statistics', label: 'Statistics', icon: ChartColumn },
 ]
 const labels: Record<string, string> = {
   dashboard: 'Overview', pilots: 'Pilots', 'pilot-detail': 'Pilot profile', models: 'Models',
   'model-detail': 'Model record', airfields: 'Airfields', 'airfield-detail': 'Airfield record',
   flights: 'Flights', 'flight-detail': 'Flight record', batteries: 'Batteries',
-  'battery-detail': 'Battery record', users: 'Users & access',
+  'battery-detail': 'Battery record', statistics: 'Statistics', users: 'Users & access',
   'data-transfer': 'Data transfer',
 }
 const pageLabel = computed(() => labels[String(route.name)] ?? 'Flight operations')

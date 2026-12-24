@@ -10526,6 +10526,7 @@ async function assertShell(cdp, role, usersLinkExpected, signal) {
     ["Airfields", "/airfields"],
     ["Flights", "/flights"],
     ["Batteries", "/batteries"],
+    ["Statistics", "/statistics"],
   ];
   for (const [label, href] of links) {
     await waitForVisible(
@@ -11443,6 +11444,962 @@ async function prepareModalCapture(cdp, signal, name, selectors) {
   }
 }
 
+
+const STATISTICS_SECTION_TITLES = [
+  "Headline totals",
+  "Flight timeline",
+  "Duration distribution",
+  "Time patterns",
+  "Rankings",
+  "Battery usage",
+  "Year-over-year",
+];
+const STATISTICS_CHART_TITLES = [
+  "Flight calendar heatmap",
+  "Monthly flights",
+  "Monthly flight hours",
+  "Flight duration distribution",
+  "Flights by weekday",
+  "Flights by hour of day",
+  "Flights by month",
+];
+const STATISTICS_CHART_LEGENDS = {
+  "Flight calendar heatmap": "Flights per day",
+  "Monthly flights": "Flights",
+  "Monthly flight hours": "Flight hours",
+  "Flight duration distribution": "Flights",
+  "Flights by weekday": "Flights",
+  "Flights by hour of day": "Flights",
+  "Flights by month": "Flights",
+};
+
+function statisticsDuration(seconds) {
+  if (!seconds) return "—";
+  return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`;
+}
+
+function statisticsHours(seconds) {
+  const tenths = Math.floor(((seconds || 0) * 10 + 1800) / 3600);
+  return `${Math.floor(tenths / 10)}.${tenths % 10} h`;
+}
+
+async function createStatisticsFixture(setup) {
+  const nonce = randomBytes(6).toString("hex");
+  const login = await authenticatedRequest("/api/auth/login", {
+    method: "POST",
+    body: { username: setup.admin.username, password: setup.admin.password },
+  });
+  const token = login.token;
+  const findPilotUserId = async () => {
+    for (let page = 0; page < 20; page += 1) {
+      const users = await authenticatedRequest(`/api/users?page=${page}&size=100`, { token });
+      const match = (users?.content ?? []).find((user) => user?.username === setup.pilot.username);
+      if (match) return match.id;
+      if (page + 1 >= (users?.totalPages ?? 1)) break;
+    }
+    throw new Error(`The synthetic PILOT user ${setup.pilot.username} is not available for manager assignment.`);
+  };
+  const pilotUserId = await findPilotUserId();
+  const createPilot = (label) => authenticatedRequest("/api/pilots", {
+    method: "POST", token, body: { name: `Statistics ${label} ${nonce}` },
+  });
+  const pilotA = await createPilot("Alpha Pilot");
+  const pilotB = await createPilot("Bravo Owner");
+  const pilotC = await createPilot("Charlie Pilot");
+  await authenticatedRequest(`/api/pilots/${pilotA.id}/managers`, {
+    method: "POST", token, body: { userId: pilotUserId },
+  });
+  const createModel = (pilot, label) => authenticatedRequest("/api/models", {
+    method: "POST", token,
+    body: { pilotId: pilot.id, name: `Statistics ${label} ${nonce}`, status: "READY", type: "PLANE" },
+  });
+  const modelA = await createModel(pilotA, "Alpha Model");
+  const modelB = await createModel(pilotB, "Bravo Model");
+  const modelC = await createModel(pilotC, "Charlie Model");
+  const createAirfield = (label, options) => authenticatedRequest("/api/airfields", {
+    method: "POST", token, body: { name: `Statistics ${label} ${nonce}`, ...options },
+  });
+  const publicField = await createAirfield("Public Field", {
+    latitude: 47.11, longitude: 15.11, visibility: "PUBLIC",
+  });
+  const hiddenField = await createAirfield("Hidden Field", {
+    latitude: 12.345678, longitude: 23.456789, visibility: "PRIVATE", ownerPilotId: pilotB.id,
+  });
+  const sharedField = await createAirfield("Shared Field", {
+    latitude: 47.13, longitude: 15.13, visibility: "PRIVATE", ownerPilotId: pilotB.id,
+  });
+  await authenticatedRequest(`/api/airfields/${sharedField.id}/shares`, {
+    method: "POST", token, body: { pilotId: pilotA.id },
+  });
+  const createBattery = (pilot, label) => authenticatedRequest("/api/batteries", {
+    method: "POST", token,
+    body: { pilotId: pilot.id, name: `Statistics ${label} ${nonce}`, cellCount: 2, capacity: 2000, cRating: 20 },
+  });
+  const batteryA1 = await createBattery(pilotA, "Pack A1");
+  const batteryA2 = await createBattery(pilotA, "Pack A2");
+  const batteryB1 = await createBattery(pilotB, "Pack B1");
+  const createFlight = ({ pilot, model, airfield, batteries, takeoffAt, durationSeconds, takeoffLandingCount }) =>
+    authenticatedRequest("/api/flights", {
+      method: "POST", token,
+      body: {
+        pilotId: pilot.id,
+        modelId: model.id,
+        airfieldId: airfield.id,
+        batteryIds: batteries.map((battery) => battery.id),
+        takeoffAt,
+        durationSeconds,
+        takeoffLandingCount,
+      },
+    });
+  await createFlight({ pilot: pilotA, model: modelA, airfield: publicField, batteries: [batteryA1],
+    takeoffAt: "2031-02-01T10:00:00Z", durationSeconds: 3600, takeoffLandingCount: 1 });
+  await createFlight({ pilot: pilotA, model: modelA, airfield: hiddenField, batteries: [],
+    takeoffAt: "2031-02-02T10:00:00Z", durationSeconds: 1800, takeoffLandingCount: 2 });
+  await createFlight({ pilot: pilotA, model: modelA, airfield: sharedField, batteries: [batteryA1, batteryA2],
+    takeoffAt: "2031-02-03T10:00:00Z", durationSeconds: 600, takeoffLandingCount: 1 });
+  await createFlight({ pilot: pilotB, model: modelB, airfield: publicField, batteries: [batteryB1],
+    takeoffAt: "2031-02-04T10:00:00Z", durationSeconds: 1200, takeoffLandingCount: 1 });
+  await createFlight({ pilot: pilotC, model: modelC, airfield: publicField, batteries: [],
+    takeoffAt: "2031-02-05T10:00:00Z", durationSeconds: 300, takeoffLandingCount: 1 });
+  const sanity = await authenticatedRequest("/api/flight-statistics?fromDate=2031-01-01&toDate=2031-12-31", {
+    token,
+  });
+  if (sanity?.summary?.flightCount !== 5 || sanity?.summary?.totalDurationSeconds !== 7500) {
+    throw new Error(
+      `The synthetic statistics fixture did not produce the expected 5 flights and 7500 seconds: ${JSON.stringify(sanity?.summary)}.`,
+    );
+  }
+  return {
+    token,
+    nonce,
+    pilotA,
+    pilotB,
+    pilotC,
+    modelA,
+    modelB,
+    modelC,
+    publicField,
+    hiddenField,
+    sharedField,
+    batteryA1,
+    batteryA2,
+    batteryB1,
+    query: "?fromDate=2031-01-01&toDate=2031-12-31",
+    snapshots: {},
+  };
+}
+
+function expectedStatisticsTables(fixture) {
+  const hours = Array.from({ length: 24 }, (_, hour) => [
+    String(hour),
+    hour === 10 ? "5" : "0",
+    hour === 10 ? statisticsDuration(7500) : "—",
+  ]);
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    .map((label, index) => [
+      label,
+      index === 1 ? "5" : "0",
+      index === 1 ? statisticsDuration(7500) : "—",
+    ]);
+  const monthlyTotals = Array.from({ length: 12 }, (_, index) => {
+    const month = String(index + 1).padStart(2, "0");
+    return [`2031-${month}`, index === 1 ? "5" : "0", statisticsHours(index === 1 ? 7500 : 0)];
+  });
+  return {
+    "Flight duration distribution data table": [
+      ["Under 1 min", "0", "60", "0"],
+      ["1 to under 2 min", "60", "120", "0"],
+      ["2 to under 5 min", "120", "300", "0"],
+      ["5 to under 10 min", "300", "600", "1"],
+      ["10 to under 15 min", "600", "900", "1"],
+      ["15 to under 30 min", "900", "1800", "1"],
+      ["30 to under 60 min", "1800", "3600", "1"],
+      ["60 min or more", "3600", "—", "1"],
+    ],
+    "Flights by weekday data table": [
+      ["Monday", "1", statisticsDuration(600)],
+      ["Tuesday", "1", statisticsDuration(1200)],
+      ["Wednesday", "1", statisticsDuration(300)],
+      ["Thursday", "0", "—"],
+      ["Friday", "0", "—"],
+      ["Saturday", "1", statisticsDuration(3600)],
+      ["Sunday", "1", statisticsDuration(1800)],
+    ],
+    "Flights by hour of day data table": hours,
+    "Flights by month data table": months,
+    "Flight calendar heatmap data table": [
+      ["2031-02-01", "1"], ["2031-02-02", "1"], ["2031-02-03", "1"], ["2031-02-04", "1"],
+      ["2031-02-05", "1"],
+    ],
+    "Monthly flights data table": [["2031-02", "5", statisticsDuration(7500)]],
+    "Monthly flight hours data table": [["2031-02", "5", statisticsHours(7500)]],
+    "Top pilots": [
+      ["1", fixture.pilotA.name, "3", statisticsDuration(6000)],
+      ["2", fixture.pilotB.name, "1", statisticsDuration(1200)],
+      ["3", fixture.pilotC.name, "1", statisticsDuration(300)],
+    ],
+    "Top models": [
+      ["1", fixture.modelA.name, "3", statisticsDuration(6000)],
+      ["2", fixture.modelB.name, "1", statisticsDuration(1200)],
+      ["3", fixture.modelC.name, "1", statisticsDuration(300)],
+    ],
+    "Batteries": [
+      [fixture.batteryA1.name, "2", statisticsDuration(4200)],
+      [fixture.batteryB1.name, "1", statisticsDuration(1200)],
+      [fixture.batteryA2.name, "1", statisticsDuration(600)],
+    ],
+    "Yearly totals": [["2031", "5", statisticsHours(7500)]],
+    "Monthly totals": monthlyTotals,
+  };
+}
+
+function expectedStatisticsMetrics() {
+  return {
+    "Flights": "5",
+    "Total flight time": statisticsDuration(7500),
+    "Average duration": statisticsDuration(1500),
+    "Median duration": statisticsDuration(1200),
+    "Takeoffs and landings": "6 takeoffs and 6 landings",
+    "Shortest": statisticsDuration(300),
+    "Longest": statisticsDuration(3600),
+    "10th percentile": statisticsDuration(420),
+    "25th percentile": statisticsDuration(600),
+    "50th percentile": statisticsDuration(1200),
+    "75th percentile": statisticsDuration(1800),
+    "90th percentile": statisticsDuration(2880),
+    "Average battery packs per flight": "0.80",
+    "Total battery packs used": "4",
+  };
+}
+
+function expectedAirfieldRankingRows(role, fixture) {
+  const publicRow = fixture.publicField.name;
+  const sharedRow = fixture.sharedField.name;
+  if (role === "ADMIN") {
+    return [
+      ["1", publicRow, "3", statisticsDuration(5100)],
+      ["2", fixture.hiddenField.name, "1", statisticsDuration(1800)],
+      ["3", sharedRow, "1", statisticsDuration(600)],
+    ];
+  }
+  if (role === "PILOT") {
+    return [
+      ["1", publicRow, "3", statisticsDuration(5100)],
+      ["2", "Hidden airfield", "1", statisticsDuration(1800)],
+      ["3", sharedRow, "1", statisticsDuration(600)],
+    ];
+  }
+  return [
+    ["1", publicRow, "3", statisticsDuration(5100)],
+    ["2", "Hidden airfield", "2", statisticsDuration(2400)],
+  ];
+}
+
+async function readStatisticsPage(cdp) {
+  return browserEvaluate(
+    cdp,
+    `(() => {
+    const norm = (value) => (value ?? "").replace(/\\s+/g, " ").trim();
+    const page = document.querySelector(".statistics-page");
+    const form = document.querySelector('form[aria-label="Filter statistics"]');
+    const metric = (label) => {
+      const item = [...document.querySelectorAll(".statistics-metrics > div")]
+        .find((entry) => norm(entry.querySelector("dt")?.textContent) === label);
+      return item ? norm(item.querySelector("dd")?.textContent) : null;
+    };
+    const tableRows = (label) => {
+      const table = document.querySelector('table[aria-label="' + label + '"]');
+      if (!table) return null;
+      return [...table.querySelectorAll("tbody tr")].map((row) =>
+        [...row.querySelectorAll("th, td")].map((cell) => norm(cell.textContent)));
+    };
+    const tables = {};
+    document.querySelectorAll(".statistics-page table").forEach((table) => {
+      const label = table.getAttribute("aria-label") ?? "";
+      tables[label] = [...table.querySelectorAll("tbody tr")].map((row) =>
+        [...row.querySelectorAll("th, td")].map((cell) => norm(cell.textContent)));
+    });
+    const tablesWithHeaders = {};
+    document.querySelectorAll(".statistics-page table").forEach((table) => {
+      const label = table.getAttribute("aria-label") ?? "";
+      tablesWithHeaders[label] = [...table.querySelectorAll("thead th")].map((cell) => norm(cell.textContent));
+    });
+    return {
+      pathname: location.pathname,
+      search: location.search,
+      loading: Boolean(document.querySelector(".statistics-loading")),
+      loadingText: norm(document.querySelector(".statistics-loading")?.textContent),
+      error: norm(page?.querySelector('[role="alert"]')?.innerText),
+      retryButton: Boolean([...(page?.querySelectorAll('[role="alert"] button') ?? [])]
+        .some((button) => norm(button.innerText) === "Retry")),
+      heading: norm(document.querySelector(".page-heading h1")?.textContent),
+      sections: [...document.querySelectorAll(".statistics-section h2")].map((item) => norm(item.textContent)),
+      charts: [...document.querySelectorAll("figure[data-chart-title]")].map((figure) => {
+        const svg = figure.querySelector("svg");
+        const labelledBy = (svg?.getAttribute("aria-labelledby") ?? "").split(" ").filter(Boolean);
+        const legend = figure.querySelector(".chart-legend");
+        const table = figure.querySelector("table");
+        return {
+          title: figure.getAttribute("data-chart-title"),
+          caption: norm(figure.querySelector("figcaption")?.textContent),
+          captionBound: figure.getAttribute("aria-labelledby") === figure.querySelector("figcaption")?.id,
+          role: svg?.getAttribute("role") ?? null,
+          svgTitle: norm(document.getElementById(labelledBy[0] ?? "")?.textContent),
+          svgDescription: norm(document.getElementById(labelledBy[1] ?? "")?.textContent),
+          legendLabel: legend?.getAttribute("aria-label") ?? null,
+          legendText: norm(legend?.textContent),
+          summary: norm(figure.querySelector("details summary")?.textContent),
+          tableLabel: table?.getAttribute("aria-label") ?? null,
+          tableCaption: norm(table?.querySelector("caption")?.textContent),
+          empty: norm(figure.querySelector(".chart-empty")?.textContent),
+          emptyRole: figure.querySelector(".chart-empty")?.getAttribute("role") ?? null,
+          marks: svg ? svg.querySelectorAll("rect").length : 0,
+        };
+      }),
+      metrics: {
+        "Flights": metric("Flights"),
+        "Total flight time": metric("Total flight time"),
+        "Average duration": metric("Average duration"),
+        "Median duration": metric("Median duration"),
+        "Takeoffs and landings": metric("Takeoffs and landings"),
+        "Shortest": metric("Shortest"),
+        "Longest": metric("Longest"),
+        "10th percentile": metric("10th percentile"),
+        "25th percentile": metric("25th percentile"),
+        "50th percentile": metric("50th percentile"),
+        "75th percentile": metric("75th percentile"),
+        "90th percentile": metric("90th percentile"),
+        "Average battery packs per flight": metric("Average battery packs per flight"),
+        "Total battery packs used": metric("Total battery packs used"),
+      },
+      tables,
+      tableHeaders: tablesWithHeaders,
+      airfieldRows: tableRows("Top airfields"),
+      airfieldLinks: document.querySelectorAll('table[aria-label="Top airfields"] a').length,
+      pageLinks: page ? page.querySelectorAll("a").length : -1,
+      pageButtons: [...document.querySelectorAll(".workspace-content button")].map((button) => norm(button.innerText)),
+      formPresent: Boolean(form),
+      formLabels: form ? [...form.querySelectorAll("label")].map((label) => norm(label.textContent)) : [],
+      formControls: form ? [...form.querySelectorAll("select, input, button")]
+        .map((control) => control.tagName.toLowerCase()) : [],
+      formValues: form ? [...form.querySelectorAll("select, input")].map((control) => control.value) : [],
+      formButtons: form ? [...form.querySelectorAll("button")].map((button) => norm(button.innerText)) : [],
+      formOptions: form ? [...form.querySelectorAll("select")]
+        .map((select) => [...select.options].map((option) => norm(option.textContent))) : [],
+      chartEmptyCount: document.querySelectorAll(".chart-empty").length,
+      chartEmptyTexts: [...document.querySelectorAll(".chart-empty")].map((item) => norm(item.textContent)),
+      rankingTableRows: ["Top pilots", "Top models", "Top airfields"].map((label) => {
+        const table = document.querySelector('table[aria-label="' + label + '"]');
+        return table ? table.querySelectorAll("tbody tr").length : -1;
+      }),
+      batteryEmptyMessage: Boolean(page?.innerText.includes("No batteries were used by the matching flights.")),
+      bodyText: norm(page?.innerText),
+      html: page?.innerHTML ?? "",
+      overflow: document.documentElement.scrollWidth > innerWidth + 1
+        || document.body.scrollWidth > innerWidth + 1,
+      sidebarHidden: (() => {
+        const sidebar = document.querySelector(".sidebar");
+        if (!sidebar) return true;
+        return sidebar.getBoundingClientRect().right <= 1;
+      })(),
+      viewport: { width: innerWidth, height: innerHeight },
+    };
+  })()`,
+  );
+}
+
+function assertEqualJson(actual, expected, label) {
+  const actualJson = JSON.stringify(actual);
+  const expectedJson = JSON.stringify(expected);
+  if (actualJson !== expectedJson) {
+    throw new Error(`${label} did not match. Expected ${expectedJson}, got ${actualJson}.`);
+  }
+}
+
+function statisticsParitySnapshot(state) {
+  const { "Top airfields": _airfields, ...rest } = state.tables;
+  return {
+    sections: state.sections,
+    metrics: state.metrics,
+    charts: state.charts,
+    tables: rest,
+  };
+}
+
+async function waitForStatisticsState(cdp, predicate, signal, message, timeout = 15_000) {
+  const deadline = Date.now() + timeout;
+  let last = null;
+  while (Date.now() < deadline) {
+    checkAborted(signal);
+    last = await readStatisticsPage(cdp);
+    if (predicate(last)) return last;
+    await delay(100, signal);
+  }
+  throw new Error(`${message} Last state: ${JSON.stringify(last).slice(0, 1200)}.`);
+}
+
+async function verifyStatisticsRole({
+  cdp,
+  browser,
+  issues,
+  signal,
+  role,
+  credentials,
+  setup,
+  fixture,
+  evidenceDir,
+}) {
+  const fail = (message) => {
+    throw new Error(message);
+  };
+  await signIn(cdp, FRONTEND_URL, credentials, signal);
+  await setBrowserViewport(cdp, 1280, 900, signal);
+  const scenarioStart = browser.apiEventSequence;
+  await visit(cdp, `${FRONTEND_URL}/statistics${fixture.query}`, signal);
+  let state = await waitForStatisticsState(
+    cdp,
+    (current) => current.heading === "Statistics" && !current.loading && current.sections.length === 7
+      && current.charts.length === 7 && current.tables["Top pilots"]?.length === 3,
+    signal,
+    "The statistics page did not finish loading the filtered synthetic fixture.",
+  );
+
+  if (!state.formPresent || state.formLabels.join("|") !== "Pilot|Model|Airfield|Battery|Takeoff on or after|Takeoff on or before") {
+    fail(`${role} statistics filter form labels were not exact: ${JSON.stringify(state.formLabels)}.`);
+  }
+  assertEqualJson(state.formControls, ["select", "select", "select", "select", "input", "input", "button", "button"],
+    `${role} statistics filter control order`);
+  assertEqualJson(state.formButtons, ["Apply", "Reset filters"], `${role} statistics filter buttons`);
+  assertEqualJson(state.formValues, ["", "", "", "", "2031-01-01", "2031-12-31"],
+    `${role} route query restoration`);
+  for (const [index, prefix] of ["All pilots", "All models", "All airfields", "All batteries"].entries()) {
+    if (state.formOptions[index]?.[0] !== prefix) {
+      fail(`${role} statistics selector ${index} did not start with ${prefix}: ${JSON.stringify(state.formOptions[index])}.`);
+    }
+  }
+  for (const option of [fixture.pilotA.name, fixture.pilotB.name, fixture.pilotC.name]) {
+    if (!state.formOptions[0].includes(option)) fail(`${role} Pilot options missed ${option}.`);
+  }
+  for (const option of [fixture.modelA.name, fixture.modelB.name, fixture.modelC.name]) {
+    if (!state.formOptions[1].includes(option)) fail(`${role} Model options missed ${option}.`);
+  }
+  const expectedAirfields = role === "ADMIN"
+    ? [fixture.publicField.name, fixture.hiddenField.name, fixture.sharedField.name]
+    : role === "PILOT" ? [fixture.publicField.name, fixture.sharedField.name] : [fixture.publicField.name];
+  for (const option of expectedAirfields) {
+    if (!state.formOptions[2].includes(option)) fail(`${role} Airfield options missed ${option}.`);
+  }
+  if (role !== "ADMIN" && state.formOptions[2].includes(fixture.hiddenField.name)) {
+    fail(`${role} Airfield options exposed the hidden airfield.`);
+  }
+  if (role === "VIEWER" && state.formOptions[2].includes(fixture.sharedField.name)) {
+    fail("VIEWER Airfield options exposed the unreadable shared airfield.");
+  }
+  for (const option of [fixture.batteryA1.name, fixture.batteryA2.name, fixture.batteryB1.name]) {
+    if (!state.formOptions[3].includes(option)) fail(`${role} Battery options missed ${option}.`);
+  }
+
+  assertEqualJson(state.sections, STATISTICS_SECTION_TITLES, `${role} statistics section headings`);
+  assertEqualJson(state.charts.map((chart) => chart.title), STATISTICS_CHART_TITLES, `${role} statistics chart titles`);
+  for (const chart of state.charts) {
+    if (chart.caption !== chart.title || !chart.captionBound) fail(`${role} chart caption mismatch: ${JSON.stringify(chart)}.`);
+    if (chart.role !== "img") fail(`${role} chart SVG role mismatch: ${JSON.stringify(chart)}.`);
+    if (chart.svgTitle !== chart.title) fail(`${role} chart SVG title mismatch: ${JSON.stringify(chart)}.`);
+    if (!chart.svgDescription) fail(`${role} chart SVG description missing: ${JSON.stringify(chart)}.`);
+    if (chart.legendLabel !== `Legend for ${chart.title}`) fail(`${role} chart legend label mismatch: ${JSON.stringify(chart)}.`);
+    if (!chart.legendText.includes(STATISTICS_CHART_LEGENDS[chart.title] ?? "")) {
+      fail(`${role} chart legend text mismatch: ${JSON.stringify(chart)}.`);
+    }
+    if (chart.summary !== `Show data table for ${chart.title}`) fail(`${role} chart details summary mismatch: ${JSON.stringify(chart)}.`);
+    if (chart.tableLabel !== `${chart.title} data table`) fail(`${role} chart table label mismatch: ${JSON.stringify(chart)}.`);
+    if (chart.tableCaption !== `${chart.title} data`) fail(`${role} chart table caption mismatch: ${JSON.stringify(chart)}.`);
+    if (chart.empty || chart.marks === 0) fail(`${role} chart showed no values: ${JSON.stringify(chart)}.`);
+  }
+  assertEqualJson(state.tableHeaders["Flight duration distribution data table"],
+    ["Duration", "Minimum seconds", "Maximum seconds", "Flights"], `${role} duration table headers`);
+  assertEqualJson(state.tableHeaders["Flights by weekday data table"], ["Weekday", "Flights", "Flight time"],
+    `${role} weekday table headers`);
+  assertEqualJson(state.tableHeaders["Flights by hour of day data table"], ["Hour (UTC)", "Flights", "Flight time"],
+    `${role} hour table headers`);
+  assertEqualJson(state.tableHeaders["Flights by month data table"], ["Month (UTC)", "Flights", "Flight time"],
+    `${role} month table headers`);
+  assertEqualJson(state.tableHeaders["Monthly flights data table"], ["Month", "Flights", "Flight time"],
+    `${role} monthly flights table headers`);
+  assertEqualJson(state.tableHeaders["Monthly flight hours data table"], ["Month", "Flights", "Flight hours"],
+    `${role} monthly flight hours table headers`);
+  assertEqualJson(state.tableHeaders["Flight calendar heatmap data table"], ["Date", "Flights"],
+    `${role} heatmap table headers`);
+  assertEqualJson(state.tableHeaders["Top pilots"], ["Rank", "Name", "Flights", "Flight time"],
+    `${role} pilot ranking headers`);
+  assertEqualJson(state.tableHeaders["Batteries"], ["Battery", "Flights", "Flight time"],
+    `${role} battery table headers`);
+
+  const expectedMetrics = expectedStatisticsMetrics();
+  for (const [label, expected] of Object.entries(expectedMetrics)) {
+    if (state.metrics[label] !== expected) {
+      fail(`${role} statistics metric ${label} was ${JSON.stringify(state.metrics[label])}, expected ${expected}.`);
+    }
+  }
+  const expectedTables = expectedStatisticsTables(fixture);
+  for (const [label, rows] of Object.entries(expectedTables)) {
+    assertEqualJson(state.tables[label], rows, `${role} statistics table ${label}`);
+  }
+  assertEqualJson(state.airfieldRows, expectedAirfieldRankingRows(role, fixture), `${role} airfield ranking rows`);
+  if (state.airfieldLinks !== 0 || state.pageLinks !== 0) {
+    fail(`${role} statistics page rendered record or ranking links: links=${state.pageLinks}, airfieldLinks=${state.airfieldLinks}.`);
+  }
+  assertEqualJson(state.pageButtons, ["Apply", "Reset filters"], `${role} statistics page buttons`);
+  if (role !== "ADMIN") {
+    if (state.bodyText.includes(fixture.hiddenField.name) || state.html.includes(fixture.hiddenField.name)) {
+      fail(`${role} statistics page leaked the hidden airfield name.`);
+    }
+    if (state.bodyText.includes("12.345678") || state.html.includes("12.345678")
+      || state.bodyText.includes("23.456789") || state.html.includes("23.456789")) {
+      fail(`${role} statistics page leaked hidden airfield coordinates.`);
+    }
+    if (state.html.includes("/api/airfields/")) fail(`${role} statistics page leaked an airfield link.`);
+  }
+  if (role === "VIEWER") {
+    if (state.bodyText.includes(fixture.sharedField.name)) {
+      fail("VIEWER statistics page leaked the unreadable shared airfield name.");
+    }
+  }
+  const mutationRequests = browser.apiEvents
+    .slice(scenarioStart)
+    .filter((event) => event.type === "request" && ["POST", "PUT", "PATCH", "DELETE"].includes(event.method)
+      && event.pathname.startsWith("/api/"));
+  if (mutationRequests.length > 0) {
+    fail(`${role} statistics page sent a mutation request: ${JSON.stringify(mutationRequests)}.`);
+  }
+
+  fixture.snapshots[role] = statisticsParitySnapshot(state);
+  if (role === "VIEWER") {
+    for (const otherRole of ["ADMIN", "PILOT"]) {
+      assertEqualJson(fixture.snapshots[role], fixture.snapshots[otherRole],
+        `statistics parity between VIEWER and ${otherRole}`);
+    }
+  }
+
+  const applyStart = browser.apiEventSequence;
+  await selectOption(cdp, "#statistics-pilot", fixture.pilotA.name, signal, { exact: true });
+  await clickText(cdp, "Apply", {
+    selector: 'form[aria-label="Filter statistics"] button[type="submit"]',
+    exact: true,
+  });
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.pathname === "/api/flight-statistics"
+      && event.method === "GET" && event.status === 200
+      && event.startedAtSequence > applyStart
+      && event.query.pilotId === String(fixture.pilotA.id),
+    signal,
+    `${role} statistics Apply request did not complete with pilotId=${fixture.pilotA.id}.`,
+  );
+  state = await waitForStatisticsState(
+    cdp,
+    (current) => !current.loading && current.metrics.Flights === "3"
+      && current.metrics["Total flight time"] === statisticsDuration(6000)
+      && current.tables["Top pilots"]?.length === 1
+      && new URLSearchParams(current.search).get("pilotId") === String(fixture.pilotA.id)
+      && new URLSearchParams(current.search).get("fromDate") === "2031-01-01"
+      && new URLSearchParams(current.search).get("toDate") === "2031-12-31",
+    signal,
+    `${role} statistics Apply did not update the URL query, request, and rendered totals.`,
+  );
+  if (state.tables["Top pilots"][0][1] !== fixture.pilotA.name || state.tables["Top models"][0][1] !== fixture.modelA.name) {
+    fail(`${role} statistics Apply did not filter the pilot and model rankings: ${JSON.stringify(state.tables["Top pilots"])}.`);
+  }
+
+  const resetStart = browser.apiEventSequence;
+  await clickText(cdp, "Reset filters", {
+    selector: 'form[aria-label="Filter statistics"] button',
+    exact: true,
+  });
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.pathname === "/api/flight-statistics"
+      && event.method === "GET" && event.status === 200 && event.startedAtSequence > resetStart
+      && Object.keys(event.query).length === 0,
+    signal,
+    `${role} statistics Reset filters request did not complete unfiltered.`,
+  );
+  state = await waitForStatisticsState(
+    cdp,
+    (current) => !current.loading && current.search === "" && current.sections.length === 7
+      && current.charts.length === 7 && current.formValues.every((value) => value === ""),
+    signal,
+    `${role} statistics Reset filters did not restore the defaults and clear the query.`,
+  );
+
+  const invalidStart = browser.apiEventSequence;
+  await setValue(cdp, "#statistics-from-date", "2031-03-01");
+  await setValue(cdp, "#statistics-to-date", "2031-02-01");
+  await clickText(cdp, "Apply", {
+    selector: 'form[aria-label="Filter statistics"] button[type="submit"]',
+    exact: true,
+  });
+  state = await waitForStatisticsState(
+    cdp,
+    (current) => !current.loading && current.error.includes("fromDate must not be after toDate")
+      && current.retryButton,
+    signal,
+    `${role} statistics invalid date range did not show the server error with Retry.`,
+  );
+  if (state.formValues[4] !== "2031-03-01" || state.formValues[5] !== "2031-02-01") {
+    fail(`${role} statistics error did not keep the entered date values: ${JSON.stringify(state.formValues)}.`);
+  }
+  await waitForNoNewApiRequests(browser, invalidStart, signal,
+    `${role} statistics invalid date range requests did not settle.`, 500);
+  let removedExpectedIssues = 0;
+  for (let index = issues.length - 1; index >= 0; index -= 1) {
+    if (issues[index] === "400 /api/flight-statistics") {
+      issues.splice(index, 1);
+      removedExpectedIssues += 1;
+    }
+  }
+  if (removedExpectedIssues < 1) {
+    fail(`${role} statistics invalid date range did not record the expected 400 response.`);
+  }
+  await clickText(cdp, "Reset filters", {
+    selector: 'form[aria-label="Filter statistics"] button',
+    exact: true,
+  });
+  await waitForStatisticsState(
+    cdp,
+    (current) => !current.loading && current.error === "" && current.sections.length === 7
+      && current.charts.length === 7,
+    signal,
+    `${role} statistics did not recover after the invalid date range.`,
+  );
+
+  const zeroStart = browser.apiEventSequence;
+  await setValue(cdp, "#statistics-from-date", "2050-01-01");
+  await clickText(cdp, "Apply", {
+    selector: 'form[aria-label="Filter statistics"] button[type="submit"]',
+    exact: true,
+  });
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.pathname === "/api/flight-statistics"
+      && event.method === "GET" && event.status === 200 && event.startedAtSequence > zeroStart
+      && event.query.fromDate === "2050-01-01",
+    signal,
+    `${role} statistics zero-match request did not complete.`,
+  );
+  state = await waitForStatisticsState(
+    cdp,
+    (current) => !current.loading && current.sections.length === 7 && current.charts.length === 7
+      && current.chartEmptyCount === 7 && current.metrics.Flights === "0"
+      && current.metrics["Total flight time"] === "—" && current.batteryEmptyMessage,
+    signal,
+    `${role} statistics zero-flight response did not show all sections and chart empty states.`,
+  );
+  assertEqualJson(state.chartEmptyTexts, Array(7).fill("No values are available for this chart."),
+    `${role} chart empty messages`);
+  if (state.charts.some((chart) => chart.emptyRole !== "status" || chart.marks !== 0)) {
+    fail(`${role} zero-flight charts kept marks or missed role=status: ${JSON.stringify(state.charts)}.`);
+  }
+  assertEqualJson(state.rankingTableRows, [0, 0, 0], `${role} zero-flight ranking rows`);
+  const emptyTables = ["Flight duration distribution data table", "Flights by weekday data table",
+    "Flights by hour of day data table", "Flights by month data table", "Monthly flights data table",
+    "Monthly flight hours data table", "Flight calendar heatmap data table", "Yearly totals", "Monthly totals"];
+  for (const label of emptyTables) {
+    if ((state.tables[label] ?? []).length !== 0) {
+      fail(`${role} zero-flight table ${label} kept rows: ${JSON.stringify(state.tables[label])}.`);
+    }
+  }
+  if (state.tables["Batteries"] != null) fail(`${role} zero-flight response kept a Batteries table.`);
+
+  await clickText(cdp, "Reset filters", {
+    selector: 'form[aria-label="Filter statistics"] button',
+    exact: true,
+  });
+  state = await waitForStatisticsState(
+    cdp,
+    (current) => !current.loading && current.search === "" && current.sections.length === 7
+      && current.charts.length === 7 && current.charts.every((chart) => !chart.empty),
+    signal,
+    `${role} statistics did not return to the unfiltered view.`,
+  );
+
+  if (role !== "ADMIN") return;
+
+  await visit(cdp, `${FRONTEND_URL}/statistics${fixture.query}`, signal);
+  await waitForStatisticsState(
+    cdp,
+    (current) => !current.loading && current.metrics.Flights === "5" && current.sections.length === 7
+      && current.charts.length === 7 && current.charts.every((chart) => !chart.empty),
+    signal,
+    "The ADMIN statistics evidence view did not reload the filtered fixture.",
+  );
+  await setBrowserViewport(cdp, 1280, 900, signal);
+  await browserEvaluate(cdp, "window.scrollTo(0, 0); true");
+  await waitForPageEntryAnimation(cdp, signal, "ADMIN statistics desktop evidence");
+  state = await waitForStatisticsState(
+    cdp,
+    (current) => !current.overflow && current.viewport.width === 1280 && current.viewport.height === 900,
+    signal,
+    "The ADMIN statistics page had page-level horizontal overflow at 1280x900.",
+  );
+  await captureTicketEvidence(cdp, evidenceDir, "statistics-page-desktop");
+
+  await setBrowserViewport(cdp, 390, 844, signal);
+  await browserEvaluate(cdp, "window.scrollTo(0, 0); true");
+  state = await waitForStatisticsState(
+    cdp,
+    (current) => !current.overflow && current.sidebarHidden && current.viewport.width === 390
+      && current.viewport.height === 844 && current.sections.length === 7 && current.charts.length === 7,
+    signal,
+    "The ADMIN statistics page did not reach a settled 390x844 layout without horizontal overflow.",
+  );
+  const wrapped = await browserEvaluate(
+    cdp,
+    `(() => {
+    const fields = [...document.querySelectorAll('form[aria-label="Filter statistics"] .statistics-filter-field')];
+    const topPositions = fields.map((field) => Math.round(field.getBoundingClientRect().top));
+    const rects = fields.map((field) => {
+      const rect = field.getBoundingClientRect();
+      return { left: rect.left, right: rect.right, width: rect.width };
+    });
+    return {
+      count: fields.length,
+      distinctRows: new Set(topPositions).size,
+      withinViewport: rects.every((rect) => rect.left >= -1 && rect.right <= innerWidth + 1),
+      maxRight: Math.max(...rects.map((rect) => rect.right)),
+      viewportWidth: innerWidth,
+      sections: document.querySelectorAll(".statistics-section").length,
+      charts: document.querySelectorAll("figure[data-chart-title]").length,
+      overflow: document.documentElement.scrollWidth > innerWidth + 1
+        || document.body.scrollWidth > innerWidth + 1,
+    };
+  })()`,
+  );
+  if (!wrapped.withinViewport || wrapped.distinctRows < 2 || wrapped.overflow) {
+    fail(`The ADMIN statistics mobile layout did not wrap its filters without overflow: ${JSON.stringify(wrapped)}.`);
+  }
+  await browserEvaluate(
+    cdp,
+    `(() => {
+    const form = document.querySelector('form[aria-label="Filter statistics"]');
+    const top = (form?.getBoundingClientRect().top ?? 0) + window.scrollY;
+    window.scrollTo(0, Math.max(0, top - 16));
+    return true;
+  })()`,
+  );
+  await waitForBrowser(
+    cdp,
+    `(() => {
+    const form = document.querySelector('form[aria-label="Filter statistics"]');
+    const formRect = form?.getBoundingClientRect();
+    if (!formRect || formRect.top < -1 || formRect.top >= 120) return false;
+    return [...document.querySelectorAll("figure[data-chart-title]")].some((figure) => {
+      const rect = figure.getBoundingClientRect();
+      return rect.top > 0 && rect.top < innerHeight - 60 && rect.bottom <= innerHeight + 1;
+    });
+  })()`,
+    signal,
+    "The ADMIN statistics mobile evidence did not show the wrapped filters and a timeline chart together.",
+  );
+  await browserEvaluate(
+    cdp,
+    "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+  );
+  await captureTicketEvidence(cdp, evidenceDir, "statistics-page-mobile");
+  await setBrowserViewport(cdp, 1280, 900, signal);
+}
+
+async function readStatisticsDashboard(cdp) {
+  return browserEvaluate(
+    cdp,
+    `(() => {
+    const norm = (value) => (value ?? "").replace(/\\s+/g, " ").trim();
+    const cards = [...document.querySelectorAll(".stat-card")].map((card) => ({
+      label: norm(card.querySelector(".stat-label")?.textContent),
+      value: norm(card.querySelector(".stat-value")?.textContent),
+      foot: norm(card.querySelector(".stat-foot")?.textContent),
+    }));
+    const timelineSection = document.querySelector("#dashboard-timeline-title")?.closest("section") ?? null;
+    const rankingsSection = document.querySelector("#dashboard-rankings-title")?.closest("section") ?? null;
+    const openStatistics = [...document.querySelectorAll("a")]
+      .find((link) => norm(link.textContent) === "Open statistics") ?? null;
+    const rankingTables = {};
+    if (rankingsSection) {
+      rankingsSection.querySelectorAll("table").forEach((table) => {
+        rankingTables[table.getAttribute("aria-label") ?? ""] = [...table.querySelectorAll("tbody tr")]
+          .map((row) => [...row.querySelectorAll("td")].map((cell) => norm(cell.textContent)));
+      });
+    }
+    return {
+      pathname: location.pathname,
+      heading: norm(document.querySelector(".page-heading h1")?.textContent),
+      loading: Boolean(document.querySelector(".workspace-content .async-state")),
+      cards,
+      timelineTitle: norm(document.querySelector("#dashboard-timeline-title")?.textContent),
+      timelineCharts: timelineSection
+        ? [...timelineSection.querySelectorAll("figure[data-chart-title]")].map((figure) => figure.getAttribute("data-chart-title"))
+        : [],
+      rankingsTitle: norm(document.querySelector("#dashboard-rankings-title")?.textContent),
+      rankingTables,
+      rankingsMessage: norm(rankingsSection?.innerText),
+      openStatistics: openStatistics ? { text: norm(openStatistics.textContent), href: openStatistics.getAttribute("href") } : null,
+      overflow: document.documentElement.scrollWidth > innerWidth + 1
+        || document.body.scrollWidth > innerWidth + 1,
+      viewport: { width: innerWidth, height: innerHeight },
+    };
+  })()`,
+  );
+}
+
+async function verifyStatisticsDashboard({
+  cdp,
+  browser,
+  signal,
+  role,
+  credentials,
+  fixture,
+  evidenceDir,
+}) {
+  await signIn(cdp, FRONTEND_URL, credentials, signal);
+  await setBrowserViewport(cdp, 1280, 900, signal);
+  const scenarioStart = browser.apiEventSequence;
+  await visit(cdp, `${FRONTEND_URL}/`, signal);
+  const deadline = Date.now() + 15_000;
+  let state = null;
+  while (Date.now() < deadline) {
+    checkAborted(signal);
+    state = await readStatisticsDashboard(cdp);
+    if (!state.loading && state.cards.length === 6 && state.timelineCharts.length === 3) break;
+    await delay(100, signal);
+  }
+  if (!state || state.loading || state.cards.length !== 6) {
+    throw new Error(`${role} statistics dashboard did not finish loading: ${JSON.stringify(state)}.`);
+  }
+  assertEqualJson(state.cards.slice(0, 4).map((card) => card.label),
+    ["TOTAL FLIGHTS", "AIRCRAFT IN REGISTER", "ACTIVE BATTERIES", "PILOT PROFILES"],
+    `${role} dashboard existing summary cards`);
+  for (const card of state.cards.slice(0, 4)) {
+    if (!/^\d+$/u.test(card.value)) throw new Error(`${role} existing dashboard card ${card.label} lost its numeric value: ${card.value}.`);
+  }
+  assertEqualJson(state.cards.slice(4).map((card) => card.label),
+    ["TOTAL FLIGHT TIME", "AVERAGE FLIGHT DURATION"], `${role} dashboard statistics cards`);
+  const [totalTimeCard, averageCard] = state.cards.slice(4);
+  if (!/^Across \d+ recorded flights$/u.test(totalTimeCard.foot)) {
+    throw new Error(`${role} TOTAL FLIGHT TIME foot text was ${JSON.stringify(totalTimeCard.foot)}.`);
+  }
+  if (!/^Median /u.test(averageCard.foot)) {
+    throw new Error(`${role} AVERAGE FLIGHT DURATION foot text was ${JSON.stringify(averageCard.foot)}.`);
+  }
+  if (!totalTimeCard.value || !averageCard.value) {
+    throw new Error(`${role} dashboard statistics cards had empty values: ${JSON.stringify(state.cards.slice(4))}.`);
+  }
+  if (state.timelineTitle !== "Flight timeline") {
+    throw new Error(`${role} dashboard timeline heading was ${JSON.stringify(state.timelineTitle)}.`);
+  }
+  assertEqualJson(state.timelineCharts,
+    ["Flight calendar heatmap", "Monthly flights", "Monthly flight hours"], `${role} dashboard timeline charts`);
+  if (state.rankingsTitle !== "Top rankings") {
+    throw new Error(`${role} dashboard rankings heading was ${JSON.stringify(state.rankingsTitle)}.`);
+  }
+  for (const label of ["Top pilots", "Top models", "Top airfields"]) {
+    const rows = state.rankingTables[label];
+    if (!rows || rows.length < 1 || rows.length > 3) {
+      throw new Error(`${role} dashboard ${label} table did not show between one and three rows: ${JSON.stringify(rows)}.`);
+    }
+    for (const row of rows) {
+      if (row.length !== 3 || !/^\d+$/u.test(row[1])) {
+        throw new Error(`${role} dashboard ${label} row was not name, decimal count, and time: ${JSON.stringify(row)}.`);
+      }
+    }
+  }
+  if (!state.openStatistics || state.openStatistics.text !== "Open statistics"
+    || state.openStatistics.href !== "/statistics") {
+    throw new Error(`${role} dashboard Open statistics link was wrong: ${JSON.stringify(state.openStatistics)}.`);
+  }
+  const statisticsResponses = browser.apiEvents.slice(scenarioStart).filter(
+    (event) => event.type === "response" && event.pathname === "/api/flight-statistics"
+      && event.method === "GET" && event.status === 200,
+  );
+  if (statisticsResponses.length < 1 || Object.keys(statisticsResponses[0].query).length !== 0) {
+    throw new Error(`${role} dashboard did not send one unfiltered GET /api/flight-statistics request: ${JSON.stringify(statisticsResponses)}.`);
+  }
+  const flightRequests = browser.apiEvents.slice(scenarioStart).filter(
+    (event) => event.type === "request" && event.pathname === "/api/flights" && event.method === "GET",
+  );
+  if (flightRequests.length > 2) {
+    throw new Error(`${role} dashboard loaded more than two flight pages: ${JSON.stringify(flightRequests.map((event) => event.query))}.`);
+  }
+  for (const request of flightRequests) {
+    const size = Number(request.query.size ?? "0");
+    const page = Number(request.query.page ?? "0");
+    if (size > 6 || page > 0) {
+      throw new Error(`${role} dashboard sent an all-pages flight request: ${JSON.stringify(request.query)}.`);
+    }
+  }
+
+  if (role === "ADMIN") {
+    await waitForPageEntryAnimation(cdp, signal, "ADMIN statistics dashboard evidence");
+    const scrollToElement = async (expression, label) => {
+      await browserEvaluate(
+        cdp,
+        `(() => {
+        const target = ${expression};
+        if (!target) return false;
+        window.scrollTo(0, Math.max(0, target.getBoundingClientRect().top + window.scrollY - 80));
+        return true;
+      })()`,
+      );
+      await waitForBrowser(
+        cdp,
+        `(() => {
+        const target = ${expression};
+        if (!target) return false;
+        const rect = target.getBoundingClientRect();
+        if (rect.top >= 0 && rect.top <= 140) return true;
+        const atPageBottom = Math.ceil(window.scrollY + innerHeight)
+          >= document.documentElement.scrollHeight - 1;
+        return atPageBottom && rect.top >= 0 && rect.bottom <= innerHeight + 1;
+      })()`,
+        signal,
+        `The ADMIN dashboard evidence did not scroll to ${label}.`,
+      );
+      await browserEvaluate(
+        cdp,
+        "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+      );
+    };
+    await scrollToElement('document.querySelectorAll(".stat-card")[4]', "the new statistics cards");
+    state = await readStatisticsDashboard(cdp);
+    if (state.overflow || state.viewport.width !== 1280 || state.viewport.height !== 900) {
+      throw new Error(`The ADMIN statistics dashboard had page-level horizontal overflow at 1280x900: ${JSON.stringify({ overflow: state.overflow, viewport: state.viewport })}.`);
+    }
+    await captureTicketEvidence(cdp, evidenceDir, "statistics-dashboard");
+    await scrollToElement(
+      'document.querySelector("#dashboard-timeline-title")?.closest("section")',
+      "the dashboard Flight timeline",
+    );
+    await captureTicketEvidence(cdp, evidenceDir, "statistics-dashboard-timeline");
+    await scrollToElement(
+      'document.querySelector("#dashboard-rankings-title")?.closest("section")',
+      "the dashboard Top rankings",
+    );
+    await captureTicketEvidence(cdp, evidenceDir, "statistics-dashboard-rankings");
+    await browserEvaluate(cdp, "window.scrollTo(0, 0); true");
+  }
+
+  await clickText(cdp, "Open statistics", { selector: "a", exact: false });
+  await waitForBrowser(
+    cdp,
+    'location.pathname === "/statistics" && Boolean(document.querySelector(".page-heading h1")?.innerText.includes("Statistics")) && !document.querySelector(".statistics-loading") && document.querySelectorAll("figure[data-chart-title]").length === 7',
+    signal,
+    `${role} dashboard Open statistics link did not navigate to the statistics page.`,
+  );
+  await waitForBrowser(
+    cdp,
+    'document.documentElement.scrollWidth <= innerWidth + 1 && document.body.scrollWidth <= innerWidth + 1',
+    signal,
+    `${role} statistics page overflowed after dashboard navigation.`,
+  );
+}
 
 async function createBatteryHealthFixture(setup) {
   const nonce = randomBytes(6).toString("hex");
@@ -39317,6 +40274,42 @@ async function runRealScenarios(
       await Promise.all(pending);
       if (fulfillError) throw fulfillError;
     }
+  });
+
+
+  let statisticsFixture = null;
+  await scenario("ADMIN", "statistics-admin", async () => {
+    statisticsFixture = await createStatisticsFixture(setup);
+    await verifyStatisticsRole({
+      cdp, browser, issues, signal, role: "ADMIN", credentials: setup.admin, setup,
+      fixture: statisticsFixture, evidenceDir,
+    });
+  });
+  await scenario("PILOT", "statistics-pilot", async () => {
+    if (!statisticsFixture) throw new Error("Missing synthetic statistics fixture.");
+    await verifyStatisticsRole({
+      cdp, browser, issues, signal, role: "PILOT", credentials: setup.pilot, setup,
+      fixture: statisticsFixture, evidenceDir,
+    });
+  });
+  await scenario("VIEWER", "statistics-viewer", async () => {
+    if (!statisticsFixture) throw new Error("Missing synthetic statistics fixture.");
+    await verifyStatisticsRole({
+      cdp, browser, issues, signal, role: "VIEWER", credentials: setup.viewer, setup,
+      fixture: statisticsFixture, evidenceDir,
+    });
+  });
+  await scenario("ADMIN", "statistics-dashboard", async () => {
+    if (!statisticsFixture) throw new Error("Missing synthetic statistics fixture.");
+    await verifyStatisticsDashboard({
+      cdp, browser, signal, role: "ADMIN", credentials: setup.admin, fixture: statisticsFixture, evidenceDir,
+    });
+  });
+  await scenario("VIEWER", "statistics-dashboard", async () => {
+    if (!statisticsFixture) throw new Error("Missing synthetic statistics fixture.");
+    await verifyStatisticsDashboard({
+      cdp, browser, signal, role: "VIEWER", credentials: setup.viewer, fixture: statisticsFixture, evidenceDir,
+    });
   });
 
   if (evidenceDir) {

@@ -30,6 +30,7 @@ const mocks = vi.hoisted(() => ({
   charge: vi.fn(),
   listComments: vi.fn(),
   listAudit: vi.fn(),
+  getStatistics: vi.fn(),
   route: { meta: { resource: 'models' }, params: { id: '7' }, query: {} },
 }))
 
@@ -56,6 +57,7 @@ vi.mock('../../services/flightlogApi', () => ({
     batteries: { list: mocks.listBatteries, create: mocks.createBattery, update: mocks.updateBattery,
       get: mocks.getBattery, charges: mocks.charges, charge: mocks.charge },
     flights: { list: mocks.listFlights, create: mocks.createFlight, get: mocks.getFlight },
+    statistics: { get: mocks.getStatistics },
     comments: { list: mocks.listComments },
     audit: { list: mocks.listAudit },
   },
@@ -71,6 +73,35 @@ import ResourceEditor from './ResourceEditor.vue'
 import ResourceListView from './ResourceListView.vue'
 import DashboardView from '../dashboard/DashboardView.vue'
 import { modelSizeLabel } from './modelSizeLabel'
+
+function emptyStatistics() {
+  return {
+    summary: { flightCount: 0, totalDurationSeconds: 0, averageDurationSeconds: 0, medianDurationSeconds: 0,
+      totalTakeoffs: 0, totalLandings: 0 },
+    timeline: { daily: [], monthly: [] },
+    durationDistribution: {
+      histogram: ['Under 1 min', '1 to under 2 min', '2 to under 5 min', '5 to under 10 min',
+        '10 to under 15 min', '15 to under 30 min', '30 to under 60 min', '60 min or more'].map((label, index) => ({
+        label, minimumSeconds: 0, maximumSeconds: index === 7 ? null : 60, flights: 0,
+      })),
+      shortestDurationSeconds: 0, longestDurationSeconds: 0, p10Seconds: 0, p25Seconds: 0, p50Seconds: 0,
+      p75Seconds: 0, p90Seconds: 0,
+    },
+    timePatterns: {
+      weekdays: ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY']
+        .map((key) => ({ key, flights: 0, totalDurationSeconds: 0 })),
+      hours: Array.from({ length: 24 }, (_, index) => ({
+        key: String(index), flights: 0, totalDurationSeconds: 0,
+      })),
+      months: Array.from({ length: 12 }, (_, index) => ({
+        key: String(index + 1), flights: 0, totalDurationSeconds: 0,
+      })),
+    },
+    rankings: { pilots: [], models: [], airfields: [] },
+    batteryUsage: { totalBatteryPacks: 0, averageBatteryPacksPerFlight: 0, batteries: [] },
+    yearOverYear: { years: [] },
+  }
+}
 
 const emptyPage = { content: [], totalElements: 0, totalPages: 0, number: 0, size: 20, first: true,
   last: true, empty: true, numberOfElements: 0 }
@@ -137,6 +168,7 @@ beforeEach(() => {
     capacityCharged: 1250, cellVoltages: [3.71, 3.72, 3.73], cellResistances: null, healthScore: 67 })
   mocks.listComments.mockResolvedValue(emptyPage)
   mocks.listAudit.mockResolvedValue(emptyPage)
+  mocks.getStatistics.mockResolvedValue(emptyStatistics())
   mocks.maintenance.mockResolvedValue(emptyPage)
 })
 

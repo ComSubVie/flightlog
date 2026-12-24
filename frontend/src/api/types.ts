@@ -47,6 +47,8 @@ export type PageResponse<T> = Omit<Required<components['schemas']['PageResponseP
 }
 
 export type FlightFilters = paths['/api/flights']['get']['parameters']['query']
+export type FlightStatisticsResponse = components['schemas']['FlightStatisticsResponse']
+export type FlightStatisticsQuery = NonNullable<paths['/api/flight-statistics']['get']['parameters']['query']>
 export type BatteryListQuery = NonNullable<paths['/api/batteries']['get']['parameters']['query']>
 export type ModelListQuery = NonNullable<paths['/api/models']['get']['parameters']['query']>
 export type FlightTransferExportQuery =

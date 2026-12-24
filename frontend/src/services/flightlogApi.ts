@@ -22,6 +22,8 @@ import type {
   FlightReferenceResponse,
   FlightRequest,
   FlightResponse,
+  FlightStatisticsQuery,
+  FlightStatisticsResponse,
   FlightTransferExportQuery,
   FlightTransferReferenceQuery,
   LoginRequest,
@@ -88,6 +90,21 @@ type ModelListFilterValues = {
 function modelListFilters(filters: ModelListFilterValues = {}): Record<string, string | number | undefined> {
   const encoded: Record<string, string | number | undefined> = {}
   for (const key of MODEL_LIST_FILTER_KEYS) {
+    const value = filters[key] as string | number | undefined
+    const trimmed = typeof value === 'string' ? value.trim() : value
+    if (trimmed === undefined || trimmed === '') continue
+    encoded[key] = trimmed
+  }
+  return encoded
+}
+
+const STATISTICS_FILTER_KEYS = [
+  'pilotId', 'modelId', 'airfieldId', 'batteryId', 'fromDate', 'toDate',
+] as const
+
+function statisticsQuery(filters: FlightStatisticsQuery): Record<string, string | number | undefined> {
+  const encoded: Record<string, string | number | undefined> = {}
+  for (const key of STATISTICS_FILTER_KEYS) {
     const value = filters[key] as string | number | undefined
     const trimmed = typeof value === 'string' ? value.trim() : value
     if (trimmed === undefined || trimmed === '') continue
@@ -195,6 +212,12 @@ export const flightlogApi = {
     get: (id: number) => http.get<FlightResponse>(`/api/flights/${id}`),
     create: (data: FlightRequest) => http.post<FlightResponse>('/api/flights', data),
     correct: (id: number, data: FlightRequest) => http.put<FlightResponse>(`/api/flights/${id}`, data),
+  },
+
+  statistics: {
+    get: (filters: FlightStatisticsQuery = {}) =>
+      http.get<FlightStatisticsResponse>(
+        `/api/flight-statistics${http.queryString(statisticsQuery(filters))}`),
   },
 
   flightTransfers: {

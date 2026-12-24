@@ -668,6 +668,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/flight-statistics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get aggregated flight statistics
+         * @description Returns headline totals, a flight timeline, duration distribution, time patterns, rankings, battery usage, and year-over-year statistics for the matching flights. All authenticated roles can read it; airfields the caller cannot read are grouped as one hidden entry in airfield rankings. The response is a single aggregate object and is not paginated.
+         */
+        get: operations["getFlightStatistics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/data-transfers/backup": {
         parameters: {
             query?: never;
@@ -1528,6 +1548,273 @@ export interface components {
             totalElements: number;
             /** Format: int32 */
             totalPages: number;
+        };
+        FlightStatisticsAirfieldRankingResponse: {
+            /**
+             * Format: int64
+             * @description Readable airfield ID; null only for the combined hidden-airfield entry.
+             */
+            airfieldId: number | null;
+            /** @description Readable airfield name; null only for the combined hidden-airfield entry. */
+            name: string | null;
+            /**
+             * Format: int64
+             * @description Number of matching flights at this airfield, or at every unreadable airfield for the hidden entry; at least 1.
+             */
+            flights: number;
+            /**
+             * Format: int64
+             * @description Sum of durationSeconds in seconds for matching flights at this airfield, or at every unreadable airfield for the hidden entry.
+             */
+            totalDurationSeconds: number;
+        };
+        FlightStatisticsBatteryResponse: {
+            /**
+             * Format: int64
+             * @description Battery record ID.
+             */
+            batteryId: number;
+            /** @description Battery name. */
+            name: string;
+            /**
+             * Format: int64
+             * @description Number of matching flights that use this battery; at least 1.
+             */
+            flights: number;
+            /**
+             * Format: int64
+             * @description Sum of durationSeconds in seconds for matching flights that use this battery.
+             */
+            totalDurationSeconds: number;
+        };
+        FlightStatisticsBatteryUsageResponse: {
+            /**
+             * Format: int64
+             * @description Sum of the number of distinct batteries on every matching flight; 0 when no flight matches.
+             */
+            totalBatteryPacks: number;
+            /** @description Mean number of distinct batteries per matching flight, rounded half up to two decimal places; 0 when no flights match. */
+            averageBatteryPacksPerFlight: number;
+            /** @description One entry per battery used by at least one matching flight, including retired batteries, sorted by flights descending, time descending, then battery ID ascending; empty when no flight matches or no matching flight uses a battery. */
+            batteries: components["schemas"]["FlightStatisticsBatteryResponse"][];
+        };
+        FlightStatisticsDayResponse: {
+            /**
+             * Format: date
+             * @description UTC calendar date in YYYY-MM-DD format for this timeline bucket.
+             */
+            date: string;
+            /**
+             * Format: int64
+             * @description Number of matching flights taking off on this UTC date; 0 for days without flights.
+             */
+            flights: number;
+        };
+        FlightStatisticsDurationBucketResponse: {
+            /** @description Human-readable duration bucket label. */
+            label: string;
+            /**
+             * Format: int64
+             * @description Inclusive lower duration bound in seconds for this bucket.
+             */
+            minimumSeconds: number;
+            /**
+             * Format: int64
+             * @description Exclusive upper bound in seconds; null only for the final open-ended bucket.
+             */
+            maximumSeconds: number | null;
+            /**
+             * Format: int64
+             * @description Number of matching flights with durationSeconds in this bucket; 0 when none fall in the bucket.
+             */
+            flights: number;
+        };
+        FlightStatisticsDurationDistributionResponse: {
+            /** @description Always eight duration buckets in ascending order, from 0 seconds to the open-ended final bucket; all buckets are present with 0 flights when no flight matches. */
+            histogram: components["schemas"]["FlightStatisticsDurationBucketResponse"][];
+            /**
+             * Format: int64
+             * @description Minimum stored durationSeconds over matching flights; 0 when no flight matches.
+             */
+            shortestDurationSeconds: number;
+            /**
+             * Format: int64
+             * @description Maximum stored durationSeconds over matching flights; 0 when no flight matches.
+             */
+            longestDurationSeconds: number;
+            /**
+             * Format: int64
+             * @description Tenth percentile of stored durationSeconds in seconds, interpolated at index (n - 1) * 0.10 and rounded half up; 0 when no flight matches.
+             */
+            p10Seconds: number;
+            /**
+             * Format: int64
+             * @description Twenty-fifth percentile of stored durationSeconds in seconds, interpolated at index (n - 1) * 0.25 and rounded half up; 0 when no flight matches.
+             */
+            p25Seconds: number;
+            /**
+             * Format: int64
+             * @description Fiftieth percentile of stored durationSeconds in seconds, interpolated at index (n - 1) * 0.50 and rounded half up; 0 when no flight matches.
+             */
+            p50Seconds: number;
+            /**
+             * Format: int64
+             * @description Seventy-fifth percentile of stored durationSeconds in seconds, interpolated at index (n - 1) * 0.75 and rounded half up; 0 when no flight matches.
+             */
+            p75Seconds: number;
+            /**
+             * Format: int64
+             * @description Ninetieth percentile of stored durationSeconds in seconds, interpolated at index (n - 1) * 0.90 and rounded half up; 0 when no flight matches.
+             */
+            p90Seconds: number;
+        };
+        FlightStatisticsMonthResponse: {
+            /**
+             * Format: int32
+             * @description UTC calendar year of the month; at least 1.
+             */
+            year: number;
+            /**
+             * Format: int32
+             * @description UTC calendar month from 1 through 12.
+             */
+            month: number;
+            /**
+             * Format: int64
+             * @description Number of matching flights taking off in this UTC month; 0 for months without flights.
+             */
+            flights: number;
+            /**
+             * Format: int64
+             * @description Sum of durationSeconds in seconds for matching flights in this UTC month; 0 for months without flights.
+             */
+            totalDurationSeconds: number;
+        };
+        FlightStatisticsPeriodResponse: {
+            /** @description Group key: the weekday name, the UTC hour number from 0 through 23, or the UTC month number from 1 through 12. */
+            key: string;
+            /**
+             * Format: int64
+             * @description Number of matching flights in this group; 0 when none fall in the group.
+             */
+            flights: number;
+            /**
+             * Format: int64
+             * @description Sum of durationSeconds in seconds for matching flights in this group; 0 when none fall in the group.
+             */
+            totalDurationSeconds: number;
+        };
+        FlightStatisticsRankingResponse: {
+            /**
+             * Format: int64
+             * @description Pilot or model record ID.
+             */
+            id: number;
+            /** @description Pilot or model name. */
+            name: string;
+            /**
+             * Format: int64
+             * @description Number of matching flights for this pilot or model; at least 1.
+             */
+            flights: number;
+            /**
+             * Format: int64
+             * @description Sum of durationSeconds in seconds for this pilot or model's matching flights; 0 when all matching flights have 0 duration.
+             */
+            totalDurationSeconds: number;
+        };
+        FlightStatisticsRankingsResponse: {
+            /** @description One entry per pilot with at least one matching flight, sorted by flights descending, time descending, then pilot ID ascending; empty when no flight matches. */
+            pilots: components["schemas"]["FlightStatisticsRankingResponse"][];
+            /** @description One entry per model with at least one matching flight, sorted by flights descending, time descending, then model ID ascending; empty when no flight matches. */
+            models: components["schemas"]["FlightStatisticsRankingResponse"][];
+            /** @description One entry per readable airfield with at least one matching flight plus one combined hidden entry with null airfieldId and name when any matching flight uses an airfield the caller cannot read; sorted by flights descending, time descending, then readable airfield ID ascending with the hidden entry last on ties; empty when no flight matches. */
+            airfields: components["schemas"]["FlightStatisticsAirfieldRankingResponse"][];
+        };
+        FlightStatisticsResponse: {
+            /** @description Headline totals for the matching flights: flight count, total, average, median, takeoffs, and landings. */
+            summary: components["schemas"]["FlightStatisticsSummaryResponse"];
+            /** @description Graphical flight timeline with zero-filled UTC daily and monthly buckets. */
+            timeline: components["schemas"]["FlightStatisticsTimelineResponse"];
+            /** @description Eight fixed duration histogram buckets and duration percentiles in seconds. */
+            durationDistribution: components["schemas"]["FlightStatisticsDurationDistributionResponse"];
+            /** @description Fixed UTC weekday, hour-of-day, and month groups with zero-filled entries. */
+            timePatterns: components["schemas"]["FlightStatisticsTimePatternsResponse"];
+            /** @description Pilot, model, and airfield rankings; airfields the caller cannot read are grouped as one hidden entry. */
+            rankings: components["schemas"]["FlightStatisticsRankingsResponse"];
+            /** @description Battery pack totals and per-battery flight counts and time in seconds. */
+            batteryUsage: components["schemas"]["FlightStatisticsBatteryUsageResponse"];
+            /** @description Zero-filled UTC year totals with twelve months each. */
+            yearOverYear: components["schemas"]["FlightStatisticsYearOverYearResponse"];
+        };
+        FlightStatisticsSummaryResponse: {
+            /**
+             * Format: int64
+             * @description Number of matching flights; 0 when no flight matches.
+             */
+            flightCount: number;
+            /**
+             * Format: int64
+             * @description Sum of durationSeconds in seconds over matching flights; 0 when no flight matches.
+             */
+            totalDurationSeconds: number;
+            /**
+             * Format: int64
+             * @description Mean flight duration in seconds rounded half up; 0 when no flight matches.
+             */
+            averageDurationSeconds: number;
+            /**
+             * Format: int64
+             * @description Median flight duration in seconds, the p50 percentile rounded half up; 0 when no flight matches.
+             */
+            medianDurationSeconds: number;
+            /**
+             * Format: int64
+             * @description Sum of takeoffLandingCount over matching flights; 0 when no flight matches.
+             */
+            totalTakeoffs: number;
+            /**
+             * Format: int64
+             * @description Sum of takeoffLandingCount over matching flights, equal to totalTakeoffs because each flight has one shared count; 0 when no flight matches.
+             */
+            totalLandings: number;
+        };
+        FlightStatisticsTimePatternsResponse: {
+            /** @description Seven entries in Monday-to-Sunday order with key values MONDAY through SUNDAY; every entry is present with 0 values when no flight matches. */
+            weekdays: components["schemas"]["FlightStatisticsPeriodResponse"][];
+            /** @description Twenty-four entries in order with decimal string key values "0" through "23" for the UTC takeoff hour; every entry is present with 0 values when no flight matches. */
+            hours: components["schemas"]["FlightStatisticsPeriodResponse"][];
+            /** @description Twelve entries in order with decimal string key values "1" through "12" for the UTC takeoff month; every entry is present with 0 values when no flight matches. */
+            months: components["schemas"]["FlightStatisticsPeriodResponse"][];
+        };
+        FlightStatisticsTimelineResponse: {
+            /** @description One entry per UTC calendar day from the earliest to the latest matching takeoff date, including days with 0 flights; empty when no flight matches. */
+            daily: components["schemas"]["FlightStatisticsDayResponse"][];
+            /** @description One entry per UTC calendar month from the earliest to the latest matching takeoff month, including months with 0 flights; empty when no flight matches. */
+            monthly: components["schemas"]["FlightStatisticsMonthResponse"][];
+        };
+        FlightStatisticsYearOverYearResponse: {
+            /** @description One entry per UTC calendar year from the earliest to the latest matching takeoff year, including years with 0 flights; empty when no flight matches. */
+            years: components["schemas"]["FlightStatisticsYearResponse"][];
+        };
+        FlightStatisticsYearResponse: {
+            /**
+             * Format: int32
+             * @description UTC calendar year; at least 1.
+             */
+            year: number;
+            /**
+             * Format: int64
+             * @description Number of matching flights taking off in this UTC year; 0 for years without flights.
+             */
+            flights: number;
+            /**
+             * Format: int64
+             * @description Sum of durationSeconds in seconds for matching flights in this UTC year; 0 for years without flights.
+             */
+            totalDurationSeconds: number;
+            /** @description Always twelve entries for UTC months 1 through 12 in order, with 0 values for months without flights. */
+            months: components["schemas"]["FlightStatisticsMonthResponse"][];
         };
         AeroclubBaseline: {
             name: string;
@@ -5109,6 +5396,57 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    getFlightStatistics: {
+        parameters: {
+            query?: {
+                /** @description Optional pilot ID filter. Missing or blank applies no filter; an unknown numeric ID returns empty statistics; non-numeric text returns 400. */
+                pilotId?: number;
+                /** @description Optional model ID filter. Missing or blank applies no filter; an unknown numeric ID returns empty statistics; non-numeric text returns 400. */
+                modelId?: number;
+                /** @description Optional airfield ID filter. Missing or blank applies no filter; an unknown ID or an airfield the caller cannot read returns empty statistics; non-numeric text returns 400. */
+                airfieldId?: number;
+                /** @description Optional battery ID filter; matches flights that use this battery. Missing or blank applies no filter; an unknown numeric ID returns empty statistics; non-numeric text returns 400. */
+                batteryId?: number;
+                /** @description Optional inclusive UTC start date in YYYY-MM-DD format. Missing or blank applies no filter; an invalid date or a fromDate after toDate returns 400. */
+                fromDate?: string;
+                /** @description Optional inclusive UTC end date in YYYY-MM-DD format; takeoffs before 00:00 UTC on the next day are included. Missing or blank applies no filter; an invalid date returns 400. */
+                toDate?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FlightStatisticsResponse"];
+                };
+            };
+            /** @description Invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
             };
         };
     };

@@ -90,6 +90,10 @@ Select **Airfields** and use **List** or **Map** to browse the locations availab
 
 {{capture:pilot-airfields-register-desktop|PILOT Airfields workspace showing the enabled Add Airfield control and guide fields available to the session.}}
 
+### Statistics
+
+Open **Statistics** in the sidebar to review the same aggregated flight activity that administrators see. The page is read-only for every role, with no create, edit, delete, import, export, charge, retire, correction, or association controls. Use the **Pilot**, **Model**, **Airfield**, and **Battery** selectors and the inclusive UTC **Takeoff on or after** and **Takeoff on or before** date inputs, then select **Apply** or press Enter; active filters are saved in the page address and **Reset filters** clears them. The seven sections are **Headline totals**, **Flight timeline** (`Flight calendar heatmap`, `Monthly flights`, `Monthly flight hours`), **Duration distribution** (`Flight duration distribution` and the shortest, longest, and percentile durations), **Time patterns** (`Flights by weekday`, `Flights by hour of day`, `Flights by month`), **Rankings** (`Top pilots`, `Top models`, `Top airfields` with the **Rank by** choice `Flights` or `Flight time`), **Battery usage**, and **Year-over-year**. Private airfields you cannot read still count in every total, and their flights appear only in one combined `Hidden airfield` ranking row with no name, ID, link, or coordinates. Each chart shows a text legend, an accessible data table, and an empty state when no flight matches.
+
 ## Export flight history
 
 Open **Data transfer** under Administration in the sidebar. Choose **CSV** or **XLSX**; for CSV, optionally select **Include UTF-8 BOM**. Select **Export flights** to save every readable flight across all pages. The control applies no Flights filters. The export-controls image shows the format before the download; the browser verifies the actual saved file.

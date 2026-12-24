@@ -2,7 +2,7 @@ import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import type { components, operations, paths } from '../api/schema'
 import type {
   BatteryImportCommitQuery, BatteryImportQuery, BatteryListQuery, BatteryTransferExportQuery, FlightFilters,
-  FlightTransferExportQuery, ModelListQuery,
+  FlightStatisticsQuery, FlightStatisticsResponse, FlightTransferExportQuery, ModelListQuery,
 } from '../api/types'
 import { flightlogApi } from './flightlogApi'
 
@@ -659,5 +659,63 @@ describe('battery health request contract', () => {
     expect(result.batteries[0].name).toBe('Synthetic pack')
     expect(result.batteries[0].cycles).toBeNull()
     expect(result.batteries[0].charges[0].cellResistances).toBeNull()
+  })
+})
+
+describe('statistics client', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('requests statistics with no query string when filters are omitted or blank', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response('{}', { status: 200 }))
+      .mockResolvedValueOnce(new Response('{}', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await flightlogApi.statistics.get()
+    await flightlogApi.statistics.get({ pilotId: undefined, modelId: undefined, airfieldId: undefined,
+      batteryId: undefined, fromDate: '', toDate: '   ' })
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/flight-statistics')
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/flight-statistics')
+    expect(fetchMock.mock.calls[0][1].method).toBeUndefined()
+  })
+
+  it('encodes each nonblank filter with the exact query key and no page or size', async () => {
+    const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(new Response('{}', { status: 200 })))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const filters: FlightStatisticsQuery = {
+      pilotId: 1,
+      modelId: 2,
+      airfieldId: 3,
+      batteryId: 4,
+      fromDate: '2025-01-01',
+      toDate: '2025-01-02',
+    }
+    await flightlogApi.statistics.get(filters)
+    const url = new URL(String(fetchMock.mock.calls[0][0]), 'http://localhost')
+    expect(url.pathname).toBe('/api/flight-statistics')
+    expect(url.searchParams.get('pilotId')).toBe('1')
+    expect(url.searchParams.get('modelId')).toBe('2')
+    expect(url.searchParams.get('airfieldId')).toBe('3')
+    expect(url.searchParams.get('batteryId')).toBe('4')
+    expect(url.searchParams.get('fromDate')).toBe('2025-01-01')
+    expect(url.searchParams.get('toDate')).toBe('2025-01-02')
+    expect([...url.searchParams.keys()]).toEqual([
+      'pilotId', 'modelId', 'airfieldId', 'batteryId', 'fromDate', 'toDate',
+    ])
+    expect(url.searchParams.has('page')).toBe(false)
+    expect(url.searchParams.has('size')).toBe(false)
+
+    await flightlogApi.statistics.get({ pilotId: 7, fromDate: '  ', toDate: undefined })
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/flight-statistics?pilotId=7')
+  })
+
+  it('returns the generated response type', () => {
+    expectTypeOf<Awaited<ReturnType<typeof flightlogApi.statistics.get>>>()
+      .toEqualTypeOf<FlightStatisticsResponse>()
+    expectTypeOf<Parameters<typeof flightlogApi.statistics.get>[0]>()
+      .toEqualTypeOf<FlightStatisticsQuery | undefined>()
   })
 })
