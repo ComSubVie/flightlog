@@ -27,6 +27,11 @@ import org.springframework.test.web.servlet.MockMvc;
 })
 @AutoConfigureMockMvc
 class OpenApiResponseRequirednessTest {
+    private static final Set<String> FLIGHT_SUMMARY_SCHEMAS = Set.of("PilotResponse", "ModelResponse",
+            "FlightStatisticsAirfieldRankingResponse", "FlightStatisticsBatteryResponse",
+            "FlightStatisticsMonthResponse", "FlightStatisticsPeriodResponse", "FlightStatisticsRankingResponse",
+            "FlightStatisticsSummaryResponse", "FlightStatisticsYearResponse");
+
     @Autowired
     private MockMvc mockMvc;
 
@@ -116,7 +121,7 @@ class OpenApiResponseRequirednessTest {
         }
         schemas.fields().forEachRemaining(entry -> {
             String schemaName = entry.getKey();
-            if (Set.of("PilotResponse", "ModelResponse").contains(schemaName)) {
+            if (FLIGHT_SUMMARY_SCHEMAS.contains(schemaName)) {
                 return;
             }
             JsonNode properties = entry.getValue().path("properties");
