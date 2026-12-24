@@ -611,6 +611,50 @@ class FlightImportApiTest {
     }
 
     @Test
+    void unassociatedBatteryPreviewNamesResolvedBatteryAndActualPilotWithoutWrites() throws Exception {
+        String admin = login("import-admin", "StrongImportPassword123!");
+        TestPilot owner = registerPilotAccount("battery-association-owner");
+        long ownerPilotId = create(owner.token(), "/api/pilots", Map.of("name", "Battery Owner Pilot"));
+        String batteryName = "Association Owner Battery";
+        long batteryId = create(owner.token(), "/api/batteries", Map.of("pilotId", ownerPilotId,
+                "name", batteryName, "cellCount", 3, "capacity", 2200, "cRating", 45,
+                "purchaseDate", "2025-01-01"));
+        String actualPilotName = "Association Battery Actual Pilot";
+        long actualPilotId = create(admin, "/api/pilots", Map.of("name", actualPilotName));
+        long modelId = create(admin, "/api/models", Map.of("pilotId", actualPilotId,
+                "name", "Association Battery Model", "buildDate", "2025-01-01",
+                "status", "READY", "type", "PLANE"));
+        long airfieldId = create(admin, "/api/airfields", Map.of("name", "Association Battery Field",
+                "latitude", 0, "longitude", 0, "ownerPilotId", actualPilotId));
+        byte[] bytes = (HEADER + row(UUID.randomUUID().toString(), key("pilots", actualPilotId),
+                key("airfields", airfieldId), key("models", modelId),
+                json(List.of(key("batteries", batteryId))), "2026-04-01T10:00:00Z",
+                "480", "1", "unassociated battery error", "false", "SERIES",
+                "Context Pilot Name", "Context Field Name", "Context Model Name",
+                json(List.of("Context Battery Name"))))
+                .getBytes(StandardCharsets.UTF_8);
+        String expected = "The battery \"" + batteryName
+                + "\" is not associated with the selected actual pilot \"" + actualPilotName + "\"";
+        JsonNode before = snapshot(admin);
+        int flightsBefore = jdbcTemplate.queryForObject("select count(*) from flights", Integer.class);
+        int auditsBefore = jdbcTemplate.queryForObject("select count(*) from audit_entries", Integer.class);
+        preview(admin, bytes, "csv")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value(expected));
+        assertEquals(before, snapshot(admin), "unassociated battery preview writes no state");
+        assertEquals(flightsBefore, jdbcTemplate.queryForObject("select count(*) from flights", Integer.class));
+        assertEquals(auditsBefore, jdbcTemplate.queryForObject("select count(*) from audit_entries", Integer.class));
+        mockMvc.perform(importRequest(admin, bytes, "csv", "untrusted"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value(expected));
+        assertEquals(before, snapshot(admin), "unassociated battery import writes no state");
+        assertEquals(flightsBefore, jdbcTemplate.queryForObject("select count(*) from flights", Integer.class));
+        assertEquals(auditsBefore, jdbcTemplate.queryForObject("select count(*) from audit_entries", Integer.class));
+    }
+
+    @Test
     void flightMergeHistoricalEdgesCanRemainWhileOtherAssociationsChange() throws Exception {
         String admin = login("import-admin", "StrongImportPassword123!");
         ImportFixture fixture = fixture(admin);
@@ -649,8 +693,16 @@ class FlightImportApiTest {
         mockMvc.perform(authenticated(post("/api/models/{id}/pilots", fixture.model()), admin)
                         .content(json(Map.of("pilotId", fixture.pilot())))).andExpect(status().isOk());
         JsonNode retiredBefore = snapshot(admin);
-        preview(admin, invalid, "csv").andExpect(status().isBadRequest());
-        mockMvc.perform(importRequest(admin, invalid, "csv", "untrusted")).andExpect(status().isBadRequest());
+        String retiredBatteryName = jdbcTemplate.queryForObject("select name from batteries where id = ?",
+                String.class, fixture.firstBattery());
+        String retiredMessage = "The battery \"" + retiredBatteryName
+                + "\" is retired and cannot be used for flights";
+        preview(admin, invalid, "csv").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value(retiredMessage));
+        mockMvc.perform(importRequest(admin, invalid, "csv", "untrusted")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value(retiredMessage));
         assertEquals(retiredBefore, snapshot(admin));
     }
 
