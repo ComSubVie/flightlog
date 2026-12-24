@@ -191,7 +191,13 @@ final class FlightImportPlanner {
         boolean validOwner = battery.hasPilot(proposal.pilot().getId());
         boolean active = battery.getStatus() == BatteryStatus.ACTIVE;
         if ((!validOwner || !active) && !unchangedBattery) {
-            throw ApiException.badRequest("A battery is not valid for the selected actual pilot");
+            if (!validOwner) {
+                throw ApiException.badRequest("The battery \"" + battery.getName()
+                        + "\" is not associated with the selected actual pilot \"" + proposal.pilot().getName()
+                        + "\"");
+            }
+            throw ApiException.badRequest("The battery \"" + battery.getName()
+                    + "\" is retired and cannot be used for flights");
         }
     }
 
