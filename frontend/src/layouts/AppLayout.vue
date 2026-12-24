@@ -64,7 +64,8 @@
           <RouterLink to="/login">Sign in</RouterLink>
         </div>
         <RouterView v-slot="{ Component, route }">
-          <component :is="Component" :key="route.fullPath" />
+          <!-- Statistics loads its filters from the route query, so a query change must keep the mounted view and its reference lists. -->
+          <component :is="Component" :key="route.name === 'statistics' ? route.path : route.fullPath" />
         </RouterView>
       </main>
     </div>

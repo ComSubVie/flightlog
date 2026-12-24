@@ -11830,6 +11830,14 @@ function statisticsParitySnapshot(state) {
   };
 }
 
+const STATISTICS_REFERENCE_LIST_PATHS = Object.freeze([
+  "/api/pilots",
+  "/api/models",
+  "/api/airfields",
+  "/api/batteries",
+  "/api/flights",
+]);
+
 async function assertSingleStatisticsRequest(browser, startSequence, signal, label) {
   await waitForNoNewApiRequests(browser, startSequence, signal,
     `${label} statistics requests did not settle.`, 500);
@@ -11839,6 +11847,14 @@ async function assertSingleStatisticsRequest(browser, startSequence, signal, lab
   if (requests.length !== 1) {
     throw new Error(
       `${label} sent ${requests.length} GET /api/flight-statistics requests instead of exactly one: ${JSON.stringify(requests)}.`,
+    );
+  }
+  const referenceRequests = browser.apiEvents.filter((event) => event.type === "request"
+    && event.method === "GET" && STATISTICS_REFERENCE_LIST_PATHS.includes(event.pathname)
+    && event.sequence > startSequence);
+  if (referenceRequests.length !== 0) {
+    throw new Error(
+      `${label} sent ${referenceRequests.length} reference-list requests instead of none: ${JSON.stringify(referenceRequests)}.`,
     );
   }
 }

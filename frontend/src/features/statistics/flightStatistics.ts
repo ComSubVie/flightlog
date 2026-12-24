@@ -8,26 +8,6 @@ export type StatisticsDurationBucket = FlightStatisticsResponse['durationDistrib
 export type StatisticsBatteryEntry = FlightStatisticsResponse['batteryUsage']['batteries'][number]
 export type StatisticsYear = FlightStatisticsResponse['yearOverYear']['years'][number]
 
-type InflightStatisticsRequest = { key: string; promise: Promise<FlightStatisticsResponse> }
-const inflightStatisticsRequests = new WeakMap<object, InflightStatisticsRequest>()
-
-export function shareInflightStatistics(
-  owner: object,
-  key: string,
-  start: () => Promise<FlightStatisticsResponse>,
-): Promise<FlightStatisticsResponse> {
-  const existing = inflightStatisticsRequests.get(owner)
-  if (existing && existing.key === key) return existing.promise
-  const promise = start()
-  const entry: InflightStatisticsRequest = { key, promise }
-  const clear = () => {
-    if (inflightStatisticsRequests.get(owner) === entry) inflightStatisticsRequests.delete(owner)
-  }
-  void promise.then(clear, clear)
-  inflightStatisticsRequests.set(owner, entry)
-  return promise
-}
-
 export const FLIGHT_STATISTICS_SECTION_TITLES = {
   headlineTotals: 'Headline totals',
   flightTimeline: 'Flight timeline',

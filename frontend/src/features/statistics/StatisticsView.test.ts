@@ -525,29 +525,58 @@ describe('StatisticsView filters and URL query', () => {
     expect(mocks.statistics).toHaveBeenCalledWith({})
   })
 
-  it('shares the in-flight statistics request when a route query change remounts the view', async () => {
-    mocks.statistics.mockReturnValueOnce(deferred<FlightStatisticsResponse>().promise)
-    const first = mount(StatisticsView)
-    await flushPromises()
-    mocks.statistics.mockClear()
+  it('sends one statistics request and reloads no reference list on Apply, form submit, and Reset', async () => {
+    const wrapper = await mountView()
+    const loadCounts = () => [
+      mocks.listPilots, mocks.listModels, mocks.listAirfields, mocks.listBatteries, mocks.listFlights,
+    ].map((mock) => mock.mock.calls.length)
+    const mountCounts = loadCounts()
+    expect(mountCounts.slice(0, 4).every((count) => count > 0)).toBe(true)
+    expect(mountCounts[4]).toBe(0)
 
-    const applyPending = deferred<FlightStatisticsResponse>()
-    mocks.statistics.mockReturnValueOnce(applyPending.promise)
-    await first.get('#statistics-pilot').setValue('2')
-    await first.get('form[aria-label="Filter statistics"]').trigger('submit')
+    mocks.statistics.mockClear()
+    await wrapper.get('#statistics-pilot').setValue('2')
+    await wrapper.get('form[aria-label="Filter statistics"]').trigger('submit')
     await flushPromises()
-    expect(mocks.route.query).toEqual({ pilotId: '2' })
     expect(mocks.statistics).toHaveBeenCalledTimes(1)
     expect(mocks.statistics).toHaveBeenCalledWith({ pilotId: '2' })
+    expect(loadCounts()).toEqual(mountCounts)
 
-    first.unmount()
-    const second = await mountView()
-    expect(mocks.statistics).toHaveBeenCalledTimes(1)
-
-    applyPending.resolve(zeroStatistics())
+    // A real browser Enter in a filter input dispatches the same form submit event.
+    mocks.statistics.mockClear()
+    await wrapper.get('#statistics-from-date').setValue('2025-01-01')
+    await wrapper.get('form[aria-label="Filter statistics"]').trigger('submit')
     await flushPromises()
-    expect(metricValue(second, 'Flights')).toBe('0')
-    expect(second.find('.statistics-loading').exists()).toBe(false)
+    expect(mocks.statistics).toHaveBeenCalledTimes(1)
+    expect(mocks.statistics).toHaveBeenCalledWith({ pilotId: '2', fromDate: '2025-01-01' })
+    expect(loadCounts()).toEqual(mountCounts)
+
+    mocks.statistics.mockClear()
+    await wrapper.findAll('button').find((button) => button.text() === 'Reset filters')!.trigger('click')
+    await flushPromises()
+    expect(mocks.statistics).toHaveBeenCalledTimes(1)
+    expect(mocks.statistics).toHaveBeenCalledWith({})
+    expect(loadCounts()).toEqual(mountCounts)
+  })
+
+  it('waits for the route update before the single statistics request even when the response is ready', async () => {
+    const routeUpdate = deferred<void>()
+    mocks.replace.mockImplementationOnce(async (location: { query?: Record<string, string | string[] | undefined> }) => {
+      await routeUpdate.promise
+      mocks.route.query = { ...(location.query ?? {}) }
+    })
+    const wrapper = await mountView()
+    mocks.statistics.mockClear()
+
+    await wrapper.get('#statistics-pilot').setValue('2')
+    await wrapper.get('form[aria-label="Filter statistics"]').trigger('submit')
+    await flushPromises()
+    expect(mocks.statistics).not.toHaveBeenCalled()
+
+    routeUpdate.resolve()
+    await flushPromises()
+    expect(mocks.statistics).toHaveBeenCalledTimes(1)
+    expect(mocks.statistics).toHaveBeenCalledWith({ pilotId: '2' })
   })
 
   it('restores string route query values, ignores blanks and arrays, and sends invalid text', async () => {
