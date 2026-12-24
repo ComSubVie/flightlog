@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { reactive } from 'vue'
+import { defineComponent, h, reactive } from 'vue'
+import { RouterView, createMemoryHistory, createRouter, useRoute } from 'vue-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../api/client'
 import type { FlightStatisticsResponse } from '../../api/types'
@@ -23,10 +24,13 @@ const mocks = vi.hoisted(() => {
 
 vi.mock('vue-router', async (importOriginal) => {
   const actual = await importOriginal<typeof import('vue-router')>()
+  const { inject } = await import('vue')
   return {
     ...actual,
-    useRoute: () => mocks.route,
-    useRouter: () => mocks.router,
+    // Views mounted inside a real router read the provided router and route;
+    // the standalone view tests fall back to the mocked route and router.
+    useRoute: () => inject(actual.routeLocationKey, null) ?? mocks.route,
+    useRouter: () => inject(actual.routerKey, null) ?? mocks.router,
   }
 })
 
@@ -49,6 +53,7 @@ vi.mock('../../stores/auth', () => ({
   }),
 }))
 
+import AppLayout from '../../layouts/AppLayout.vue'
 import StatisticsView from './StatisticsView.vue'
 import {
   FLIGHT_STATISTICS_CHART_TITLES,
@@ -834,5 +839,132 @@ describe('StatisticsView stale response handling', () => {
     failing.reject(new ApiError(400, 'Late failure'))
     await flushPromises()
     expect(second.find('[role="alert"]').exists()).toBe(false)
+  })
+})
+
+const detailMounts: string[] = []
+const DetailProbe = defineComponent({
+  name: 'DetailProbe',
+  setup() {
+    const route = useRoute()
+    detailMounts.push(String(route.params.id))
+    return () => h('p', { 'data-detail': String(route.params.id) }, `Detail ${String(route.params.id)}`)
+  },
+})
+
+function StubPage(name: string) {
+  return defineComponent({
+    name: `Stub${name}`,
+    setup: () => () => h('p', `Page ${name}`),
+  })
+}
+
+function buildLayoutRouter() {
+  return createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/login', name: 'login', component: StubPage('login') },
+      { path: '/register', name: 'register', component: StubPage('register') },
+      {
+        path: '/',
+        component: AppLayout,
+        children: [
+          { path: '', name: 'dashboard', component: StubPage('dashboard') },
+          { path: 'pilots', name: 'pilots', component: StubPage('pilots') },
+          { path: 'pilots/:id', name: 'pilot-detail', component: DetailProbe },
+          { path: 'models', name: 'models', component: StubPage('models') },
+          { path: 'models/:id', name: 'model-detail', component: DetailProbe },
+          { path: 'airfields', name: 'airfields', component: StubPage('airfields') },
+          { path: 'airfields/:id', name: 'airfield-detail', component: DetailProbe },
+          { path: 'flights', name: 'flights', component: StubPage('flights') },
+          { path: 'flights/:id', name: 'flight-detail', component: DetailProbe },
+          { path: 'batteries', name: 'batteries', component: StubPage('batteries') },
+          { path: 'batteries/:id', name: 'battery-detail', component: DetailProbe },
+          { path: 'statistics', name: 'statistics', component: StatisticsView },
+          { path: 'users', name: 'users', component: StubPage('users') },
+          { path: 'data-transfer', name: 'data-transfer', component: StubPage('data-transfer') },
+        ],
+      },
+    ],
+  })
+}
+
+const RouterRoot = defineComponent({
+  name: 'RouterRoot',
+  setup: () => () => h(RouterView),
+})
+
+async function mountLayoutAt(path: string) {
+  const router = buildLayoutRouter()
+  await router.push(path)
+  await router.isReady()
+  const wrapper = track(mount(RouterRoot, { global: { plugins: [router] } }))
+  await flushPromises()
+  return { router, wrapper }
+}
+
+describe('AppLayout keyed statistics route', () => {
+  beforeEach(() => {
+    detailMounts.splice(0)
+    mocks.listPilots.mockResolvedValue(pageOf([{ id: 1, name: 'Alpha Pilot' }, { id: 2, name: 'Beta Pilot' }]))
+    mocks.listModels.mockResolvedValue(pageOf([{ id: 3, name: 'Model Alpha' }]))
+    mocks.listAirfields.mockResolvedValue(pageOf([{ id: 4, name: 'Public Field' }]))
+    mocks.listBatteries.mockResolvedValue(pageOf([{ id: 5, name: 'Pack One' }]))
+    mocks.listFlights.mockResolvedValue(pageOf([]))
+    mocks.statistics.mockResolvedValue(zeroStatistics())
+  })
+
+  it('sends no reference-list request on Apply, Enter form submission, or Reset with the real router', async () => {
+    const { router, wrapper } = await mountLayoutAt('/statistics')
+    const loadCounts = () => [
+      mocks.listPilots, mocks.listModels, mocks.listAirfields, mocks.listBatteries, mocks.listFlights,
+    ].map((mock) => mock.mock.calls.length)
+    const mountCounts = loadCounts()
+    expect(mountCounts.slice(0, 4)).toEqual([1, 1, 1, 1])
+    expect(mountCounts[4]).toBe(0)
+    expect(mocks.statistics).toHaveBeenCalledTimes(1)
+    expect(mocks.statistics).toHaveBeenCalledWith({})
+    const heading = wrapper.get('h1').element
+
+    mocks.statistics.mockClear()
+    await wrapper.get('#statistics-pilot').setValue('2')
+    await wrapper.get('form[aria-label="Filter statistics"]').trigger('submit')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/statistics?pilotId=2')
+    expect(mocks.statistics).toHaveBeenCalledTimes(1)
+    expect(mocks.statistics).toHaveBeenCalledWith({ pilotId: '2' })
+    expect(loadCounts()).toEqual(mountCounts)
+    expect(wrapper.get('h1').element).toBe(heading)
+
+    // A real browser Enter in a filter input dispatches the same form submit event.
+    mocks.statistics.mockClear()
+    await wrapper.get('#statistics-from-date').setValue('2025-01-01')
+    await wrapper.get('form[aria-label="Filter statistics"]').trigger('submit')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/statistics?pilotId=2&fromDate=2025-01-01')
+    expect(mocks.statistics).toHaveBeenCalledTimes(1)
+    expect(mocks.statistics).toHaveBeenCalledWith({ pilotId: '2', fromDate: '2025-01-01' })
+    expect(loadCounts()).toEqual(mountCounts)
+    expect(wrapper.get('h1').element).toBe(heading)
+
+    mocks.statistics.mockClear()
+    await wrapper.findAll('button').find((button) => button.text() === 'Reset filters')!.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/statistics')
+    expect(mocks.statistics).toHaveBeenCalledTimes(1)
+    expect(mocks.statistics).toHaveBeenCalledWith({})
+    expect(loadCounts()).toEqual(mountCounts)
+    expect(wrapper.get('h1').element).toBe(heading)
+  })
+
+  it('keeps the fullPath remount for detail routes', async () => {
+    const { router, wrapper } = await mountLayoutAt('/pilots/1')
+    expect(detailMounts).toEqual(['1'])
+    expect(wrapper.get('[data-detail]').text()).toBe('Detail 1')
+
+    await router.push('/pilots/2')
+    await flushPromises()
+    expect(detailMounts).toEqual(['1', '2'])
+    expect(wrapper.get('[data-detail]').text()).toBe('Detail 2')
   })
 })
