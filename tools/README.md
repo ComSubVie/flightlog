@@ -51,19 +51,28 @@ The mapping file supplies existing FlightLog stable keys and display names.
       "locations": ["Alpha Strip"]
     }
   ],
-  "models": [{ "key": "model-edge", "name": "Edge 540", "aliases": ["Edge"] }],
+  "models": [
+    { "key": "model-edge", "name": "Edge 540", "aliases": ["Edge"] },
+    { "key": "model-cap", "name": "Cap 232", "aliases": ["Cap"] }
+  ],
   "batteries": [
     {
       "key": "bat-heavy",
       "name": "Pack Heavy",
       "modelKey": "model-edge",
       "labels": ["4S 2200 Heavy"]
+    },
+    {
+      "key": "bat-shared",
+      "name": "Pack Shared",
+      "modelKeys": ["model-edge", "model-cap"],
+      "labels": ["#3"]
     }
   ]
 }
 ```
 
-`defaultPilot`, `airfields`, and `models` are required. `papaPilot` and `batteries` are optional. Each pilot has a nonblank `key` and `name`. Each airfield has a nonblank `key`, `name`, and optional `locations` string aliases. Each model has a nonblank `key`, `name`, and optional `aliases` string aliases. Each battery has a nonblank `key`, `name`, `modelKey` that resolves to a mapped model, and optional `labels` string aliases. The entry `name` is always a match alias. Keys must be nonblank and at most 80 characters. Duplicate keys, duplicate normalized aliases that resolve to different entries, unresolved battery model keys, missing required properties, wrong JSON types, and invalid JSON fail before any output is written.
+`defaultPilot`, `airfields`, and `models` are required. `papaPilot` and `batteries` are optional. Each pilot has a nonblank `key` and `name`. Each airfield has a nonblank `key`, `name`, and optional `locations` string aliases. Each model has a nonblank `key`, `name`, and optional `aliases` string aliases. Each battery has a nonblank `key`, `name`, exactly one of `modelKey` for one mapped model or `modelKeys` for a nonempty unique array of mapped model keys, and optional `labels` string aliases. A battery entry whose `modelKey` is an empty or whitespace-only string is ignored, as if it were absent from the mapping. The entry `name` is always a match alias. Keys must be nonblank and at most 80 characters. Duplicate keys, duplicate normalized aliases that resolve to different entries, unresolved battery model keys, missing required properties, wrong JSON types, and invalid JSON fail before any output is written. Duplicate alias errors include the conflicting alias. Battery aliases and labels must be unique within each model; different models can each use the same label such as `#3` for different batteries.
 
 ## Tolerated Markdown grammar
 
@@ -78,7 +87,7 @@ Each list item uses one of two forms:
 
 Start and end times use hours and minutes with `:` or `;`. Durations accept `Nmin`, `M:SSmin`, and `M:SS`. A colon duration is minutes and seconds, so `5:30min` and `5:30` are 330 seconds. A time range uses the positive difference in seconds. A negative range, a zero duration, or an unparseable time or duration skips the row with a warning.
 
-The details text may use whitespace-surrounded `-`, en dash, or em dash as segment separators. A leading separator after the duration is ignored. A standalone `Papa` token selects `papaPilot` and is removed from the text; without a mapped `papaPilot` the row skips with a warning. The longest mapped model name or alias prefix matches case-insensitively. After the model matches, mapped batteries for that model match their `name` and `labels` aliases in the remaining text, longest alias first. A battery id suffix immediately after the model name (`#1` to `#6`, `3s`, or `4s`) that no mapped battery label matches is removed from the event text and recorded in `unmapped.md` with its date and model name. A standalone `xxx` or `crash` detail token sets the event to `crash`. Other unmatched detail text stays in the event. An empty event sets `eventIsNull` to `true`; an event over 2000 characters skips the row with a warning.
+The details text may use whitespace-surrounded `-`, en dash, or em dash as segment separators. A leading separator after the duration is ignored. A standalone `Papa` token selects `papaPilot` and is removed from the text; without a mapped `papaPilot` the row skips with a warning. The longest mapped model name or alias prefix matches case-insensitively. After the model matches, mapped batteries for that model match their `name` and `labels` aliases in the remaining text, longest alias first. A battery entry with `modelKeys` is considered for every model it lists. A battery id suffix immediately after the model name (`#1` to `#6`, `3s`, or `4s`) that no mapped battery label matches is removed from the event text and recorded in `unmapped.md` with its date and model name. A standalone `xxx` or `crash` detail token sets the event to `crash`. Other unmatched detail text stays in the event. An empty event sets `eventIsNull` to `true`; an event over 2000 characters skips the row with a warning.
 
 ## Output files
 
@@ -120,9 +129,9 @@ python3 tools/backup_to_mapping.py --backup <backup.json> --output <mapping.json
 
 `--default-pilot` accepts a stable pilot key or a unique exact pilot display name. If you omit it, the tool uses the existing `defaultPilot` in update mode or the only pilot in the backup, and fails when the backup has several pilots and no existing selection. `--papa-pilot` is optional and sets `papaPilot`.
 
-The draft lists every backup airfield, model, and battery with its stable `key`, `name`, and empty alias arrays. Each battery starts with an empty `modelKey` because the backup does not record which model each battery belongs to. Fill in each battery `modelKey`, add log aliases in `locations`, `aliases`, and `labels`, and remove entries you do not want before running the converter. The draft is not ready for the converter until every `modelKey` resolves to a mapped model.
+The draft lists every backup airfield, model, and battery with its stable `key`, `name`, and empty alias arrays. Each battery starts with an empty `modelKey` because the backup does not record which model each battery belongs to. Fill in each battery `modelKey`, or replace it with `modelKeys` when one battery is used with several models; batteries left with an empty `modelKey` are ignored by the converter. Add log aliases in `locations`, `aliases`, and `labels`, and remove entries you do not want before running the converter. Every assigned battery model key must resolve to a mapped model.
 
-`--update` updates an existing mapping file instead of rejecting it. It keeps manual `locations`, `aliases`, and `labels` arrays, each battery `modelKey`, entries whose keys are not in the backup, and other fields and top-level keys. It refreshes display names from the backup, appends new backup airfields, models, and batteries, and keeps the existing `defaultPilot` and `papaPilot` unless a selector option changes them. If the output file does not exist, `--update` creates a new draft.
+`--update` updates an existing mapping file instead of rejecting it. It keeps manual `locations`, `aliases`, and `labels` arrays, each battery `modelKey` or `modelKeys`, entries whose keys are not in the backup, and other fields and top-level keys. It refreshes display names from the backup, appends new backup airfields, models, and batteries, and keeps the existing `defaultPilot` and `papaPilot` unless a selector option changes them. If the output file does not exist, `--update` creates a new draft.
 
 Without `--update`, the output file is new and an existing output path is rejected. New and updated files are written atomically with mode `0600`. Missing or unreadable input, invalid JSON, a non-version-1 backup, malformed records or existing mapping data, duplicate keys, keys longer than 80 characters, invalid selectors, invalid arguments, and output failures exit with code `1`, print `error: ` on standard error, and leave no partial output file. An existing mapping file is replaced only after the full updated mapping is staged. The draft contains only keys and names from the backup, but treat the backup and draft as sensitive files and delete them when done.
 

@@ -3,7 +3,7 @@
 
 The tool uses only the Python standard library. It reads one ADMIN version-1 backup, never
 contacts FlightLog, never applies changes, and writes only stable keys and display names.
-Fill each battery modelKey and review the optional aliases before using the mapping.
+Fill the battery modelKey or modelKeys for batteries you want to map and review the optional aliases before using the mapping.
 """
 
 import argparse
@@ -196,9 +196,17 @@ def read_existing_mapping(path):
                     raise ToolError(
                         "existing mapping " + alias_field + " must be a string array"
                     )
-            if collection == "batteries" and "modelKey" in record:
-                if not isinstance(record["modelKey"], str):
+            if collection == "batteries":
+                if "modelKey" in record and not isinstance(record["modelKey"], str):
                     raise ToolError("existing mapping battery modelKey must be a string")
+                if "modelKeys" in record:
+                    model_keys = record["modelKeys"]
+                    if not isinstance(model_keys, list) or any(
+                        not isinstance(key, str) for key in model_keys
+                    ):
+                        raise ToolError(
+                            "existing mapping battery modelKeys must be a string array"
+                        )
     return document
 
 
@@ -210,7 +218,8 @@ def merge_entry(existing_entry, backup_entry, collection):
     elif collection == "models":
         merged.setdefault("aliases", [])
     else:
-        merged.setdefault("modelKey", "")
+        if "modelKeys" not in merged:
+            merged.setdefault("modelKey", "")
         merged.setdefault("labels", [])
     return merged
 
@@ -414,7 +423,7 @@ def main(argv=None):
             + str(len(mapping["models"]))
             + " models, "
             + str(len(mapping["batteries"]))
-            + " batteries; set each battery modelKey before converting"
+            + " batteries; assign modelKey or modelKeys to the batteries you want to map"
         )
         return 0
     except ToolError as error:

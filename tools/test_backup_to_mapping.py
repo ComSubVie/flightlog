@@ -643,6 +643,54 @@ class BackupToMappingTest(unittest.TestCase):
             )
         )
 
+    def test_update_preserves_shared_battery_model_keys(self):
+        backup_path = self.write_backup(base_backup())
+        existing = {
+            "defaultPilot": {"key": "pilot-default", "name": "Default"},
+            "airfields": [],
+            "models": [],
+            "batteries": [
+                {
+                    "key": "bat-heavy",
+                    "name": "Old Heavy",
+                    "modelKeys": ["model-edge", "model-extra"],
+                    "labels": ["#3"],
+                }
+            ],
+        }
+        existing_path = self.write(
+            "mapping.json", json.dumps(existing, indent=2) + "\n"
+        )
+        result = self.run_cli(
+            "--backup",
+            backup_path,
+            "--output",
+            existing_path,
+            "--update",
+            "--default-pilot",
+            "pilot-default",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with open(existing_path, "r", encoding="utf-8") as handle:
+            mapping = json.load(handle)
+        self.assertEqual(
+            mapping["batteries"],
+            [
+                {
+                    "key": "bat-heavy",
+                    "name": "Pack Heavy",
+                    "modelKeys": ["model-edge", "model-extra"],
+                    "labels": ["#3"],
+                },
+                {
+                    "key": "bat-light",
+                    "name": "Pack Light",
+                    "modelKey": "",
+                    "labels": [],
+                },
+            ],
+        )
+
     def test_update_overrides_pilots_and_creates_missing_output(self):
         backup_path = self.write_backup(base_backup())
         existing_path = self.write(
@@ -741,6 +789,21 @@ class BackupToMappingTest(unittest.TestCase):
                     "airfields": [],
                     "models": [],
                     "batteries": [],
+                }
+            ),
+            json.dumps(
+                {
+                    "defaultPilot": {"key": "pilot-default", "name": "Default"},
+                    "airfields": [],
+                    "models": [],
+                    "batteries": [
+                        {
+                            "key": "bat-heavy",
+                            "name": "Pack Heavy",
+                            "modelKeys": [1],
+                            "labels": [],
+                        }
+                    ],
                 }
             ),
         ]

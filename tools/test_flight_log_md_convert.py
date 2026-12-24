@@ -434,6 +434,158 @@ class ConverterTest(unittest.TestCase):
             "T-Rex 500XT\nUnknown Plane\n",
         )
 
+    def test_shared_battery_across_models_and_per_model_labels(self):
+        mapping = base_mapping()
+        mapping["models"].extend(
+            [
+                {"key": "model-hyper", "name": "HyperBipe", "aliases": []},
+                {"key": "model-mini", "name": "Mini Convergence", "aliases": []},
+                {"key": "model-other", "name": "Other Plane", "aliases": []},
+            ]
+        )
+        mapping["batteries"].extend(
+            [
+                {
+                    "key": "bat-shared",
+                    "name": "Shared Pack",
+                    "modelKeys": ["model-hyper", "model-mini"],
+                    "labels": ["#3"],
+                },
+                {
+                    "key": "bat-other",
+                    "name": "Other Pack",
+                    "modelKey": "model-other",
+                    "labels": ["#3"],
+                },
+            ]
+        )
+        content = "\n".join(
+            [
+                "## 2025-07-01",
+                "### Field Alpha",
+                "- 10:00 5min HyperBipe #3 - 336mAh",
+                "- 10:10 5min Mini Convergence #3 - 400mAh",
+                "- 10:20 5min Other Plane #3 - note",
+                "- 10:30 5min Mini Convergence #4",
+                "- 10:40 5min HyperBipe #3 #4",
+            ]
+        ) + "\n"
+        result, out_dir = self.convert(mapping, {"shared.md": content})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = self.read_csv(out_dir, "shared.csv")[1:]
+        self.assertEqual(
+            [unprotect(row[8]) for row in data],
+            ["336mAh", "400mAh", "note", "", ""],
+        )
+        self.assertEqual(
+            [json.loads(row[4]) for row in data],
+            [
+                ["bat-shared"],
+                ["bat-shared"],
+                ["bat-other"],
+                [],
+                ["bat-shared"],
+            ],
+        )
+        self.assertEqual(
+            [json.loads(row[14]) for row in data],
+            [
+                ["Shared Pack"],
+                ["Shared Pack"],
+                ["Other Pack"],
+                [],
+                ["Shared Pack"],
+            ],
+        )
+        self.assertEqual(
+            self.read_summary(out_dir, "unmapped.md"),
+            "# Unmapped names\n\n## Airfields\n\n## Models\n\n## Batteries\n\n"
+            "2025-07-01 HyperBipe #4\n"
+            "2025-07-01 Mini Convergence #4\n",
+        )
+
+    def test_duplicate_alias_error_reports_the_alias(self):
+        content = "\n".join(
+            [
+                "## 2025-07-01",
+                "### Field Alpha",
+                "- 10:00 5min Edge 540 - note",
+            ]
+        ) + "\n"
+        input_path = self.write("duplicate-alias.md", content)
+
+        duplicate_model = base_mapping()
+        duplicate_model["models"].append(
+            {"key": "model-duplicate", "name": "Edge", "aliases": []}
+        )
+        model_result = self.run_cli(
+            "--mapping",
+            self.write_mapping(duplicate_model, "duplicate-model.json"),
+            "--output-dir",
+            self.out,
+            input_path,
+        )
+        self.assert_fatal(model_result, self.out)
+        self.assertEqual(model_result.stderr, "error: duplicate model alias: Edge\n")
+
+        duplicate_battery = base_mapping()
+        duplicate_battery["batteries"][1]["labels"].append("Pack Heavy")
+        battery_result = self.run_cli(
+            "--mapping",
+            self.write_mapping(duplicate_battery, "duplicate-battery.json"),
+            "--output-dir",
+            self.out,
+            input_path,
+        )
+        self.assert_fatal(battery_result, self.out)
+        self.assertEqual(
+            battery_result.stderr,
+            "error: duplicate battery alias: Pack Heavy\n",
+        )
+
+    def test_unassigned_batteries_with_blank_model_key_are_ignored(self):
+        mapping = base_mapping()
+        mapping["batteries"].extend(
+            [
+                {
+                    "key": "bat-draft-empty",
+                    "name": "Pack Heavy",
+                    "modelKey": "",
+                    "labels": ["4S 2200 Heavy", "#3"],
+                },
+                {
+                    "key": "bat-draft-blank",
+                    "name": "Blank Pack",
+                    "modelKey": "   ",
+                    "labels": ["#4"],
+                },
+            ]
+        )
+        content = "\n".join(
+            [
+                "## 2025-07-01",
+                "### Field Alpha",
+                "- 10:00 5min Edge 540 - Pack Light",
+                "- 10:10 5min Edge 540 #3",
+                "- 10:20 5min Edge 540 #4",
+            ]
+        ) + "\n"
+        result, out_dir = self.convert(
+            mapping, {"unassigned.md": content}
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = self.read_csv(out_dir, "unassigned.csv")[1:]
+        self.assertEqual(
+            [json.loads(row[4]) for row in data],
+            [["bat-edge-light"], [], []],
+        )
+        self.assertEqual(
+            self.read_summary(out_dir, "unmapped.md"),
+            "# Unmapped names\n\n## Airfields\n\n## Models\n\n## Batteries\n\n"
+            "2025-07-01 Edge 540 #3\n"
+            "2025-07-01 Edge 540 #4\n",
+        )
+
     def test_model_battery_papa_and_event_details(self):
         content = "\n".join(
             [
@@ -933,6 +1085,27 @@ class ConverterTest(unittest.TestCase):
         unresolved_battery = base_mapping()
         unresolved_battery["batteries"][0]["modelKey"] = "missing-model"
         mapping_variants.append(unresolved_battery)
+
+        unresolved_shared_battery = base_mapping()
+        unresolved_shared_battery["batteries"][0].pop("modelKey")
+        unresolved_shared_battery["batteries"][0]["modelKeys"] = [
+            "model-edge",
+            "missing-model",
+        ]
+        mapping_variants.append(unresolved_shared_battery)
+
+        duplicate_battery_aliases = base_mapping()
+        duplicate_battery_aliases["batteries"][1]["labels"].append("pack heavy")
+        mapping_variants.append(duplicate_battery_aliases)
+
+        both_battery_model_forms = base_mapping()
+        both_battery_model_forms["batteries"][0]["modelKeys"] = ["model-edge"]
+        mapping_variants.append(both_battery_model_forms)
+
+        empty_battery_models = base_mapping()
+        empty_battery_models["batteries"][0].pop("modelKey")
+        empty_battery_models["batteries"][0]["modelKeys"] = []
+        mapping_variants.append(empty_battery_models)
 
         missing_properties = base_mapping()
         del missing_properties["defaultPilot"]

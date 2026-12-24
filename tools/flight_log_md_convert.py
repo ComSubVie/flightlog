@@ -100,7 +100,7 @@ class ModelEntry:
 class BatteryEntry:
     key: str
     name: str
-    model_key: str
+    model_keys: tuple
     aliases: tuple
 
 
@@ -218,19 +218,44 @@ def parse_model(entry):
 
 def parse_battery(entry, model_keys):
     obj = require_object(entry, "battery entry must be an object")
+    has_model_key = "modelKey" in obj
+    has_model_keys = "modelKeys" in obj
+    if has_model_key == has_model_keys:
+        raise ToolError("battery entry must have exactly one of modelKey or modelKeys")
+    if has_model_key:
+        raw_model_key = obj["modelKey"]
+        if not isinstance(raw_model_key, str):
+            raise ToolError("battery modelKey is invalid")
+        if not raw_model_key.strip():
+            return None
     message = "battery entry is missing required properties"
     key = require_key(require_property(obj, "key", message), "battery key is invalid")
     name = require_text(require_property(obj, "name", message), "battery name is invalid")
-    model_key = require_text(
-        require_property(obj, "modelKey", message), "battery modelKey is invalid"
-    )
-    if model_key not in model_keys:
-        raise ToolError("battery modelKey is unresolved")
+    if has_model_key:
+        model_key = require_text(raw_model_key, "battery modelKey is invalid")
+        if model_key not in model_keys:
+            raise ToolError("battery modelKey is unresolved")
+        parsed_model_keys = (model_key,)
+    else:
+        raw_model_keys = require_list(
+            obj["modelKeys"], "battery modelKeys must be a string array"
+        )
+        if not raw_model_keys:
+            raise ToolError("battery modelKeys must contain at least one model key")
+        parsed_model_keys = tuple(
+            require_text(item, "battery modelKeys must be a string array")
+            for item in raw_model_keys
+        )
+        if len(set(parsed_model_keys)) != len(parsed_model_keys):
+            raise ToolError("battery modelKeys must be unique")
+        for model_key in parsed_model_keys:
+            if model_key not in model_keys:
+                raise ToolError("battery modelKey is unresolved")
     labels = optional_alias_list(
         obj, "labels", "battery labels must be a string array"
     )
     return BatteryEntry(
-        key, name, model_key, tuple([normalize_space(name)] + labels)
+        key, name, parsed_model_keys, tuple([normalize_space(name)] + labels)
     )
 
 
@@ -248,8 +273,19 @@ def check_unique_aliases(entries, kind):
         for alias in entry.aliases:
             folded = alias.casefold()
             if folded in seen and seen[folded] != index:
-                raise ToolError("duplicate " + kind + " alias")
+                raise ToolError("duplicate " + kind + " alias: " + alias)
             seen[folded] = index
+
+
+def check_unique_battery_aliases(batteries):
+    seen = {}
+    for battery in batteries:
+        for model_key in battery.model_keys:
+            for alias in battery.aliases:
+                key = (model_key, alias.casefold())
+                if key in seen and seen[key] != battery.key:
+                    raise ToolError("duplicate battery alias: " + alias)
+                seen[key] = battery.key
 
 
 def parse_entry_list(root, property_name, parser, required):
@@ -294,14 +330,18 @@ def load_mapping(path):
     check_unique_aliases(airfields, "airfield")
     check_unique_aliases(models, "model")
     model_keys = {model.key for model in models}
-    batteries = parse_entry_list(
-        root,
-        "batteries",
-        lambda entry: parse_battery(entry, model_keys),
-        False,
-    )
+    batteries = [
+        battery
+        for battery in parse_entry_list(
+            root,
+            "batteries",
+            lambda entry: parse_battery(entry, model_keys),
+            False,
+        )
+        if battery is not None
+    ]
     check_unique_keys(batteries, "battery")
-    check_unique_aliases(batteries, "battery")
+    check_unique_battery_aliases(batteries)
 
     airfield_by_alias = {}
     for airfield in airfields:
@@ -316,9 +356,10 @@ def load_mapping(path):
 
     batteries_by_model = {}
     for battery in batteries:
-        group = batteries_by_model.setdefault(battery.model_key, [])
-        for alias in battery.aliases:
-            group.append((alias, alias.casefold(), battery))
+        for model_key in battery.model_keys:
+            group = batteries_by_model.setdefault(model_key, [])
+            for alias in battery.aliases:
+                group.append((alias, alias.casefold(), battery))
     for group in batteries_by_model.values():
         group.sort(key=lambda item: (-len(item[0]), item[1], item[2].key))
 
