@@ -11748,6 +11748,10 @@ async function readStatisticsPage(cdp) {
           svgDescription: norm(document.getElementById(labelledBy[1] ?? "")?.textContent),
           legendLabel: legend?.getAttribute("aria-label") ?? null,
           legendText: norm(legend?.textContent),
+          legendItems: legend
+            ? [...legend.querySelectorAll(".chart-legend-item")].map((item) =>
+                norm(item.querySelector("span:not(.legend-marker)")?.textContent))
+            : [],
           summary: norm(figure.querySelector("details summary")?.textContent),
           tableLabel: table?.getAttribute("aria-label") ?? null,
           tableCaption: norm(table?.querySelector("caption")?.textContent),
@@ -11824,6 +11828,19 @@ function statisticsParitySnapshot(state) {
     charts: state.charts,
     tables: rest,
   };
+}
+
+async function assertSingleStatisticsRequest(browser, startSequence, signal, label) {
+  await waitForNoNewApiRequests(browser, startSequence, signal,
+    `${label} statistics requests did not settle.`, 500);
+  const requests = browser.apiEvents.filter((event) => event.type === "request"
+    && event.pathname === "/api/flight-statistics" && event.method === "GET"
+    && event.sequence > startSequence);
+  if (requests.length !== 1) {
+    throw new Error(
+      `${label} sent ${requests.length} GET /api/flight-statistics requests instead of exactly one: ${JSON.stringify(requests)}.`,
+    );
+  }
 }
 
 async function waitForStatisticsState(cdp, predicate, signal, message, timeout = 15_000) {
@@ -11907,9 +11924,8 @@ async function verifyStatisticsRole({
     if (chart.svgTitle !== chart.title) fail(`${role} chart SVG title mismatch: ${JSON.stringify(chart)}.`);
     if (!chart.svgDescription) fail(`${role} chart SVG description missing: ${JSON.stringify(chart)}.`);
     if (chart.legendLabel !== `Legend for ${chart.title}`) fail(`${role} chart legend label mismatch: ${JSON.stringify(chart)}.`);
-    if (!chart.legendText.includes(STATISTICS_CHART_LEGENDS[chart.title] ?? "")) {
-      fail(`${role} chart legend text mismatch: ${JSON.stringify(chart)}.`);
-    }
+    assertEqualJson(chart.legendItems, [STATISTICS_CHART_LEGENDS[chart.title] ?? ""],
+      `${role} chart legend items for ${chart.title}`);
     if (chart.summary !== `Show data table for ${chart.title}`) fail(`${role} chart details summary mismatch: ${JSON.stringify(chart)}.`);
     if (chart.tableLabel !== `${chart.title} data table`) fail(`${role} chart table label mismatch: ${JSON.stringify(chart)}.`);
     if (chart.tableCaption !== `${chart.title} data`) fail(`${role} chart table caption mismatch: ${JSON.stringify(chart)}.`);
@@ -12009,6 +12025,42 @@ async function verifyStatisticsRole({
   if (state.tables["Top pilots"][0][1] !== fixture.pilotA.name || state.tables["Top models"][0][1] !== fixture.modelA.name) {
     fail(`${role} statistics Apply did not filter the pilot and model rankings: ${JSON.stringify(state.tables["Top pilots"])}.`);
   }
+  await assertSingleStatisticsRequest(browser, applyStart, signal, `${role} statistics Apply`);
+
+  const enterStart = browser.apiEventSequence;
+  await selectOption(cdp, "#statistics-pilot", fixture.pilotB.name, signal, { exact: true });
+  await focusControlByKeyboard(
+    cdp,
+    (focus) => focus?.tagName === "INPUT" && focus?.id === "statistics-from-date",
+    `${role} statistics from-date input`,
+    signal,
+  );
+  await pressBrowserKey(cdp, "Enter", 13);
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.pathname === "/api/flight-statistics"
+      && event.method === "GET" && event.status === 200
+      && event.startedAtSequence > enterStart
+      && event.query.pilotId === String(fixture.pilotB.id)
+      && event.query.fromDate === "2031-01-01"
+      && event.query.toDate === "2031-12-31",
+    signal,
+    `${role} statistics Enter submission request did not complete with pilotId=${fixture.pilotB.id}.`,
+  );
+  state = await waitForStatisticsState(
+    cdp,
+    (current) => !current.loading
+      && new URLSearchParams(current.search).get("pilotId") === String(fixture.pilotB.id)
+      && new URLSearchParams(current.search).get("fromDate") === "2031-01-01"
+      && new URLSearchParams(current.search).get("toDate") === "2031-12-31"
+      && current.metrics.Flights === "1"
+      && current.metrics["Total flight time"] === statisticsDuration(1200)
+      && current.tables["Top pilots"]?.length === 1
+      && current.tables["Top pilots"][0][1] === fixture.pilotB.name,
+    signal,
+    `${role} statistics Enter submission did not update the URL query, request, and rendered totals.`,
+  );
+  await assertSingleStatisticsRequest(browser, enterStart, signal, `${role} statistics Enter submission`);
 
   const resetStart = browser.apiEventSequence;
   await clickText(cdp, "Reset filters", {
@@ -12030,6 +12082,7 @@ async function verifyStatisticsRole({
     signal,
     `${role} statistics Reset filters did not restore the defaults and clear the query.`,
   );
+  await assertSingleStatisticsRequest(browser, resetStart, signal, `${role} statistics Reset filters`);
 
   const invalidStart = browser.apiEventSequence;
   await setValue(cdp, "#statistics-from-date", "2031-03-01");

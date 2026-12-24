@@ -279,6 +279,7 @@ import {
   monthLabel,
   rankingName,
   rankingRows,
+  shareInflightStatistics,
   sortRankings,
   topRankings,
   utcMonthLabel,
@@ -335,9 +336,19 @@ function buildParams(): Record<string, string> {
   return params
 }
 
+function sameParams(left: Record<string, string>, right: Record<string, string>): boolean {
+  const leftKeys = Object.keys(left)
+  return leftKeys.length === Object.keys(right).length
+    && leftKeys.every((key) => left[key] === right[key])
+}
+
 function asQuery(params: Record<string, string>): FlightStatisticsQuery {
   // Route text that is not a valid number or date is sent unchanged so the server returns its standard 400.
   return params as unknown as FlightStatisticsQuery
+}
+
+function statisticsKey(params: Record<string, string>): string {
+  return FILTER_KEYS.map((key) => `${key}=${params[key] ?? ''}`).join('&')
 }
 
 async function loadStatistics(params: Record<string, string>): Promise<void> {
@@ -347,8 +358,20 @@ async function loadStatistics(params: Record<string, string>): Promise<void> {
   busy.value = true
   error.value = ''
   statistics.value = null
+  // The layout remounts this view for a changed route query, so share an in-flight request for the same filters.
+  let request: Promise<FlightStatisticsResponse>
   try {
-    const result = await flightlogApi.statistics.get(asQuery(params))
+    request = shareInflightStatistics(router, statisticsKey(params),
+      () => flightlogApi.statistics.get(asQuery(params)))
+  } catch (cause) {
+    if (isCurrent()) {
+      error.value = cause instanceof ApiError ? cause.message : 'Unable to load flight statistics.'
+      busy.value = false
+    }
+    return
+  }
+  try {
+    const result = await request
     if (!isCurrent()) return
     statistics.value = result
   } catch (cause) {
@@ -473,7 +496,10 @@ onBeforeUnmount(() => {
 
 watch(() => route.query, (query) => {
   if (query === undefined) return
-  void loadStatistics(routeParams())
+  const params = routeParams()
+  // Apply and Reset filters load directly, so skip the route watcher's duplicate load for the same active filters.
+  if (sameParams(params, lastParams)) return
+  void loadStatistics(params)
 }, { deep: true })
 </script>
 

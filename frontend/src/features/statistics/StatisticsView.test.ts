@@ -4,25 +4,29 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../api/client'
 import type { FlightStatisticsResponse } from '../../api/types'
 
-const mocks = vi.hoisted(() => ({
-  statistics: vi.fn(),
-  listPilots: vi.fn(),
-  listModels: vi.fn(),
-  listAirfields: vi.fn(),
-  listBatteries: vi.fn(),
-  listFlights: vi.fn(),
-  createFlight: vi.fn(),
-  replace: vi.fn(),
-  role: 'ADMIN',
-  route: { name: 'statistics', query: {} as Record<string, string | string[] | undefined> },
-}))
+const mocks = vi.hoisted(() => {
+  const replace = vi.fn()
+  return {
+    statistics: vi.fn(),
+    listPilots: vi.fn(),
+    listModels: vi.fn(),
+    listAirfields: vi.fn(),
+    listBatteries: vi.fn(),
+    listFlights: vi.fn(),
+    createFlight: vi.fn(),
+    replace,
+    router: { replace },
+    role: 'ADMIN',
+    route: { name: 'statistics', query: {} as Record<string, string | string[] | undefined> },
+  }
+})
 
 vi.mock('vue-router', async (importOriginal) => {
   const actual = await importOriginal<typeof import('vue-router')>()
   return {
     ...actual,
     useRoute: () => mocks.route,
-    useRouter: () => ({ replace: mocks.replace }),
+    useRouter: () => mocks.router,
   }
 })
 
@@ -67,6 +71,16 @@ const CHART_TITLES = [
 ] as const
 
 const SECTION_TITLES = Object.values(FLIGHT_STATISTICS_SECTION_TITLES)
+
+const EXPECTED_CHART_LEGENDS: Record<string, string[]> = {
+  'Flight calendar heatmap': ['Flights per day'],
+  'Monthly flights': ['Flights'],
+  'Monthly flight hours': ['Flight hours'],
+  'Flight duration distribution': ['Flights'],
+  'Flights by weekday': ['Flights'],
+  'Flights by hour of day': ['Flights'],
+  'Flights by month': ['Flights'],
+}
 
 function pageOf<T>(content: T[], totalPages = 1, number = 0) {
   return {
@@ -283,7 +297,10 @@ beforeEach(() => {
   mocks.route = reactive({ name: 'statistics', query: {} })
   setupReferences()
   mocks.statistics.mockResolvedValue(statisticsFixture())
-  mocks.replace.mockResolvedValue(undefined)
+  mocks.replace.mockImplementation((location: { query?: Record<string, string | string[] | undefined> }) => {
+    mocks.route.query = { ...(location.query ?? {}) }
+    return Promise.resolve()
+  })
 })
 
 afterEach(() => {
@@ -325,7 +342,10 @@ describe('StatisticsView role parity and content', () => {
       const figure = chartFigure(wrapper, title)
       expect(figure.get('figcaption').text()).toBe(title)
       expect(figure.get('.chart-legend').attributes('aria-label')).toBe(`Legend for ${title}`)
-      expect(figure.get('.chart-legend').text().trim().length).toBeGreaterThan(0)
+      const legendItems = figure.findAll('.chart-legend .chart-legend-item')
+      expect(legendItems.map((item) => item.attributes('data-series'))).toEqual(EXPECTED_CHART_LEGENDS[title])
+      expect(legendItems.map((item) => item.get('span:not(.legend-marker)').text()))
+        .toEqual(EXPECTED_CHART_LEGENDS[title])
       const svg = figure.get('svg')
       expect(svg.attributes('role')).toBe('img')
       const labelledBy = (svg.attributes('aria-labelledby') ?? '').split(' ')
@@ -448,7 +468,7 @@ describe('StatisticsView role parity and content', () => {
 })
 
 describe('StatisticsView filters and URL query', () => {
-  it('applies nonblank filters on submit and Enter and saves them to the route query', async () => {
+  it('applies nonblank filters on form submit and saves them to the route query', async () => {
     const wrapper = await mountView()
     await wrapper.get('#statistics-pilot').setValue('2')
     await wrapper.get('#statistics-from-date').setValue('2025-01-01')
@@ -476,6 +496,58 @@ describe('StatisticsView filters and URL query', () => {
     expect(mocks.replace).toHaveBeenLastCalledWith({ query: { modelId: '4', toDate: '2025-01-02' } })
     expect(mocks.statistics).toHaveBeenLastCalledWith({ modelId: '4', toDate: '2025-01-02' })
     expect(mocks.listPilots).toHaveBeenCalledTimes(2)
+  })
+
+  it('sends one statistics request per Apply and Reset when the route query actually updates', async () => {
+    const wrapper = await mountView()
+    expect(mocks.statistics).toHaveBeenCalledTimes(1)
+    expect(mocks.statistics).toHaveBeenCalledWith({})
+
+    mocks.statistics.mockClear()
+    await wrapper.get('#statistics-pilot').setValue('2')
+    await wrapper.get('form[aria-label="Filter statistics"]').trigger('submit')
+    await flushPromises()
+    expect(mocks.route.query).toEqual({ pilotId: '2' })
+    expect(mocks.statistics).toHaveBeenCalledTimes(1)
+    expect(mocks.statistics).toHaveBeenCalledWith({ pilotId: '2' })
+
+    mocks.statistics.mockClear()
+    await wrapper.findAll('button').find((button) => button.text() === 'Reset filters')!.trigger('click')
+    await flushPromises()
+    expect(mocks.route.query).toEqual({})
+    expect(mocks.statistics).toHaveBeenCalledTimes(1)
+    expect(mocks.statistics).toHaveBeenCalledWith({})
+
+    mocks.statistics.mockClear()
+    await wrapper.get('form[aria-label="Filter statistics"]').trigger('submit')
+    await flushPromises()
+    expect(mocks.statistics).toHaveBeenCalledTimes(1)
+    expect(mocks.statistics).toHaveBeenCalledWith({})
+  })
+
+  it('shares the in-flight statistics request when a route query change remounts the view', async () => {
+    mocks.statistics.mockReturnValueOnce(deferred<FlightStatisticsResponse>().promise)
+    const first = mount(StatisticsView)
+    await flushPromises()
+    mocks.statistics.mockClear()
+
+    const applyPending = deferred<FlightStatisticsResponse>()
+    mocks.statistics.mockReturnValueOnce(applyPending.promise)
+    await first.get('#statistics-pilot').setValue('2')
+    await first.get('form[aria-label="Filter statistics"]').trigger('submit')
+    await flushPromises()
+    expect(mocks.route.query).toEqual({ pilotId: '2' })
+    expect(mocks.statistics).toHaveBeenCalledTimes(1)
+    expect(mocks.statistics).toHaveBeenCalledWith({ pilotId: '2' })
+
+    first.unmount()
+    const second = await mountView()
+    expect(mocks.statistics).toHaveBeenCalledTimes(1)
+
+    applyPending.resolve(zeroStatistics())
+    await flushPromises()
+    expect(metricValue(second, 'Flights')).toBe('0')
+    expect(second.find('.statistics-loading').exists()).toBe(false)
   })
 
   it('restores string route query values, ignores blanks and arrays, and sends invalid text', async () => {
@@ -654,6 +726,65 @@ describe('StatisticsView stale response handling', () => {
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(wrapper.findAll('h2')).toHaveLength(7)
     expect(metricValue(wrapper, 'Flights')).toBe('0')
+  })
+
+  it('ignores superseded results and errors that arrive after the newer request has settled', async () => {
+    let current = deferred<FlightStatisticsResponse>()
+    mocks.statistics.mockImplementation(() => current.promise)
+    const wrapper = await mountView()
+    const first = current
+
+    current = deferred<FlightStatisticsResponse>()
+    const second = current
+    await wrapper.get('#statistics-pilot').setValue('2')
+    await wrapper.get('form[aria-label="Filter statistics"]').trigger('submit')
+    await flushPromises()
+    second.resolve(zeroStatistics())
+    await flushPromises()
+    expect(wrapper.find('.statistics-loading').exists()).toBe(false)
+    expect(metricValue(wrapper, 'Flights')).toBe('0')
+    first.resolve(statisticsFixture())
+    await flushPromises()
+    expect(metricValue(wrapper, 'Flights')).toBe('0')
+    expect(wrapper.find('.statistics-loading').exists()).toBe(false)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+
+    current = deferred<FlightStatisticsResponse>()
+    const third = current
+    await wrapper.get('#statistics-model').setValue('3')
+    await wrapper.get('form[aria-label="Filter statistics"]').trigger('submit')
+    await flushPromises()
+    current = deferred<FlightStatisticsResponse>()
+    const fourth = current
+    await wrapper.findAll('button').find((button) => button.text() === 'Reset filters')!.trigger('click')
+    await flushPromises()
+    fourth.resolve(statisticsFixture())
+    await flushPromises()
+    expect(metricValue(wrapper, 'Flights')).toBe('11')
+    third.reject(new ApiError(400, 'Late stale failure'))
+    await flushPromises()
+    expect(metricValue(wrapper, 'Flights')).toBe('11')
+    expect(wrapper.find('.statistics-loading').exists()).toBe(false)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+
+    current = deferred<FlightStatisticsResponse>()
+    const fifth = current
+    await wrapper.get('#statistics-pilot').setValue('1')
+    await wrapper.get('form[aria-label="Filter statistics"]').trigger('submit')
+    await flushPromises()
+    current = deferred<FlightStatisticsResponse>()
+    const sixth = current
+    mocks.route.query = { modelId: '4' }
+    await flushPromises()
+    expect(mocks.statistics).toHaveBeenLastCalledWith({ modelId: '4' })
+    sixth.resolve(zeroStatistics())
+    await flushPromises()
+    expect(metricValue(wrapper, 'Flights')).toBe('0')
+    fifth.resolve(statisticsFixture())
+    await flushPromises()
+    expect(metricValue(wrapper, 'Flights')).toBe('0')
+    expect(wrapper.find('.statistics-loading').exists()).toBe(false)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
 
   it('ignores completions after unmount', async () => {

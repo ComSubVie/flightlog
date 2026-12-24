@@ -2055,6 +2055,36 @@ describe('generated response contract types', () => {
       airfieldId: 3, name: 'Field', flights: 1, totalDurationSeconds: 60,
     })).toBe(true)
 
+    const schemaInstances: Record<string, Record<string, unknown>> = {
+      FlightStatisticsResponse: valid,
+      FlightStatisticsSummaryResponse: valid.summary,
+      FlightStatisticsTimelineResponse: valid.timeline,
+      FlightStatisticsDayResponse: valid.timeline.daily[0],
+      FlightStatisticsMonthResponse: valid.timeline.monthly[0],
+      FlightStatisticsDurationDistributionResponse: valid.durationDistribution,
+      FlightStatisticsDurationBucketResponse: valid.durationDistribution.histogram[0],
+      FlightStatisticsTimePatternsResponse: valid.timePatterns,
+      FlightStatisticsPeriodResponse: valid.timePatterns.weekdays[0],
+      FlightStatisticsRankingsResponse: valid.rankings,
+      FlightStatisticsRankingResponse: valid.rankings.pilots[0],
+      FlightStatisticsAirfieldRankingResponse: validAirfield,
+      FlightStatisticsBatteryUsageResponse: valid.batteryUsage,
+      FlightStatisticsBatteryResponse: valid.batteryUsage.batteries[0],
+      FlightStatisticsYearOverYearResponse: valid.yearOverYear,
+      FlightStatisticsYearResponse: valid.yearOverYear.years[0],
+    }
+    for (const [schemaName, properties] of Object.entries(expectedProperties)) {
+      const validate = validateComponent(schemaName)
+      const instance = schemaInstances[schemaName]
+      expect(validate(instance), schemaName + ' valid instance').toBe(true)
+      const nullable = new Set(expectedNullable[schemaName] ?? [])
+      for (const field of properties) {
+        if (nullable.has(field)) continue
+        expect(validate({ ...instance, [field]: null }), `${schemaName}.${field} must reject explicit null`)
+          .toBe(false)
+      }
+    }
+
     const invalid: Array<[string, unknown]> = [
       ['missing summary', { ...valid, summary: undefined }],
       ['missing yearOverYear', { ...valid, yearOverYear: undefined }],

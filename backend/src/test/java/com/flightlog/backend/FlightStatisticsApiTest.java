@@ -448,16 +448,25 @@ class FlightStatisticsApiTest {
                 assertIntegral(airfields.path(1).path("airfieldId"), airfieldIds[4], "VIEWER public id");
             }
             if (!role.equals("ADMIN")) {
-                assertFalse(body.contains(airfieldNames[5]), role + " body must not leak hidden airfield name");
-                assertFalse(body.contains("48.6"), role + " body must not leak hidden latitude");
-                assertFalse(body.contains("15.7"), role + " body must not leak hidden longitude");
-                assertNoHiddenIdentity(response, Set.of(airfieldIds[5]), Set.of(airfieldNames[5]),
-                        role + " hidden identity scan");
-            }
-            if (role.equals("VIEWER")) {
-                assertFalse(body.contains(airfieldNames[6]), "VIEWER body must not leak shared private name");
-                assertNoHiddenIdentity(response, Set.of(airfieldIds[6]), Set.of(airfieldNames[6]),
-                        "VIEWER shared private identity scan");
+                boolean viewer = role.equals("VIEWER");
+                Set<Long> hiddenIds = viewer
+                        ? Set.of(airfieldIds[5], airfieldIds[6]) : Set.of(airfieldIds[5]);
+                Set<String> hiddenNames = viewer
+                        ? Set.of(airfieldNames[5], airfieldNames[6]) : Set.of(airfieldNames[5]);
+                List<String> hiddenCoordinates = viewer
+                        ? List.of("48.6", "15.7", "48.7", "15.8") : List.of("48.6", "15.7");
+                for (String hiddenName : hiddenNames) {
+                    assertFalse(body.contains(hiddenName), role + " body must not leak hidden airfield name");
+                }
+                for (String coordinate : hiddenCoordinates) {
+                    assertFalse(body.contains(coordinate),
+                            role + " body must not leak hidden airfield coordinate " + coordinate);
+                }
+                for (Long hiddenId : hiddenIds) {
+                    assertFalse(body.contains("/api/airfields/" + hiddenId),
+                            role + " body must not leak hidden airfield link");
+                }
+                assertNoHiddenIdentity(response, hiddenIds, hiddenNames, role + " hidden identity scan");
             }
         }
 

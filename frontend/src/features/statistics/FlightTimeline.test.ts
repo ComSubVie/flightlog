@@ -37,7 +37,9 @@ function assertChartFigure(wrapper: ReturnType<typeof mountTimeline>, title: str
 
   const legendList = figure.get('.chart-legend')
   expect(legendList.attributes('aria-label')).toBe(`Legend for ${title}`)
-  expect(legendList.text()).toContain(legend)
+  const legendItems = legendList.findAll('.chart-legend-item')
+  expect(legendItems.map((item) => item.attributes('data-series'))).toEqual([legend])
+  expect(legendItems.map((item) => item.get('span:not(.legend-marker)').text())).toEqual([legend])
 
   const svg = figure.get('svg')
   expect(svg.attributes('role')).toBe('img')

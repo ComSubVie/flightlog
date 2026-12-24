@@ -90,7 +90,7 @@ import {
 
 const props = defineProps<{ timeline: StatisticsTimeline }>()
 
-const HEATMAP_FILLS = ['#edf0ec', '#d7e2d6', '#a9c0ad', '#6e8f77', '#2f4637']
+const HEATMAP_FILLS = ['#edf0ec', '#d4e0d2', '#98c17c', '#527360', '#2f4637']
 
 const uid = useId()
 const titleId = `flight-timeline-title-${uid}`
