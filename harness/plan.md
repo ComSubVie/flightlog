@@ -50,7 +50,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Bug-T22](tickets/done/Bug-T22.md) | done | Constrain the flight-import preview mode to merge or replace | 2026-12-21 | 7780730 |
 | [Bug-T23](tickets/done/Bug-T23.md) | done | Include the battery-import pilot-ID bounds in OpenAPI | 2026-12-21 | 9220424 |
 | [Bug-T24](tickets/done/Bug-T24.md) | done | Use Rotor diameter for helicopter size | 2026-12-23 | 11382374 |
-| [Bug-T25](tickets/done/Bug-T25.md) | done | Include model and pilot names in flight-import association errors | 2026-12-24 |  |
+| [Bug-T25](tickets/done/Bug-T25.md) | done | Include model and pilot names in flight-import association errors | 2026-12-24 | 6968184 |
 
 ### Development
 
@@ -243,9 +243,9 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 
 | Group         | Recorded tickets | Tokens     |
 | ------------- | ---------------- | ---------- |
-| Bugs          | 8                | 138908269  |
+| Bugs          | 9                | 145876453  |
 | Development   | 18               | 315310589  |
 | Features      | 16               | 1130354502 |
 | Optimizations | 3                | 52345683   |
 | Agents        | 31               | 491240229  |
-| Total         | 76               | 2128159272 |
+| Total         | 77               | 2135127456 |
