@@ -5,6 +5,7 @@ import com.flightlog.backend.common.engagement.EntityType;
 import com.flightlog.backend.common.web.ApiException;
 import com.flightlog.backend.common.web.PageParameters;
 import com.flightlog.backend.common.web.PageResponse;
+import com.flightlog.backend.flight.FlightRepository;
 import com.flightlog.backend.security.AccessPolicy;
 import com.flightlog.backend.user.UserAccount;
 import com.flightlog.backend.user.UserAccountRepository;
@@ -21,13 +22,15 @@ import org.springframework.transaction.annotation.Transactional;
 public class PilotService {
     private final PilotRepository pilotRepository;
     private final UserAccountRepository userRepository;
+    private final FlightRepository flightRepository;
     private final AccessPolicy accessPolicy;
     private final AuditService auditService;
 
     public PilotService(PilotRepository pilotRepository, UserAccountRepository userRepository,
-            AccessPolicy accessPolicy, AuditService auditService) {
+            FlightRepository flightRepository, AccessPolicy accessPolicy, AuditService auditService) {
         this.pilotRepository = pilotRepository;
         this.userRepository = userRepository;
+        this.flightRepository = flightRepository;
         this.accessPolicy = accessPolicy;
         this.auditService = auditService;
     }
@@ -43,7 +46,7 @@ public class PilotService {
         }
         pilot = pilotRepository.save(pilot);
         auditService.record(EntityType.PILOT, pilot.getId(), "PILOT_CREATED", "Pilot profile created");
-        return PilotResponse.from(pilot);
+        return toResponse(pilot);
     }
 
     @Transactional(readOnly = true)
@@ -54,13 +57,20 @@ public class PilotService {
         var ids = pilots.getContent().stream().map(Pilot::getId).toList();
         Map<Long, Pilot> withManagers = pilotRepository.findWithManagersByIdIn(ids).stream()
             .collect(Collectors.toMap(Pilot::getId, Function.identity()));
-        return PageResponse.from(pilots.map(pilot -> withManagers.get(pilot.getId())), PilotResponse::from);
+        var totals = ids.isEmpty() ? null : flightRepository.summarizeFlightsByPilotIds(ids);
+        return PageResponse.from(pilots.map(pilot -> withManagers.get(pilot.getId())), pilot -> {
+            var row = totals == null ? null : totals.stream()
+                .filter(candidate -> ((Number) candidate[0]).longValue() == pilot.getId())
+                .findFirst().orElse(null);
+            return row == null ? PilotResponse.from(pilot, 0, 0)
+                : PilotResponse.from(pilot, number(row[1]), number(row[2]));
+        });
     }
 
     @Transactional(readOnly = true)
     @PreAuthorize("isAuthenticated()")
     public PilotResponse get(Long id) {
-        return PilotResponse.from(findPilot(id));
+        return toResponse(findPilot(id));
     }
 
     @Transactional
@@ -70,7 +80,7 @@ public class PilotService {
         checkRegistration(request.registration(), id);
         pilot.update(request.name(), request.description(), request.registration());
         auditService.record(EntityType.PILOT, id, "PILOT_UPDATED", "Pilot profile updated");
-        return PilotResponse.from(pilot);
+        return toResponse(pilot);
     }
 
     @Transactional
@@ -84,7 +94,7 @@ public class PilotService {
         }
         pilot.getManagers().add(manager);
         auditService.record(EntityType.PILOT, pilotId, "MANAGER_ADDED", "Manager " + manager.getUsername() + " added");
-        return PilotResponse.from(pilot);
+        return toResponse(pilot);
     }
 
     @Transactional
@@ -95,7 +105,20 @@ public class PilotService {
                 .orElseThrow(() -> ApiException.notFound("User not found"));
         pilot.getManagers().removeIf(assigned -> assigned.getId().equals(userId));
         auditService.record(EntityType.PILOT, pilotId, "MANAGER_REMOVED", "Manager " + manager.getUsername() + " removed");
-        return PilotResponse.from(pilot);
+        return toResponse(pilot);
+    }
+
+    PilotResponse toResponse(Pilot pilot) {
+        var totals = flightRepository.summarizeFlightsByPilotId(pilot.getId());
+        if (totals.isEmpty()) {
+            return PilotResponse.from(pilot, 0, 0);
+        }
+        var row = totals.get(0);
+        return PilotResponse.from(pilot, number(row[0]), number(row[1]));
+    }
+
+    private static long number(Object value) {
+        return value instanceof Number number ? number.longValue() : 0L;
     }
 
     Pilot findPilot(Long id) {

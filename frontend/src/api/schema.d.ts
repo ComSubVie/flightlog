@@ -845,6 +845,16 @@ export interface components {
             registration: string | null;
             managerIds: number[];
             imageUrl: string;
+            /**
+             * Format: int64
+             * @description Total number of recorded flights for this pilot; 0 when none exist.
+             */
+            flightCount: number;
+            /**
+             * Format: int64
+             * @description Sum of durationSeconds across all recorded flights for this pilot; 0 when none exist.
+             */
+            totalDurationSeconds: number;
         };
         /** @description Optional inclusive battery-combination guide; it is advisory, never overrides resource eligibility or authorization, and an unknown selected weight makes the full weight check unknown. For each of cells, capacity, and combined weight, when both minimum and maximum are supplied, the minimum must not exceed the maximum. */
         BatteryCompatibilityRequest: {
@@ -942,6 +952,16 @@ export interface components {
             sourceUrl: string | null;
             /** @description Trimmed free-text notes, or null when not recorded. */
             notes: string | null;
+            /**
+             * Format: int64
+             * @description Total number of recorded flights for this model; 0 when none exist.
+             */
+            flightCount: number;
+            /**
+             * Format: int64
+             * @description Sum of durationSeconds across all recorded flights for this model; 0 when none exist.
+             */
+            totalDurationSeconds: number;
         };
         MaintenanceRequest: {
             /** Format: date */

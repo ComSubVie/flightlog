@@ -1225,3 +1225,122 @@ describe('models register filter', () => {
     })
   })
 })
+
+describe('pilot and model flight count registers', () => {
+  const flightRequestMocks = () => [
+    mocks.listFlights, mocks.health, mocks.listFlightReferences,
+    mocks.exportFlights, mocks.previewFlightImport, mocks.importFlightHistory,
+  ]
+  const counts = [0, 1, 3, 761]
+
+  it('renders FLIGHTS after MANAGERS for every pilot role with exact counts and no flight requests', async () => {
+    for (const role of ['ADMIN', 'PILOT', 'VIEWER'] as const) {
+      mocks.role = role
+      flightRequestMocks().forEach((mock) => mock.mockClear())
+      route.meta.resource = 'pilots'
+      route.fullPath = '/pilots'
+      mocks.listPilots.mockResolvedValue({
+        ...emptyPage,
+        content: counts.map((flightCount, index) => ({
+          id: 100 + index, name: `Flight count pilot ${index}`, description: null, registration: null,
+          managerIds: [], imageUrl: `/api/pilots/${100 + index}/image`, flightCount,
+          totalDurationSeconds: flightCount * 60,
+        })),
+        totalElements: counts.length,
+        totalPages: 1,
+      })
+      const wrapper = trackedMount()
+      await flushPromises()
+      const headers = wrapper.findAll('.data-table thead th').map((header) => header.text())
+      expect(headers, role).toEqual(['PILOT', 'REGISTRATION', 'MANAGERS', 'FLIGHTS', 'Open record'])
+      const rows = wrapper.findAll('.data-table tbody tr')
+      expect(rows, role).toHaveLength(counts.length)
+      expect(rows.map((row) => row.findAll('td')[headers.indexOf('FLIGHTS')].text()), role)
+        .toEqual(['0', '1', '3', '761'])
+      for (const mock of flightRequestMocks()) expect(mock, role).not.toHaveBeenCalled()
+      wrapper.unmount()
+      mounted.splice(mounted.indexOf(wrapper), 1)
+    }
+    mocks.role = 'ADMIN'
+  })
+
+  it('renders FLIGHTS after STATUS for every model role with exact counts and no flight requests', async () => {
+    for (const role of ['ADMIN', 'PILOT', 'VIEWER'] as const) {
+      mocks.role = role
+      flightRequestMocks().forEach((mock) => mock.mockClear())
+      route.meta.resource = 'models'
+      route.fullPath = '/models'
+      mocks.listModels.mockResolvedValue(modelRegisterPage(counts.map((flightCount, index) =>
+        modelRegisterRow({
+          id: 200 + index, name: `Flight count model ${index}`, flightCount,
+          totalDurationSeconds: flightCount * 60,
+        })), counts.length, 1))
+      const wrapper = trackedMount()
+      await flushPromises()
+      const headers = wrapper.findAll('.data-table thead th').map((header) => header.text())
+      expect(headers, role).toEqual([
+        'MODEL', 'TYPE', 'PILOTS', 'BUILD DATE', 'STATUS', 'FLIGHTS', 'Open record',
+      ])
+      const rows = wrapper.findAll('.data-table tbody tr')
+      expect(rows, role).toHaveLength(counts.length)
+      expect(rows.map((row) => row.findAll('td')[headers.indexOf('FLIGHTS')].text()), role)
+        .toEqual(['0', '1', '3', '761'])
+      for (const mock of flightRequestMocks()) expect(mock, role).not.toHaveBeenCalled()
+      wrapper.unmount()
+      mounted.splice(mounted.indexOf(wrapper), 1)
+    }
+    mocks.role = 'ADMIN'
+  })
+
+  it('keeps FLIGHTS out of other registers and the battery Health view', async () => {
+    route.meta.resource = 'airfields'
+    route.fullPath = '/airfields'
+    mocks.listAirfields.mockResolvedValue({
+      ...emptyPage,
+      content: [{
+        id: 5, name: 'No flight count field', latitude: 12, longitude: 34, elevationMeters: null,
+        types: ['CONVENTIONAL'], visibility: 'PUBLIC', websiteUrl: null, madbId: null,
+      }],
+      totalElements: 1,
+      totalPages: 1,
+    })
+    let wrapper = trackedMount()
+    await flushPromises()
+    expect(wrapper.findAll('.data-table thead th').map((header) => header.text())).not.toContain('FLIGHTS')
+    wrapper.unmount()
+    mounted.splice(mounted.indexOf(wrapper), 1)
+
+    route.meta.resource = 'flights'
+    route.fullPath = '/flights'
+    mocks.listFlights.mockResolvedValue({
+      ...emptyPage,
+      content: [{
+        id: 6, pilotId: 7, modelId: 9, airfieldId: 5, takeoffAt: '2026-01-02T10:00:00Z',
+        durationSeconds: 60, takeoffLandingCount: 1, batteryIds: [],
+        modelImageUrl: '/api/models/9/image',
+      }],
+      totalElements: 1,
+      totalPages: 1,
+    })
+    wrapper = trackedMount()
+    await flushPromises()
+    expect(wrapper.findAll('.data-table thead th').map((header) => header.text())).not.toContain('FLIGHTS')
+    wrapper.unmount()
+    mounted.splice(mounted.indexOf(wrapper), 1)
+
+    route.meta.resource = 'batteries'
+    route.fullPath = '/batteries'
+    mocks.listBatteries.mockResolvedValue(batteryPage())
+    wrapper = trackedMount()
+    await flushPromises()
+    expect(wrapper.findAll('.data-table thead th').map((header) => header.text())).not.toContain('FLIGHTS')
+    const healthButton = wrapper.findAll('.battery-view-controls button')
+      .find((button) => button.text() === 'Health')!
+    await healthButton.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.battery-health').exists()).toBe(true)
+    expect(wrapper.findAll('th').map((header) => header.text())).not.toContain('FLIGHTS')
+    wrapper.unmount()
+    mounted.splice(mounted.indexOf(wrapper), 1)
+  })
+})

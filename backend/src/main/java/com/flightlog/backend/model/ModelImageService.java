@@ -34,7 +34,7 @@ public class ModelImageService {
         imageRepository.findByModelId(id).ifPresentOrElse(image -> image.setContent(normalized),
                 () -> imageRepository.save(new ModelImage(model, normalized)));
         auditService.record(EntityType.MODEL, id, "MODEL_IMAGE_UPLOADED", "Model image uploaded");
-        return ModelResponse.from(model);
+        return modelService.toResponse(model);
     }
 
     @Transactional(readOnly = true)
@@ -52,6 +52,6 @@ public class ModelImageService {
         AircraftModel model = modelService.findManageableModel(id);
         imageRepository.deleteByModelId(id);
         auditService.record(EntityType.MODEL, id, "MODEL_IMAGE_REMOVED", "Model image removed");
-        return ModelResponse.from(model);
+        return modelService.toResponse(model);
     }
 }

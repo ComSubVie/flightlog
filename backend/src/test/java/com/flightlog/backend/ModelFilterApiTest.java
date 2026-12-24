@@ -31,7 +31,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 class ModelFilterApiTest {
     private static final Set<String> MODEL_RESPONSE_PROPERTIES = Set.of("id", "pilots", "name", "buildDate",
             "status", "type", "imageUrl", "batteryCompatibility", "wingspanMm", "lengthMm", "weightGrams",
-            "manufacturer", "sourceUrl", "notes");
+            "manufacturer", "sourceUrl", "notes", "flightCount", "totalDurationSeconds");
     private static final Set<String> PAGE_RESPONSE_PROPERTIES = Set.of("content", "page", "size", "totalElements",
             "totalPages");
 
