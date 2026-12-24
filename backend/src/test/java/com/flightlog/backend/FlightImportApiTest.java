@@ -669,47 +669,54 @@ class FlightImportApiTest {
                 "name", associatedModelName, "buildDate", "2025-01-01", "status", "READY", "type", "PLANE"));
         long airfieldId = create(admin, "/api/airfields", Map.of("name", "Multi Association Field",
                 "latitude", 0, "longitude", 0));
-        String firstBatteryName = "Multi Unassociated Battery One";
-        long firstBatteryId = create(owner.token(), "/api/batteries", Map.of("pilotId", ownerPilotId,
-                "name", firstBatteryName, "cellCount", 3, "capacity", 2200, "cRating", 45,
+        String alphaBatteryName = "Alpha Repeated Battery";
+        long alphaBatteryId = create(owner.token(), "/api/batteries", Map.of("pilotId", ownerPilotId,
+                "name", alphaBatteryName, "cellCount", 3, "capacity", 2200, "cRating", 45,
                 "purchaseDate", "2025-01-01"));
-        String secondBatteryName = "Multi Unassociated Battery Two";
-        long secondBatteryId = create(owner.token(), "/api/batteries", Map.of("pilotId", ownerPilotId,
-                "name", secondBatteryName, "cellCount", 3, "capacity", 2200, "cRating", 45,
+        String zuluBatteryName = "Zulu Row One Battery";
+        long zuluBatteryId = create(owner.token(), "/api/batteries", Map.of("pilotId", ownerPilotId,
+                "name", zuluBatteryName, "cellCount", 3, "capacity", 2200, "cRating", 45,
                 "purchaseDate", "2025-01-01"));
-        String retiredBatteryName = "Multi Retired Battery";
+        String bravoBatteryName = "Bravo Row Two Battery";
+        long bravoBatteryId = create(owner.token(), "/api/batteries", Map.of("pilotId", ownerPilotId,
+                "name", bravoBatteryName, "cellCount", 3, "capacity", 2200, "cRating", 45,
+                "purchaseDate", "2025-01-01"));
+        String retiredBatteryName = "Retired Row Three Battery";
         long retiredBatteryId = create(admin, "/api/batteries", Map.of("pilotId", actualPilotId,
                 "name", retiredBatteryName, "cellCount", 3, "capacity", 2200, "cRating", 45,
                 "purchaseDate", "2025-01-01"));
         mockMvc.perform(authenticated(post("/api/batteries/{id}/retire", retiredBatteryId), admin))
                 .andExpect(status().isNoContent());
-        Map<String, String> batteryNamesByKey = new java.util.TreeMap<>();
-        batteryNamesByKey.put(key("batteries", firstBatteryId), firstBatteryName);
-        batteryNamesByKey.put(key("batteries", secondBatteryId), secondBatteryName);
-        List<String> orderedBatteryKeys = new ArrayList<>(batteryNamesByKey.keySet());
-        java.util.Collections.reverse(orderedBatteryKeys);
-        String expectedFirstBatteryName = batteryNamesByKey.get(orderedBatteryKeys.get(0));
-        String expectedSecondBatteryName = batteryNamesByKey.get(orderedBatteryKeys.get(1));
+        // Battery keys are reversed from creation and name order: zulu (higher key) before alpha.
+        List<String> rowOneBatteryKeys = List.of(key("batteries", zuluBatteryId),
+                key("batteries", alphaBatteryId));
         byte[] bytes = (HEADER
                 + row(UUID.randomUUID().toString(), key("pilots", actualPilotId), key("airfields", airfieldId),
-                        key("models", unassociatedModelId), json(orderedBatteryKeys), "2026-04-01T10:00:00Z",
+                        key("models", associatedModelId), json(rowOneBatteryKeys), "2026-04-01T10:00:00Z",
                         "480", "1", "multi mismatch row one", "false", "SERIES",
                         "Context Row One Pilot", "Context Row One Field", "Context Row One Model",
-                        json(List.of("Context Battery One", "Context Battery Two")))
+                        json(List.of("Context Zulu Battery", "Context Alpha Battery")))
                 + row(UUID.randomUUID().toString(), key("pilots", actualPilotId), key("airfields", airfieldId),
-                        key("models", associatedModelId), json(List.of(key("batteries", retiredBatteryId))),
+                        key("models", unassociatedModelId), json(List.of(key("batteries", bravoBatteryId))),
                         "2026-04-01T12:00:00Z", "480", "1", "multi mismatch row two", "false", "SERIES",
                         "Context Row Two Pilot", "Context Row Two Field", "Context Row Two Model",
-                        json(List.of("Context Retired Battery"))))
+                        json(List.of("Context Bravo Battery")))
+                + row(UUID.randomUUID().toString(), key("pilots", actualPilotId), key("airfields", airfieldId),
+                        key("models", associatedModelId),
+                        json(List.of(key("batteries", alphaBatteryId), key("batteries", retiredBatteryId))),
+                        "2026-04-01T14:00:00Z", "480", "1", "multi mismatch row three", "false", "SERIES",
+                        "Context Row Three Pilot", "Context Row Three Field", "Context Row Three Model",
+                        json(List.of("Context Alpha Battery", "Context Retired Battery"))))
                 .getBytes(StandardCharsets.UTF_8);
-        String expected = "Flight import has 4 association errors: data row 1: The model \""
-                + unassociatedModelName + "\" is not associated with the selected actual pilot \""
-                + actualPilotName + "\"; data row 1: The battery \"" + expectedFirstBatteryName
+        String batteryMismatchPrefix = "\" is not associated with the selected actual pilot \""
+                + actualPilotName + "\"";
+        String expected = "Flight import has 5 association errors: The battery \"" + zuluBatteryName
+                + batteryMismatchPrefix + " (data row 1); The battery \"" + alphaBatteryName
+                + batteryMismatchPrefix + " (data rows 1, 3); The model \"" + unassociatedModelName
                 + "\" is not associated with the selected actual pilot \"" + actualPilotName
-                + "\"; data row 1: The battery \"" + expectedSecondBatteryName
-                + "\" is not associated with the selected actual pilot \"" + actualPilotName
-                + "\"; data row 2: The battery \"" + retiredBatteryName
-                + "\" is retired and cannot be used for flights";
+                + "\" (data row 2); The battery \"" + bravoBatteryName + batteryMismatchPrefix
+                + " (data row 2); The battery \"" + retiredBatteryName
+                + "\" is retired and cannot be used for flights (data row 3)";
         JsonNode before = snapshot(admin);
         int flightsBefore = jdbcTemplate.queryForObject("select count(*) from flights", Integer.class);
         int auditsBefore = jdbcTemplate.queryForObject("select count(*) from audit_entries", Integer.class);
@@ -749,9 +756,13 @@ class FlightImportApiTest {
                         "single mismatch row one", "false", "SERIES", "Context Single Pilot One",
                         "Context Single Field One", "Context Single Model One", "[]")
                 + row(UUID.randomUUID().toString(), key("pilots", actualPilotId), key("airfields", airfieldId),
-                        key("models", associatedModelId), "[]", "2026-05-01T12:00:00Z", "480", "1",
-                        "valid row two", "false", "SERIES", "Context Single Pilot Two",
-                        "Context Single Field Two", "Context Single Model Two", "[]"))
+                        key("models", unassociatedModelId), "[]", "2026-05-01T12:00:00Z", "480", "1",
+                        "single mismatch row two", "false", "SERIES", "Context Single Pilot Two",
+                        "Context Single Field Two", "Context Single Model Two", "[]")
+                + row(UUID.randomUUID().toString(), key("pilots", actualPilotId), key("airfields", airfieldId),
+                        key("models", associatedModelId), "[]", "2026-05-01T14:00:00Z", "480", "1",
+                        "valid row three", "false", "SERIES", "Context Single Pilot Three",
+                        "Context Single Field Three", "Context Single Model Three", "[]"))
                 .getBytes(StandardCharsets.UTF_8);
         String expected = "The model \"" + unassociatedModelName
                 + "\" is not associated with the selected actual pilot \"" + actualPilotName + "\"";

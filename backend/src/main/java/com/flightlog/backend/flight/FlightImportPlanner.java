@@ -97,12 +97,41 @@ final class FlightImportPlanner {
     }
 
     private String associationErrorMessage(List<String[]> errors) {
-        if (errors.size() == 1) {
-            return errors.getFirst()[1];
+        List<String> messages = new ArrayList<>();
+        List<String> rowsByMismatch = new ArrayList<>();
+        for (String[] error : errors) {
+            recordAssociationError(messages, rowsByMismatch, error[1], error[0]);
         }
-        List<String> entries = errors.stream()
-                .map(error -> "data row " + error[0] + ": " + error[1]).toList();
+        if (messages.size() == 1) {
+            return messages.getFirst();
+        }
+        List<String> entries = new ArrayList<>();
+        for (int index = 0; index < messages.size(); index++) {
+            entries.add(formatAssociationEntry(messages.get(index), rowsByMismatch.get(index)));
+        }
         return "Flight import has " + entries.size() + " association errors: " + String.join("; ", entries);
+    }
+
+    private void recordAssociationError(List<String> messages, List<String> rowsByMismatch,
+            String message, String row) {
+        int index = messages.indexOf(message);
+        if (index < 0) {
+            messages.add(message);
+            rowsByMismatch.add(row);
+            return;
+        }
+        String rows = rowsByMismatch.get(index);
+        boolean rowRecorded = rows.equals(row) || rows.endsWith(", " + row);
+        if (!rowRecorded) {
+            rowsByMismatch.set(index, rows + ", " + row);
+        }
+    }
+
+    private String formatAssociationEntry(String message, String rows) {
+        String location = rows.contains(", ")
+                ? " (data rows " + rows + ")"
+                : " (data row " + rows + ")";
+        return message + location;
     }
 
     private PlannedFlight plannedFlight(FlightImportService.FlightData data, FlightImportProposal proposal) {
