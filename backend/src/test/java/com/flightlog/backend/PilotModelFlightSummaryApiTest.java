@@ -42,6 +42,10 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 class PilotModelFlightSummaryApiTest {
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final String PASSWORD = "StrongTestPassword123!";
+    private static final Set<String> FLIGHT_SUMMARY_SCHEMAS = Set.of("PilotResponse", "ModelResponse",
+            "FlightStatisticsAirfieldRankingResponse", "FlightStatisticsBatteryResponse",
+            "FlightStatisticsMonthResponse", "FlightStatisticsPeriodResponse", "FlightStatisticsRankingResponse",
+            "FlightStatisticsSummaryResponse", "FlightStatisticsYearResponse");
 
     @Autowired
     private MockMvc mockMvc;
@@ -223,7 +227,7 @@ class PilotModelFlightSummaryApiTest {
                 "Sum of durationSeconds across all recorded flights for this model; 0 when none exist.");
         schemas.fields().forEachRemaining(entry -> {
             String schemaName = entry.getKey();
-            if (Set.of("PilotResponse", "ModelResponse").contains(schemaName)) {
+            if (FLIGHT_SUMMARY_SCHEMAS.contains(schemaName)) {
                 return;
             }
             JsonNode properties = entry.getValue().path("properties");

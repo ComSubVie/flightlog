@@ -85,6 +85,28 @@ describe('AppLayout role navigation', () => {
   })
 })
 
+describe('AppLayout statistics navigation', () => {
+  it.each(['ADMIN', 'PILOT', 'VIEWER'] as const)('%s sees Statistics after Batteries and before ADMINISTRATION', (role) => {
+    mocks.role = role
+    const wrapper = trackedMount()
+    const nav = wrapper.get('nav[aria-label="Main navigation"]')
+    const items = [...nav.element.children].map((child) => (child.textContent ?? '').trim())
+    const statisticsIndex = items.indexOf('Statistics')
+    const batteriesIndex = items.indexOf('Batteries')
+    const administrationIndex = items.indexOf('ADMINISTRATION')
+    expect(batteriesIndex).toBeGreaterThan(-1)
+    expect(statisticsIndex).toBe(batteriesIndex + 1)
+    expect(administrationIndex).toBe(statisticsIndex + 1)
+    expect(nav.findAll('a').map((link) => link.text().trim())).toContain('Statistics')
+  })
+
+  it('uses the Statistics page label for the statistics route', () => {
+    mocks.route = { name: 'statistics' }
+    const wrapper = trackedMount()
+    expect(wrapper.get('.breadcrumbs strong').text()).toBe('Statistics')
+  })
+})
+
 describe('AppLayout shared sidebar footer build metadata', () => {
   it('shows the exact release version tag with an accessible label', () => {
     mocks.buildMetadata = { kind: 'version', value: 'v1.4.0' }
