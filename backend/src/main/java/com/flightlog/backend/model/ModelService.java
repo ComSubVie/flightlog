@@ -5,6 +5,7 @@ import com.flightlog.backend.common.engagement.EntityType;
 import com.flightlog.backend.common.web.ApiException;
 import com.flightlog.backend.common.web.PageParameters;
 import com.flightlog.backend.common.web.PageResponse;
+import com.flightlog.backend.flight.FlightRepository;
 import com.flightlog.backend.pilot.PilotRepository;
 import com.flightlog.backend.security.AccessPolicy;
 import java.math.BigDecimal;
@@ -16,13 +17,15 @@ import org.springframework.transaction.annotation.Transactional;
 public class ModelService {
     private final AircraftModelRepository modelRepository;
     private final PilotRepository pilotRepository;
+    private final FlightRepository flightRepository;
     private final AccessPolicy accessPolicy;
     private final AuditService auditService;
 
     public ModelService(AircraftModelRepository modelRepository, PilotRepository pilotRepository,
-            AccessPolicy accessPolicy, AuditService auditService) {
+            FlightRepository flightRepository, AccessPolicy accessPolicy, AuditService auditService) {
         this.modelRepository = modelRepository;
         this.pilotRepository = pilotRepository;
+        this.flightRepository = flightRepository;
         this.accessPolicy = accessPolicy;
         this.auditService = auditService;
     }
@@ -36,7 +39,7 @@ public class ModelService {
     public ModelResponse create(ModelRequest request) {
         accessPolicy.requirePilotManager(request.pilotId());
         validateBatteryCompatibility(request.batteryCompatibility());
-        ModelMetadata.Values metadata = ModelMetadata.normalize(new ModelMetadata.Input(
+        var metadata = ModelMetadata.normalize(new ModelMetadata.Input(
                 request.wingspanMm(), request.lengthMm(), request.weightGrams(), request.manufacturer(),
                 request.sourceUrl(), request.notes()));
         var pilot = pilotRepository.findById(request.pilotId())
@@ -46,7 +49,7 @@ public class ModelService {
         model.setBatteryCompatibility(request.batteryCompatibility());
         model.setMetadata(metadata);
         auditService.record(EntityType.MODEL, model.getId(), "MODEL_CREATED", "Model created");
-        return ModelResponse.from(model);
+        return toResponse(model);
     }
 
     @Transactional(readOnly = true)
@@ -63,8 +66,19 @@ public class ModelService {
         int fromIndex = offset > totalElements ? totalElements : (int) offset;
         long upper = offset + size;
         int toIndex = upper > totalElements ? totalElements : (int) upper;
-        var content = matches.subList(fromIndex, toIndex).stream()
-                .map(ModelResponse::from)
+        var pageModels = matches.subList(fromIndex, toIndex);
+        var ids = pageModels.stream().map(AircraftModel::getId).toList();
+        var totals = ids.isEmpty() ? null : flightRepository.summarizeFlightsByModelIds(ids);
+        var content = pageModels.stream()
+                .map(model -> {
+                    var row = totals == null ? null : totals.stream()
+                            .filter(candidate -> ((Long) candidate[0]).longValue() == model.getId())
+                            .findFirst().orElse(null);
+                    return row == null
+                            ? ModelResponse.from(model, 0, 0)
+                            : ModelResponse.from(model, ((Long) row[1]).longValue(),
+                                    ((Long) row[2]).longValue());
+                })
                 .toList();
         return new PageResponse<>(content, page, size, totalElements, totalPages);
     }
@@ -72,7 +86,7 @@ public class ModelService {
     @Transactional(readOnly = true)
     @PreAuthorize("isAuthenticated()")
     public ModelResponse get(Long id) {
-        return ModelResponse.from(findModel(id));
+        return toResponse(findModel(id));
     }
 
     @Transactional
@@ -81,14 +95,14 @@ public class ModelService {
         AircraftModel model = findModel(id);
         requireAssociatedPilotManager(model);
         validateBatteryCompatibility(request.batteryCompatibility());
-        ModelMetadata.Values metadata = ModelMetadata.normalize(new ModelMetadata.Input(
+        var metadata = ModelMetadata.normalize(new ModelMetadata.Input(
                 request.wingspanMm(), request.lengthMm(), request.weightGrams(), request.manufacturer(),
                 request.sourceUrl(), request.notes()));
         model.update(request.name(), request.buildDate(), request.status(), request.type(),
                 request.batteryCompatibility());
         model.setMetadata(metadata);
         auditService.record(EntityType.MODEL, id, "MODEL_UPDATED", "Model updated");
-        return ModelResponse.from(model);
+        return toResponse(model);
     }
 
     @Transactional
@@ -98,7 +112,16 @@ public class ModelService {
         requireAssociatedPilotManager(model);
         model.setStatus(request.status());
         auditService.record(EntityType.MODEL, id, "MODEL_STATUS_CHANGED", "Model status changed to " + request.status());
-        return ModelResponse.from(model);
+        return toResponse(model);
+    }
+
+    ModelResponse toResponse(AircraftModel model) {
+        var totals = flightRepository.summarizeFlightsByModelId(model.getId());
+        if (totals.isEmpty()) {
+            return ModelResponse.from(model, 0, 0);
+        }
+        var row = totals.get(0);
+        return ModelResponse.from(model, ((Long) row[0]).longValue(), ((Long) row[1]).longValue());
     }
 
     public AircraftModel findModel(Long id) {
@@ -121,7 +144,7 @@ public class ModelService {
             auditService.record(EntityType.MODEL, modelId, "MODEL_PILOT_ADDED",
                     "Pilot " + pilot.getId() + " associated with model");
         }
-        return ModelResponse.from(model);
+        return toResponse(model);
     }
 
     @Transactional

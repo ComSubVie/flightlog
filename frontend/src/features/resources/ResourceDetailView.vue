@@ -967,13 +967,16 @@ const detailFields = computed<DetailField[]>(() => {
   const modelItem = item as ModelResponse
   const sourceUrlHref = safeSourceUrl(modelItem.sourceUrl)
   const values: Record<Exclude<ResourceKind, 'batteries'>, Array<[string, unknown, string?]>> = {
-    pilots: [['Registration', item.registration || 'Not registered'], ['Assigned managers', pilotManagers.value.length]],
+    pilots: [['Registration', item.registration || 'Not registered'], ['Assigned managers', pilotManagers.value.length],
+      ['Recorded flights', item.flightCount], ['Total flight time', formatDuration(item.totalDurationSeconds as number)]],
     models: [['Pilots', (modelItem.pilots ?? []).map((pilot) => pilot.name).join(', ')],
       ['Battery guide', guideSummary(modelItem.batteryCompatibility)],
       ['Length', modelItem.lengthMm == null ? 'Not recorded' : `${modelItem.lengthMm} mm`],
       ['Empty weight', modelItem.weightGrams == null ? 'Not recorded' : `${modelItem.weightGrams} g`],
       ['Source URL', modelItem.sourceUrl ?? 'Not recorded', sourceUrlHref || undefined],
-      ['Notes', modelItem.notes ?? 'Not recorded']],
+      ['Notes', modelItem.notes ?? 'Not recorded'],
+      ['Recorded flights', modelItem.flightCount],
+      ['Total flight time', formatDuration(modelItem.totalDurationSeconds)]],
     airfields: [['Coordinates', `${item.latitude}, ${item.longitude}`],
       ['Elevation', item.elevationMeters == null ? 'Not recorded' : `${item.elevationMeters} m above sea level`],
       ['Flying types', ((item as AirfieldResponse).types ?? []).map(humanize).join(', ') || 'Not recorded']],

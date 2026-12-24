@@ -7647,7 +7647,16 @@ async function assertModelDetailSummaryLayout(
   {
     viewport = null,
     badges,
-    cells = ["Pilots", "Battery guide", "Length", "Empty weight", "Source URL", "Notes"],
+    cells = [
+      "Pilots",
+      "Battery guide",
+      "Length",
+      "Empty weight",
+      "Source URL",
+      "Notes",
+      "Recorded flights",
+      "Total flight time",
+    ],
     cellValues = {},
     sourceUrl = undefined,
     editIcon = true,

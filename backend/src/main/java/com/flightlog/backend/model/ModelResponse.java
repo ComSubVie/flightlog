@@ -7,7 +7,8 @@ import java.util.Comparator;
 import java.util.List;
 
 @Schema(requiredProperties = {"id", "pilots", "name", "buildDate", "status", "type", "imageUrl",
-        "batteryCompatibility", "wingspanMm", "lengthMm", "weightGrams", "manufacturer", "sourceUrl", "notes"})
+        "batteryCompatibility", "wingspanMm", "lengthMm", "weightGrams", "manufacturer", "sourceUrl", "notes",
+        "flightCount", "totalDurationSeconds"})
 public record ModelResponse(Long id, List<ModelPilotResponse> pilots, String name,
         @Schema(types = {"string", "null"}, format = "date") LocalDate buildDate,
         ModelStatus status, ModelType type, String imageUrl,
@@ -30,8 +31,14 @@ public record ModelResponse(Long id, List<ModelPilotResponse> pilots, String nam
         String sourceUrl,
         @Schema(types = {"string", "null"}, maxLength = ModelMetadata.NOTES_MAX_LENGTH,
                 description = "Trimmed free-text notes, or null when not recorded.")
-        String notes) {
-    public static ModelResponse from(AircraftModel model) {
+        String notes,
+        @Schema(format = "int64", minimum = "0",
+                description = "Total number of recorded flights for this model; 0 when none exist.")
+        Long flightCount,
+        @Schema(format = "int64", minimum = "0",
+                description = "Sum of durationSeconds across all recorded flights for this model; 0 when none exist.")
+        Long totalDurationSeconds) {
+    public static ModelResponse from(AircraftModel model, long flightCount, long totalDurationSeconds) {
         List<ModelPilotResponse> pilots = model.getPilots().stream()
                 .map(ModelPilotResponse::from)
                 .sorted(Comparator.comparing(ModelPilotResponse::id))
@@ -39,7 +46,7 @@ public record ModelResponse(Long id, List<ModelPilotResponse> pilots, String nam
         return new ModelResponse(model.getId(), pilots, model.getName(), model.getBuildDate(),
                 model.getStatus(), model.getType(), imageUrl(model.getId()), model.getBatteryCompatibility(),
                 model.getWingspanMm(), model.getLengthMm(), model.getWeightGrams(), model.getManufacturer(),
-                model.getSourceUrl(), model.getNotes());
+                model.getSourceUrl(), model.getNotes(), flightCount, totalDurationSeconds);
     }
 
     public static String imageUrl(Long modelId) {

@@ -259,8 +259,8 @@ const descriptions: Record<ResourceKind, string> = {
   batteries: 'Battery inventory, cycle counts and charge history.',
 }
 const columnMap: Record<ResourceKind, Column[]> = {
-  pilots: [{ key: 'name', title: 'PILOT' }, { key: 'registration', title: 'REGISTRATION', mono: true }, { key: 'managerIds', title: 'MANAGERS' }],
-  models: [{ key: 'name', title: 'MODEL' }, { key: 'type', title: 'TYPE' }, { key: 'pilots', title: 'PILOTS' }, { key: 'buildDate', title: 'BUILD DATE', mono: true }, { key: 'status', title: 'STATUS' }],
+  pilots: [{ key: 'name', title: 'PILOT' }, { key: 'registration', title: 'REGISTRATION', mono: true }, { key: 'managerIds', title: 'MANAGERS' }, { key: 'flightCount', title: 'FLIGHTS' }],
+  models: [{ key: 'name', title: 'MODEL' }, { key: 'type', title: 'TYPE' }, { key: 'pilots', title: 'PILOTS' }, { key: 'buildDate', title: 'BUILD DATE', mono: true }, { key: 'status', title: 'STATUS' }, { key: 'flightCount', title: 'FLIGHTS' }],
   airfields: [{ key: 'name', title: 'AIRFIELD' }, { key: 'latitude', title: 'LATITUDE', mono: true },
     { key: 'longitude', title: 'LONGITUDE', mono: true }, { key: 'elevationMeters', title: 'ELEVATION' },
     { key: 'types', title: 'FLYING TYPES' }, { key: 'visibility', title: 'VISIBILITY' },

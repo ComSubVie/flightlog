@@ -79,13 +79,97 @@ class OpenApiResponseRequirednessTest {
 
     @Test
     void nullablePilotResponseFieldsAreRequiredButRemainNullable() {
-        assertRequired("PilotResponse", "id", "name", "description", "registration", "managerIds", "imageUrl");
+        assertRequired("PilotResponse", "id", "name", "description", "registration", "managerIds", "imageUrl",
+                "flightCount", "totalDurationSeconds");
         assertEquals(List.of("string", "null"), JsonPath.read(openApi,
                 "$.components.schemas.PilotResponse.properties.description.type"));
         assertEquals(List.of("string", "null"), JsonPath.read(openApi,
                 "$.components.schemas.PilotResponse.properties.registration.type"));
         assertEquals("string", JsonPath.read(openApi, "$.components.schemas.PilotResponse.properties.name.type"));
         assertEquals("string", JsonPath.read(openApi, "$.components.schemas.PilotResponse.properties.imageUrl.type"));
+    }
+
+    @Test
+    void pilotAndModelResponseFlightSummarySchemasAreExactAndRequired() {
+        JsonNode schemas = readTree().path("components").path("schemas");
+        Set<String> pilotProperties = Set.of("id", "name", "description", "registration", "managerIds",
+                "imageUrl", "flightCount", "totalDurationSeconds");
+        Set<String> modelProperties = Set.of("id", "pilots", "name", "buildDate", "status", "type",
+                "imageUrl", "batteryCompatibility", "wingspanMm", "lengthMm", "weightGrams", "manufacturer",
+                "sourceUrl", "notes", "flightCount", "totalDurationSeconds");
+        assertFlightSummarySchema(schemas, "PilotResponse", pilotProperties,
+                Set.of("description", "registration"),
+                "Total number of recorded flights for this pilot; 0 when none exist.",
+                "Sum of durationSeconds across all recorded flights for this pilot; 0 when none exist.");
+        assertFlightSummarySchema(schemas, "ModelResponse", modelProperties,
+                Set.of("buildDate", "batteryCompatibility", "wingspanMm", "lengthMm", "weightGrams",
+                        "manufacturer", "sourceUrl", "notes"),
+                "Total number of recorded flights for this model; 0 when none exist.",
+                "Sum of durationSeconds across all recorded flights for this model; 0 when none exist.");
+        for (String schemaName : List.of("PilotRequest", "ModelRequest", "ModelUpdateRequest", "ModelRecord",
+                "PilotRecord", "BackupDocument", "FlightRecord", "PilotImageRecord", "ModelImageRecord")) {
+            JsonNode properties = schemas.path(schemaName).path("properties");
+            assertTrue(properties.isObject(), schemaName + " must expose properties");
+            assertFalse(properties.has("flightCount"), schemaName + " must not expose flightCount");
+            assertFalse(properties.has("totalDurationSeconds"),
+                    schemaName + " must not expose totalDurationSeconds");
+        }
+        schemas.fields().forEachRemaining(entry -> {
+            String schemaName = entry.getKey();
+            if (Set.of("PilotResponse", "ModelResponse").contains(schemaName)) {
+                return;
+            }
+            JsonNode properties = entry.getValue().path("properties");
+            if (properties.isObject()) {
+                assertFalse(properties.has("flightCount"), schemaName + " must not expose flightCount");
+                assertFalse(properties.has("totalDurationSeconds"),
+                        schemaName + " must not expose totalDurationSeconds");
+            }
+        });
+    }
+
+    private void assertFlightSummarySchema(JsonNode schemas, String schemaName, Set<String> expectedProperties,
+            Set<String> expectedNullable, String flightCountDescription, String durationDescription) {
+        JsonNode schema = schemas.path(schemaName);
+        JsonNode properties = schema.path("properties");
+        assertTrue(properties.isObject(), schemaName + " properties");
+        Set<String> actualProperties = new java.util.HashSet<>();
+        properties.fieldNames().forEachRemaining(actualProperties::add);
+        assertEquals(expectedProperties, actualProperties, schemaName + " properties");
+        assertEquals(expectedProperties, requiredFields(schema), schemaName + " required");
+        Set<String> nullable = new java.util.HashSet<>();
+        properties.fields().forEachRemaining(entry -> {
+            JsonNode property = entry.getValue();
+            boolean nullableType = property.path("type").isArray()
+                    && textSet(property.path("type")).contains("null");
+            boolean nullableBranch = (property.path("anyOf").isArray()
+                    && property.path("anyOf").findValuesAsText("type").contains("null"))
+                    || (property.path("oneOf").isArray()
+                    && property.path("oneOf").findValuesAsText("type").contains("null"));
+            if (nullableType || nullableBranch || property.path("nullable").asBoolean(false)) {
+                nullable.add(entry.getKey());
+            }
+        });
+        assertEquals(expectedNullable, nullable, schemaName + " nullable properties");
+        assertFlightSummaryProperty(properties.path("flightCount"), schemaName + ".flightCount",
+                flightCountDescription);
+        assertFlightSummaryProperty(properties.path("totalDurationSeconds"), schemaName + ".totalDurationSeconds",
+                durationDescription);
+    }
+
+    private void assertFlightSummaryProperty(JsonNode property, String label, String description) {
+        assertTrue(property.isObject(), label + " must be an object schema");
+        assertTrue(property.path("type").isTextual(), label + " type must be a single string");
+        assertEquals("integer", property.path("type").asText(), label + " type");
+        assertEquals("int64", property.path("format").asText(), label + " format");
+        assertTrue(property.path("minimum").isNumber(), label + " minimum must be a number");
+        assertEquals(0, property.path("minimum").decimalValue().compareTo(java.math.BigDecimal.ZERO),
+                label + " minimum");
+        assertFalse(property.has("maximum"), label + " must not set maximum");
+        assertFalse(property.has("nullable"), label + " must not set nullable");
+        assertFalse(property.has("anyOf"), label + " must not use anyOf");
+        assertFalse(property.has("oneOf"), label + " must not use oneOf");
+        assertEquals(description, property.path("description").asText(), label + " description");
     }
 
     @Test

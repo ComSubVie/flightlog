@@ -8,8 +8,9 @@ In FlightLog Bug-T28 run `Bug-T28-20261224-1803`, `FlightImportPlanner` already 
 
 ## Takeaway
 
-Before adding imports or branching logic to a class near the Checkstyle limits in `checkstyle.xml`, count the class's distinct dependencies and each method's decision points. Prefer existing collection types and small helper methods over a new map or a larger method. The existing topics [checkstyle-fanout-query-binding-dto.md](checkstyle-fanout-query-binding-dto.md) and [checkstyle-operation-tag-layout.md](checkstyle-operation-tag-layout.md) cover different classes and mitigations.
+Before adding imports or branching logic to a class near the Checkstyle limits in `checkstyle.xml`, count the class's distinct dependencies and each method's decision points. Prefer existing collection types and small helper methods over a new map or a larger method. When an added field such as a repository raises the fan-out count, a local `var` declaration can avoid a counted nested-type reference. The existing topics [checkstyle-fanout-query-binding-dto.md](checkstyle-fanout-query-binding-dto.md) and [checkstyle-operation-tag-layout.md](checkstyle-operation-tag-layout.md) cover different classes and mitigations.
 
 ## History
 
 - 2026-12-24 (FlightLog/Bug-T28, run `Bug-T28-20261224-1803`, Implementor candidate verified by Evaluator pass 1, Orchestrator persistence): initial.
+- 2026-12-24 (FlightLog/Feature-T44, run `Feature-T44-20261224-1835`, Implementor candidate verified by Evaluator pass 1, Orchestrator persistence): added the local-`var` detail for an at-limit class; `ModelService` replaced explicit `ModelMetadata.Values` local declarations with `var` and passed `checkstyleMain` in `harness/runs/Feature-T44-20261224-1835/check-2/06-backend-checkstyle.log` (exit 0).

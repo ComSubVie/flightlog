@@ -23,8 +23,8 @@ const battery = (id: number, pilotId: number, status: BatteryResponse['status'])
 describe('flight entry selections', () => {
   it('limits pilot users to assigned profiles but lets administrators manage all', () => {
     const pilots: PilotResponse[] = [
-      { id: 4, name: 'Ada', description: null, registration: null, managerIds: [9], imageUrl: '/api/pilots/4/image' },
-      { id: 5, name: 'Bo', description: null, registration: null, managerIds: [10], imageUrl: '/api/pilots/5/image' },
+      { id: 4, name: 'Ada', description: null, registration: null, managerIds: [9], imageUrl: '/api/pilots/4/image', flightCount: 0, totalDurationSeconds: 0 },
+      { id: 5, name: 'Bo', description: null, registration: null, managerIds: [10], imageUrl: '/api/pilots/5/image', flightCount: 3, totalDurationSeconds: 3725 },
     ]
 
     expect(pilotsUserCanManage(pilots, 9, 'PILOT').map((pilot) => pilot.id)).toEqual([4])

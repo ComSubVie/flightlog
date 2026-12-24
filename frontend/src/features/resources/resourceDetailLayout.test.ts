@@ -104,6 +104,7 @@ const route = reactive(mocks.route)
 const pilot = {
   id: 101, name: 'Mara Feldner', registration: 'REG-101',
   description: 'Fictional pilot profile', managerIds: [20], imageUrl: '/api/pilots/101/image',
+  flightCount: 3, totalDurationSeconds: 3725,
 }
 const model = {
   id: 102, name: 'Ridge Glider', pilots: [{ id: 101, name: 'Mara Feldner' }],
@@ -114,6 +115,7 @@ const model = {
     minCells: 3, maxCells: 6, minCapacity: 2200, maxCapacity: 4400,
     minWeightGrams: 100, maxWeightGrams: 500,
   },
+  flightCount: 3, totalDurationSeconds: 3725,
 }
 const battery = {
   id: 103, pilots: [{ id: 101, name: 'Mara Feldner' }, { id: 202, name: 'Shared Pilot' }], name: 'Guide Battery', cellCount: 3, capacity: 2200,
@@ -936,6 +938,7 @@ describe('resource-detail-model-summary-layout', () => {
       const cells = detailCells(wrapper)
       expect(cells.map((cell) => cell.label)).toEqual([
         'Pilots', 'Battery guide', 'Length', 'Empty weight', 'Source URL', 'Notes',
+        'Recorded flights', 'Total flight time',
       ])
       for (const label of removedModelCells) {
         expect(cells.some((cell) => cell.label === label), `${role} ${label}`).toBe(false)
@@ -1035,6 +1038,7 @@ describe('resource-detail-model-summary-layout', () => {
     const cells = detailCells(nulls)
     expect(cells.map((cell) => cell.label)).toEqual([
       'Pilots', 'Battery guide', 'Length', 'Empty weight', 'Source URL', 'Notes',
+      'Recorded flights', 'Total flight time',
     ])
     for (const cell of cells.filter((item) => ['Length', 'Empty weight', 'Source URL', 'Notes'].includes(item.label))) {
       expect(cell.value, cell.label).toBe('Not recorded')
@@ -1045,5 +1049,86 @@ describe('resource-detail-model-summary-layout', () => {
     }
     nulls.unmount()
     mocks.getModel.mockResolvedValue(model)
+  })
+})
+
+describe('resource-detail-flight-summary-cells', () => {
+  const detailCells = (wrapper: ReturnType<typeof mount>) =>
+    wrapper.findAll('.detail-grid .detail-cell').map((cell) => ({
+      label: cell.get('span').text().trim(), value: cell.get('strong').text().trim(),
+    }))
+  const cases = [
+    { flightCount: 0, totalDurationSeconds: 0, countText: '0', durationText: '—' },
+    { flightCount: 3, totalDurationSeconds: 45, countText: '3', durationText: '0m 45s' },
+    { flightCount: 761, totalDurationSeconds: 3725, countText: '761', durationText: '62m 05s' },
+    { flightCount: 3, totalDurationSeconds: 3600, countText: '3', durationText: '60m 00s' },
+  ] as const
+
+  it('pilot-detail-flight-summary-component renders the exact cells for every role', async () => {
+    for (const role of ['ADMIN', 'PILOT', 'VIEWER'] as const) {
+      mocks.role = role
+      for (const item of cases) {
+        mocks.getPilot.mockResolvedValue({
+          ...pilot, flightCount: item.flightCount, totalDurationSeconds: item.totalDurationSeconds,
+        })
+        const wrapper = await renderDetail('pilots', 101)
+        const cells = detailCells(wrapper)
+        expect(cells.map((cell) => cell.label), role).toEqual([
+          'Registration', 'Assigned managers', 'Recorded flights', 'Total flight time',
+        ])
+        expect(cells.find((cell) => cell.label === 'Recorded flights')?.value, role).toBe(item.countText)
+        expect(cells.find((cell) => cell.label === 'Total flight time')?.value, role)
+          .toBe(item.durationText)
+        wrapper.unmount()
+      }
+    }
+    mocks.role = 'ADMIN'
+    mocks.getPilot.mockResolvedValue(pilot)
+  })
+
+  it('model-detail-flight-summary-component renders the exact cells for every role', async () => {
+    for (const role of ['ADMIN', 'PILOT', 'VIEWER'] as const) {
+      mocks.role = role
+      for (const item of cases) {
+        mocks.getModel.mockResolvedValue({
+          ...model, flightCount: item.flightCount, totalDurationSeconds: item.totalDurationSeconds,
+        })
+        const wrapper = await renderDetail('models', 102)
+        const cells = detailCells(wrapper)
+        expect(cells.map((cell) => cell.label), role).toEqual([
+          'Pilots', 'Battery guide', 'Length', 'Empty weight', 'Source URL', 'Notes',
+          'Recorded flights', 'Total flight time',
+        ])
+        expect(cells.find((cell) => cell.label === 'Recorded flights')?.value, role).toBe(item.countText)
+        expect(cells.find((cell) => cell.label === 'Total flight time')?.value, role)
+          .toBe(item.durationText)
+        wrapper.unmount()
+      }
+    }
+    mocks.role = 'ADMIN'
+    mocks.getModel.mockResolvedValue(model)
+  })
+
+  it('detail flight summary cells use the detail record instead of the related-flights page total', async () => {
+    mocks.getPilot.mockResolvedValue({ ...pilot, flightCount: 761, totalDurationSeconds: 3725 })
+    mocks.listFlights.mockResolvedValue({ ...pageOf([flight]), totalElements: 99, totalPages: 5 })
+    const pilotWrapper = await renderDetail('pilots', 101)
+    const pilotCells = detailCells(pilotWrapper)
+    expect(pilotCells.find((cell) => cell.label === 'Recorded flights')?.value).toBe('761')
+    expect(pilotCells.find((cell) => cell.label === 'Total flight time')?.value).toBe('62m 05s')
+    expect(mocks.listFlights).toHaveBeenCalledTimes(1)
+    expect(mocks.listFlights).toHaveBeenCalledWith({ pilotId: 101, page: 0 })
+    pilotWrapper.unmount()
+
+    mocks.listFlights.mockClear()
+    mocks.getModel.mockResolvedValue({ ...model, flightCount: 3, totalDurationSeconds: 3600 })
+    mocks.listFlights.mockResolvedValue({ ...pageOf([flight]), totalElements: 42, totalPages: 3 })
+    const modelWrapper = await renderDetail('models', 102)
+    const modelCells = detailCells(modelWrapper)
+    expect(modelCells.find((cell) => cell.label === 'Recorded flights')?.value).toBe('3')
+    expect(modelCells.find((cell) => cell.label === 'Total flight time')?.value).toBe('60m 00s')
+    expect(mocks.listFlights).toHaveBeenCalledTimes(1)
+    expect(mocks.listFlights).toHaveBeenCalledWith({ modelId: 102, page: 0 })
+    modelWrapper.unmount()
   })
 })

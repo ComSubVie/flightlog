@@ -2395,7 +2395,7 @@ class FlightLogApiIntegrationTest {
         Map<?, ?> modelProperties = (Map<?, ?>) modelResponse.get("properties");
         Set<String> modelResponseFields = Set.of("id", "name", "buildDate", "status", "type", "imageUrl",
                 "pilots", "batteryCompatibility", "wingspanMm", "lengthMm", "weightGrams", "manufacturer",
-                "sourceUrl", "notes");
+                "sourceUrl", "notes", "flightCount", "totalDurationSeconds");
         assertEquals(modelResponseFields, modelProperties.keySet());
         assertFalse(modelProperties.containsKey("pilotId"));
         assertEquals(modelResponseFields, Set.copyOf((List<?>) modelResponse.get("required")));
@@ -2411,7 +2411,8 @@ class FlightLogApiIntegrationTest {
         assertEquals("#/components/schemas/ModelPilotResponse", modelPilotsItems.get("$ref"));
         Map<?, ?> modelDate = (Map<?, ?>) modelProperties.get("buildDate");
         assertEquals(List.of("string", "null"), modelDate.get("type"));
-        for (String field : Set.of("id", "name", "status", "type", "imageUrl")) {
+        for (String field : Set.of("id", "name", "status", "type", "imageUrl", "flightCount",
+                "totalDurationSeconds")) {
             Object type = ((Map<?, ?>) modelProperties.get(field)).get("type");
             assertFalse(type instanceof List<?> types && types.contains("null"), "ModelResponse." + field);
         }
@@ -2479,7 +2480,7 @@ class FlightLogApiIntegrationTest {
                         "wingspanMm", "lengthMm", "weightGrams", "manufacturer", "sourceUrl", "notes"),
                 "ModelResponse", Set.of("id", "pilots", "name", "buildDate", "status", "type", "imageUrl",
                         "batteryCompatibility", "wingspanMm", "lengthMm", "weightGrams", "manufacturer",
-                        "sourceUrl", "notes"),
+                        "sourceUrl", "notes", "flightCount", "totalDurationSeconds"),
                 "ModelRecord", Set.of("key", "name", "buildDate", "type", "status", "pilotKeys",
                         "batteryCompatibility", "wingspanMm", "lengthMm", "weightGrams", "manufacturer",
                         "sourceUrl", "notes"));
@@ -2572,7 +2573,7 @@ class FlightLogApiIntegrationTest {
                         "wingspanMm", "lengthMm", "weightGrams", "manufacturer", "sourceUrl", "notes"),
                 "ModelResponse", Set.of("id", "pilots", "name", "buildDate", "status", "type", "imageUrl",
                         "batteryCompatibility", "wingspanMm", "lengthMm", "weightGrams", "manufacturer",
-                        "sourceUrl", "notes"),
+                        "sourceUrl", "notes", "flightCount", "totalDurationSeconds"),
                 "ModelRecord", Set.of("key", "name", "buildDate", "type", "status", "pilotKeys",
                         "batteryCompatibility", "wingspanMm", "lengthMm", "weightGrams", "manufacturer",
                         "sourceUrl", "notes"));

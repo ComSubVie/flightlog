@@ -35,7 +35,7 @@ public class PilotImageService {
         imageRepository.findByPilotId(id).ifPresentOrElse(image -> image.setContent(normalized),
                 () -> imageRepository.save(new PilotImage(pilot, normalized)));
         auditService.record(EntityType.PILOT, id, "PILOT_IMAGE_UPLOADED", "Pilot image uploaded");
-        return PilotResponse.from(pilot);
+        return pilotService.toResponse(pilot);
     }
 
     @Transactional(readOnly = true)
@@ -53,7 +53,7 @@ public class PilotImageService {
         Pilot pilot = pilotService.findManageablePilot(id);
         imageRepository.deleteByPilotId(id);
         auditService.record(EntityType.PILOT, id, "PILOT_IMAGE_REMOVED", "Pilot image removed");
-        return PilotResponse.from(pilot);
+        return pilotService.toResponse(pilot);
     }
 
     public record PilotImageContent(byte[] content, MediaType mediaType) {

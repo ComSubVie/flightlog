@@ -775,6 +775,8 @@ describe('generated response contract types', () => {
     expectTypeOf<Schemas['PilotResponse']['registration']>().toEqualTypeOf<string | null>()
     expectTypeOf<Schemas['PilotResponse']['name']>().toEqualTypeOf<string>()
     expectTypeOf<Schemas['PilotResponse']['imageUrl']>().toEqualTypeOf<string>()
+    expectTypeOf<Schemas['PilotResponse']['flightCount']>().toEqualTypeOf<number>()
+    expectTypeOf<Schemas['PilotResponse']['totalDurationSeconds']>().toEqualTypeOf<number>()
   })
 
   it('marks paginated response fields as non-optional', () => {
@@ -837,6 +839,8 @@ describe('generated response contract types', () => {
     expectTypeOf<ModelResponse['manufacturer']>().toEqualTypeOf<string | null>()
     expectTypeOf<ModelResponse['sourceUrl']>().toEqualTypeOf<string | null>()
     expectTypeOf<ModelResponse['notes']>().toEqualTypeOf<string | null>()
+    expectTypeOf<ModelResponse['flightCount']>().toEqualTypeOf<number>()
+    expectTypeOf<ModelResponse['totalDurationSeconds']>().toEqualTypeOf<number>()
     expectTypeOf<OptionalKeys<ModelRecord>>().toEqualTypeOf<never>()
     expectTypeOf<ModelRecord['batteryCompatibility']>().toEqualTypeOf<CompatibilityGuideResponse | null>()
     expectTypeOf<ModelRecord['wingspanMm']>().toEqualTypeOf<number | null>()
@@ -1079,6 +1083,7 @@ describe('generated response contract types', () => {
       id: 1, pilots: [{ id: 1, name: 'Test pilot' }], name: 'Test model', buildDate: null,
       status: 'READY', type: 'PLANE', imageUrl: '/api/models/1/image', batteryCompatibility: null,
       wingspanMm: null, lengthMm: null, weightGrams: null, manufacturer: null, sourceUrl: null, notes: null,
+      flightCount: 0, totalDurationSeconds: 0,
     }
     expect(openApi.components.schemas.ModelResponse.required?.includes('batteryCompatibility') ?? false)
       .toBe(true)
@@ -1153,8 +1158,9 @@ describe('generated response contract types', () => {
         'status', 'type', 'weightGrams', 'wingspanMm',
       ],
       ModelResponse: [
-        'batteryCompatibility', 'buildDate', 'id', 'imageUrl', 'lengthMm', 'manufacturer', 'name',
-        'notes', 'pilots', 'sourceUrl', 'status', 'type', 'weightGrams', 'wingspanMm',
+        'batteryCompatibility', 'buildDate', 'flightCount', 'id', 'imageUrl', 'lengthMm', 'manufacturer',
+        'name', 'notes', 'pilots', 'sourceUrl', 'status', 'totalDurationSeconds', 'type', 'weightGrams',
+        'wingspanMm',
       ],
       ModelRecord: [
         'batteryCompatibility', 'buildDate', 'key', 'lengthMm', 'manufacturer', 'name', 'notes',
@@ -1165,8 +1171,9 @@ describe('generated response contract types', () => {
       ModelRequest: ['name', 'pilotId', 'status', 'type'],
       ModelUpdateRequest: ['name', 'status', 'type'],
       ModelResponse: [
-        'batteryCompatibility', 'buildDate', 'id', 'imageUrl', 'lengthMm', 'manufacturer', 'name',
-        'notes', 'pilots', 'sourceUrl', 'status', 'type', 'weightGrams', 'wingspanMm',
+        'batteryCompatibility', 'buildDate', 'flightCount', 'id', 'imageUrl', 'lengthMm', 'manufacturer',
+        'name', 'notes', 'pilots', 'sourceUrl', 'status', 'totalDurationSeconds', 'type', 'weightGrams',
+        'wingspanMm',
       ],
       ModelRecord: [
         'batteryCompatibility', 'buildDate', 'key', 'lengthMm', 'manufacturer', 'name', 'notes',
@@ -1303,6 +1310,7 @@ describe('generated response contract types', () => {
       status: 'READY', type: 'PLANE', imageUrl: '/api/models/1/image', batteryCompatibility: null,
       wingspanMm: null, lengthMm: null, weightGrams: null,
       manufacturer: null, sourceUrl: null, notes: null,
+      flightCount: 0, totalDurationSeconds: 0,
     }
     const recordBase = {
       key: 'model-1', name: 'Test model', buildDate: null, type: 'PLANE', status: 'READY',
@@ -1321,6 +1329,27 @@ describe('generated response contract types', () => {
         delete missing[field]
         expect(validate(missing), `${schemaName} missing required ${field}`).toBe(false)
       }
+    }
+
+    const validateModelResponse = validateComponent('ModelResponse')
+    for (const [field, description] of [
+      ['flightCount', 'Total number of recorded flights for this model; 0 when none exist.'],
+      ['totalDurationSeconds', 'Sum of durationSeconds across all recorded flights for this model; 0 when none exist.'],
+    ] as const) {
+      const property = openApi.components.schemas.ModelResponse.properties?.[field] as Record<string, unknown>
+      expect(property).toMatchObject({ type: 'integer', format: 'int64', minimum: 0, description })
+      expect(property).not.toHaveProperty('maximum')
+      expect(property).not.toHaveProperty('nullable')
+      const validate = validateProperty('ModelResponse', field)
+      for (const value of [0, 1, 761]) {
+        expect(validate(value), `ModelResponse.${field} accepts ${value}`).toBe(true)
+      }
+      for (const value of [null, -1, 1.5, '1']) {
+        expect(validate(value), `ModelResponse.${field} rejects ${String(value)}`).toBe(false)
+      }
+      const missing: Record<string, unknown> = { ...responseBase }
+      delete missing[field]
+      expect(validateModelResponse(missing), `ModelResponse missing required ${field}`).toBe(false)
     }
   })
 
@@ -1493,13 +1522,32 @@ describe('generated response contract types', () => {
     const validatePilot = validateComponent('PilotResponse')
     const pilot = {
       id: 1, name: 'Test pilot', description: null, registration: null, managerIds: [7],
-      imageUrl: '/api/pilots/1/image',
+      imageUrl: '/api/pilots/1/image', flightCount: 0, totalDurationSeconds: 3725,
     }
     expect(validatePilot(pilot)).toBe(true)
     const { imageUrl: _omitted, ...withoutImageUrl } = pilot
     expect(validatePilot(withoutImageUrl)).toBe(false)
     expect(validatePilot({ ...pilot, imageUrl: null })).toBe(false)
     expect(validatePilot({ ...pilot, imageUrl: 5 })).toBe(false)
+    for (const [field, description] of [
+      ['flightCount', 'Total number of recorded flights for this pilot; 0 when none exist.'],
+      ['totalDurationSeconds', 'Sum of durationSeconds across all recorded flights for this pilot; 0 when none exist.'],
+    ] as const) {
+      const property = openApi.components.schemas.PilotResponse.properties?.[field] as Record<string, unknown>
+      expect(property).toMatchObject({ type: 'integer', format: 'int64', minimum: 0, description })
+      expect(property).not.toHaveProperty('maximum')
+      expect(property).not.toHaveProperty('nullable')
+      const validate = validateProperty('PilotResponse', field)
+      for (const value of [0, 1, 761]) {
+        expect(validate(value), `PilotResponse.${field} accepts ${value}`).toBe(true)
+      }
+      for (const value of [null, -1, 1.5, '1']) {
+        expect(validate(value), `PilotResponse.${field} rejects ${String(value)}`).toBe(false)
+      }
+      const missing: Record<string, unknown> = { ...pilot }
+      delete missing[field]
+      expect(validatePilot(missing), `PilotResponse missing required ${field}`).toBe(false)
+    }
 
     const backup = openApi.components.schemas.BackupDocument
     expect(backup.required).toContain('pilotImages')
