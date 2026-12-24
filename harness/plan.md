@@ -51,6 +51,8 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Bug-T23](tickets/done/Bug-T23.md) | done | Include the battery-import pilot-ID bounds in OpenAPI | 2026-12-21 | 9220424 |
 | [Bug-T24](tickets/done/Bug-T24.md) | done | Use Rotor diameter for helicopter size | 2026-12-23 | 11382374 |
 | [Bug-T25](tickets/done/Bug-T25.md) | done | Include model and pilot names in flight-import association errors | 2026-12-24 | 6968184 |
+| [Bug-T26](tickets/Bug-T26.md) | to-do | Name the battery and actual pilot in flight-import battery errors |  |  |
+| [Bug-T27](tickets/Bug-T27.md) | to-do | Report all flight-import association mismatches in one response |  |  |
 
 ### Development
 
