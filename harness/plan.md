@@ -154,6 +154,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Feature-T41](tickets/done/Feature-T41.md) | done | Add a retired model status | 2026-12-23 | 24919137 |
 | [Feature-T42](tickets/done/Feature-T42.md) | done | Search and filter the models register | 2026-12-23 | 82104260 |
 | [Feature-T43](tickets/done/Feature-T43.md) | done | Show model summary badges in the detail header | 2026-12-23 | 28543847 |
+| [Feature-T44](tickets/Feature-T44.md) | to-do | Show flight counts and total flight time for pilots and models |  |  |
 
 ### Optimizations
 
