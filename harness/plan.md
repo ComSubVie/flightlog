@@ -53,7 +53,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Bug-T25](tickets/done/Bug-T25.md) | done | Include model and pilot names in flight-import association errors | 2026-12-24 | 6968184 |
 | [Bug-T26](tickets/done/Bug-T26.md) | done | Name the battery and actual pilot in flight-import battery errors | 2026-12-24 | 7093073 |
 | [Bug-T27](tickets/done/Bug-T27.md) | done | Report all flight-import association mismatches in one response | 2026-12-24 | 12124211 |
-| [Bug-T28](tickets/Bug-T28.md) | to-do | Deduplicate and group flight-import association mismatches in the combined message |  |  |
+| [Bug-T28](tickets/done/Bug-T28.md) | done | Deduplicate and group flight-import association mismatches in the combined message | 2026-12-24 |  |
 
 ### Development
 
