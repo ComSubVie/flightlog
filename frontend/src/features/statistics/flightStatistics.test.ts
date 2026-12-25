@@ -20,10 +20,33 @@ import {
   chartTickLabel,
   durationBucketBars,
   durationBucketTable,
+  DETAIL_STATISTICS_SECTION_TITLE,
+  DETAIL_STATISTICS_OPEN_LINK,
+  DETAIL_STATISTICS_SUBSECTION_TITLES,
+  DETAIL_STATISTICS_TOP_AIRFIELDS_LIMIT,
+  MONTHLY_FLIGHT_COLUMNS,
+  MONTHLY_HOUR_COLUMNS,
+  formatAverageDuration,
   formatBatteryAverage,
+  formatBusiestDay,
+  formatDayWithFlights,
   formatDuration,
+  formatFlightCountPhrase,
   formatFlightHours,
+  formatHalfUpTwoDecimals,
+  formatIsoDate,
+  formatMostUsedAirfield,
+  formatMostUsedModel,
+  formatNameWithFlights,
   formatPlainInteger,
+  formatStreakDays,
+  formatUsagePerPilot,
+  halfUpIntegerRatio,
+  monthlyFlightBars,
+  monthlyFlightRows,
+  monthlyHourBars,
+  monthlyHourRows,
+  roundedAverageDurationSeconds,
   hasMoreRankings,
   hourLabel,
   monthLabel,
@@ -267,5 +290,114 @@ describe('flight statistics chart geometry', () => {
     expect(equal.cells[0].y).toBe(equal.cells[0].y)
     expect(CALENDAR_CELL_SIZE).toBe(14)
     expect(FLIGHT_STATISTICS_EMPTY_CHART).toBe('No values are available for this chart.')
+  })
+})
+
+
+describe('pilot and model statistics helpers', () => {
+  it('formats detail section labels and shared chart columns', () => {
+    expect(DETAIL_STATISTICS_SECTION_TITLE).toBe('Flight statistics')
+    expect(DETAIL_STATISTICS_OPEN_LINK).toBe('Open in Statistics')
+    expect(DETAIL_STATISTICS_SUBSECTION_TITLES).toEqual({
+      summary: 'Flight summary',
+      activity: 'Flight activity',
+      footprint: 'Flight footprint',
+    })
+    expect(DETAIL_STATISTICS_TOP_AIRFIELDS_LIMIT).toBe(5)
+    expect(MONTHLY_FLIGHT_COLUMNS).toEqual([
+      { key: 'month', label: 'Month' },
+      { key: 'flights', label: 'Flights' },
+      { key: 'time', label: 'Flight time' },
+    ])
+    expect(MONTHLY_HOUR_COLUMNS).toEqual([
+      { key: 'month', label: 'Month' },
+      { key: 'flights', label: 'Flights' },
+      { key: 'hours', label: 'Flight hours' },
+    ])
+  })
+
+  it('rounds half up with exact integer arithmetic and reuses formatDuration', () => {
+    expect(halfUpIntegerRatio(0, 0)).toBe(0)
+    expect(halfUpIntegerRatio(1, 2)).toBe(1)
+    expect(halfUpIntegerRatio(12, 8)).toBe(2)
+    expect(halfUpIntegerRatio(5, 2)).toBe(3)
+    expect(halfUpIntegerRatio(1, 8)).toBe(0)
+    expect(halfUpIntegerRatio(-3, 2)).toBe(0)
+    expect(halfUpIntegerRatio(undefined, 2)).toBe(0)
+    expect(roundedAverageDurationSeconds(8, 12)).toBe(2)
+    expect(roundedAverageDurationSeconds(2, 5)).toBe(3)
+    expect(formatAverageDuration(0, 0)).toBe('—')
+    expect(formatAverageDuration(1, 45)).toBe('0m 45s')
+    expect(formatAverageDuration(8, 12)).toBe('0m 02s')
+    expect(formatAverageDuration(1, 3725)).toBe('62m 05s')
+    expect(formatDuration(0)).toBe('—')
+    expect(formatDuration(45)).toBe('0m 45s')
+    expect(formatDuration(3725)).toBe('62m 05s')
+    expect(formatDuration(3600)).toBe('60m 00s')
+  })
+
+  it('formats half-up two-decimal values and per-pilot usage exactly', () => {
+    expect(formatHalfUpTwoDecimals(0)).toBe('0.00')
+    expect(formatHalfUpTwoDecimals(1.25)).toBe('1.25')
+    expect(formatHalfUpTwoDecimals(2.5)).toBe('2.50')
+    expect(formatHalfUpTwoDecimals(0.125)).toBe('0.13')
+    expect(formatHalfUpTwoDecimals(undefined)).toBe('0.00')
+    expect(formatHalfUpTwoDecimals(-1)).toBe('0.00')
+    expect(formatUsagePerPilot(0, 2)).toBe('0.00')
+    expect(formatUsagePerPilot(1, 8)).toBe('0.13')
+    expect(formatUsagePerPilot(5, 2)).toBe('2.50')
+    expect(formatUsagePerPilot(3, 0)).toBe('0.00')
+    expect(formatUsagePerPilot(undefined, undefined)).toBe('0.00')
+  })
+
+  it('formats counts, streaks, dates, and most-used labels', () => {
+    expect(formatFlightCountPhrase(0)).toBe('0 flights')
+    expect(formatFlightCountPhrase(1)).toBe('1 flight')
+    expect(formatFlightCountPhrase(4)).toBe('4 flights')
+    expect(formatStreakDays(0)).toBe('0 days')
+    expect(formatStreakDays(1)).toBe('1 day')
+    expect(formatStreakDays(4)).toBe('4 days')
+    expect(formatIsoDate(null)).toBe('—')
+    expect(formatIsoDate('2025-02-28')).toBe('2025-02-28')
+    expect(formatDayWithFlights('2025-02-28', 1)).toBe('2025-02-28 · 1 flight')
+    expect(formatBusiestDay(null)).toBe('—')
+    expect(formatBusiestDay({ date: '2025-02-28', flights: 3 }))
+      .toBe('2025-02-28 · 3 flights')
+    expect(formatNameWithFlights('Alpha', 2)).toBe('Alpha · 2 flights')
+    expect(formatNameWithFlights(null, 1)).toBe('Hidden airfield · 1 flight')
+    expect(formatMostUsedModel(null)).toBe('—')
+    expect(formatMostUsedModel({ name: 'Alpha', flights: 2 })).toBe('Alpha · 2 flights')
+    expect(formatMostUsedAirfield(null)).toBe('—')
+    expect(formatMostUsedAirfield({ airfieldId: null, name: null, flights: 1 }))
+      .toBe('Hidden airfield · 1 flight')
+    expect(formatMostUsedAirfield({ airfieldId: 4, name: 'Public field', flights: 2 }))
+      .toBe('Public field · 2 flights')
+  })
+
+  it('builds finite monthly flight and hour chart and table data', () => {
+    const monthly = [
+      { year: 2025, month: 11, flights: 0, totalDurationSeconds: 0 },
+      { year: 2025, month: 12, flights: 2, totalDurationSeconds: 3725 },
+    ]
+    const flightBars = monthlyFlightBars(monthly)
+    expect(flightBars.map((bar) => bar.key)).toEqual(['2025-11', '2025-12'])
+    expect(flightBars.map((bar) => bar.value)).toEqual([0, 2])
+    expect(flightBars.map((bar) => bar.displayValue)).toEqual(['0', '2'])
+    expectAllFinite(flightBars.flatMap((bar) => [bar.value]), 'monthly flight bar values')
+    const hourBars = monthlyHourBars(monthly)
+    expect(hourBars.map((bar) => bar.key)).toEqual(['2025-11', '2025-12'])
+    expect(hourBars[0].value).toBe(0)
+    expect(Number.isFinite(hourBars[1].value)).toBe(true)
+    expect(hourBars[1].value).toBeCloseTo(3725 / 3600, 6)
+    expect(hourBars[1].displayValue).toBe('1.0 h')
+    expectAllFinite(hourBars.flatMap((bar) => [bar.value]), 'monthly hour bar values')
+    expect(monthlyFlightRows(monthly)).toEqual([
+      { key: '2025-11', label: '2025-11', values: ['0', '—'] },
+      { key: '2025-12', label: '2025-12', values: ['2', '62m 05s'] },
+    ])
+    expect(monthlyHourRows(monthly)).toEqual([
+      { key: '2025-11', label: '2025-11', values: ['0', '0.0 h'] },
+      { key: '2025-12', label: '2025-12', values: ['2', '1.0 h'] },
+    ])
   })
 })

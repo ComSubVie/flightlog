@@ -12470,6 +12470,993 @@ async function verifyStatisticsDashboard({
   );
 }
 
+
+async function createPilotModelStatisticsFixture(setup) {
+  const nonce = randomBytes(6).toString("hex");
+  const login = await authenticatedRequest("/api/auth/login", {
+    method: "POST",
+    body: { username: setup.admin.username, password: setup.admin.password },
+  });
+  const token = login.token;
+  const createPilot = (label) => authenticatedRequest("/api/pilots", {
+    method: "POST", token, body: { name: `T46 ${nonce} ${label}` },
+  });
+  const statsPilot = await createPilot("Stats Pilot");
+  const sortPilot = await createPilot("Sort Pilot");
+  const zeroPilot = await createPilot("Zero Pilot");
+  const extraPilots = [];
+  for (let index = 1; index <= 20; index += 1) {
+    extraPilots.push(await createPilot(`Drone Pilot ${String(index).padStart(2, "0")}`));
+  }
+  const ownerPilot = await createPilot("Owner Pilot");
+  const modelFilter = `T46 ${nonce}`;
+  const createModel = (pilot, label, type) => authenticatedRequest("/api/models", {
+    method: "POST",
+    token,
+    body: { pilotId: pilot.id, name: `${modelFilter} ${label}`, status: "READY", type },
+  });
+  const modelMain = await createModel(statsPilot, "Main Model", "PLANE");
+  const modelSecond = await createModel(statsPilot, "Drone Model", "DRONE");
+  const extraModels = [];
+  for (let index = 1; index <= 20; index += 1) {
+    extraModels.push(await createModel(statsPilot, `Drone ${String(index).padStart(2, "0")}`, "DRONE"));
+  }
+  await authenticatedRequest(`/api/models/${modelMain.id}/pilots`, {
+    method: "POST", token, body: { pilotId: ownerPilot.id },
+  });
+  await authenticatedRequest(`/api/models/${modelSecond.id}/pilots`, {
+    method: "POST", token, body: { pilotId: sortPilot.id },
+  });
+  const createAirfield = (label, options, ownerPilotId) => authenticatedRequest("/api/airfields", {
+    method: "POST",
+    token,
+    body: {
+      name: `${modelFilter} ${label}`,
+      ...options,
+      ...(ownerPilotId ? { ownerPilotId } : {}),
+    },
+  });
+  const publicField = await createAirfield("Public Field", {
+    latitude: 47.11, longitude: 15.11, visibility: "PUBLIC",
+  }, null);
+  const hiddenField = await createAirfield("Private Field", {
+    latitude: 12.345678, longitude: 23.456789, visibility: "PRIVATE",
+  }, ownerPilot.id);
+  const sharedField = await createAirfield("Shared Field", {
+    latitude: 47.13, longitude: 15.13, visibility: "PRIVATE",
+  }, ownerPilot.id);
+  await authenticatedRequest(`/api/airfields/${sharedField.id}/shares`, {
+    method: "POST", token, body: { pilotId: statsPilot.id },
+  });
+  const createBattery = (label) => authenticatedRequest("/api/batteries", {
+    method: "POST",
+    token,
+    body: { pilotId: statsPilot.id, name: `${modelFilter} ${label}`, cellCount: 2, capacity: 2000, cRating: 20 },
+  });
+  const pack1 = await createBattery("Pack 1");
+  const pack2 = await createBattery("Pack 2");
+  const createFlight = ({ pilot, model, airfield, batteries, takeoffAt, durationSeconds, takeoffLandingCount }) =>
+    authenticatedRequest("/api/flights", {
+      method: "POST",
+      token,
+      body: {
+        pilotId: pilot.id,
+        modelId: model.id,
+        airfieldId: airfield.id,
+        batteryIds: batteries.map((battery) => battery.id),
+        takeoffAt,
+        durationSeconds,
+        takeoffLandingCount,
+      },
+    });
+  const flight1 = await createFlight({
+    pilot: statsPilot, model: modelMain, airfield: publicField, batteries: [pack1],
+    takeoffAt: "2099-05-01T10:00:00Z", durationSeconds: 3600, takeoffLandingCount: 1,
+  });
+  const flight2 = await createFlight({
+    pilot: statsPilot, model: modelMain, airfield: hiddenField, batteries: [],
+    takeoffAt: "2099-05-02T23:50:00Z", durationSeconds: 1800, takeoffLandingCount: 2,
+  });
+  const flight3 = await createFlight({
+    pilot: statsPilot, model: modelMain, airfield: sharedField, batteries: [pack1, pack2],
+    takeoffAt: "2099-05-03T01:00:00Z", durationSeconds: 600, takeoffLandingCount: 1,
+  });
+  const flight4 = await createFlight({
+    pilot: statsPilot, model: modelSecond, airfield: sharedField, batteries: [pack2],
+    takeoffAt: "2099-06-01T12:00:00Z", durationSeconds: 300, takeoffLandingCount: 3,
+  });
+  const flight5 = await createFlight({
+    pilot: sortPilot, model: modelSecond, airfield: publicField, batteries: [],
+    takeoffAt: "2099-01-15T10:00:00Z", durationSeconds: 1200, takeoffLandingCount: 1,
+  });
+  await authenticatedRequest(`/api/models/${modelMain.id}/maintenance`, {
+    method: "POST", token, body: { date: "2099-05-02", testEntry: false },
+  });
+  await authenticatedRequest(`/api/models/${modelMain.id}/maintenance`, {
+    method: "POST", token, body: { date: "2099-05-02", testEntry: true },
+  });
+  const pilotSanity = await authenticatedRequest(`/api/pilots/${statsPilot.id}/statistics`, { token });
+  if (
+    pilotSanity?.summary?.averageDurationSeconds !== 1575
+    || pilotSanity?.summary?.firstFlightDate !== "2099-05-01"
+    || pilotSanity?.summary?.lastFlightDate !== "2099-06-01"
+    || pilotSanity?.summary?.currentYearFlightCount !== 0
+    || pilotSanity?.activity?.longestStreakDays !== 3
+    || pilotSanity?.activity?.latestStreakDays !== 1
+    || pilotSanity?.activity?.busiestDay?.date !== "2099-05-01"
+    || pilotSanity?.footprint?.distinctModelCount !== 2
+    || pilotSanity?.footprint?.distinctAirfieldCount !== 3
+    || pilotSanity?.footprint?.totalTakeoffs !== 7
+    || pilotSanity?.footprint?.mostUsedModel?.id !== modelMain.id
+    || pilotSanity?.footprint?.mostUsedAirfield?.airfieldId !== sharedField.id
+  ) {
+    throw new Error(`The T46 pilot statistics fixture sanity check failed: ${JSON.stringify(pilotSanity)}.`);
+  }
+  const modelSanity = await authenticatedRequest(`/api/models/${modelMain.id}/statistics`, { token });
+  if (
+    modelSanity?.summary?.averageDurationSeconds !== 2000
+    || modelSanity?.summary?.firstFlightDate !== "2099-05-01"
+    || modelSanity?.summary?.lastFlightDate !== "2099-05-03"
+    || modelSanity?.summary?.pilotFlights?.length !== 2
+    || modelSanity?.summary?.pilotFlights?.[0]?.flights !== 3
+    || modelSanity?.summary?.pilotFlights?.[1]?.flights !== 0
+    || modelSanity?.activity?.lastMaintenanceDate !== "2099-05-02"
+    || modelSanity?.activity?.flightsSinceLastMaintenance !== 1
+    || modelSanity?.footprint?.airfields?.length !== 3
+    || Number(modelSanity?.footprint?.averageBatteryPacksPerFlight) !== 1
+    || Number(modelSanity?.footprint?.averageTakeoffsPerFlight) !== 1.33
+    || Number(modelSanity?.footprint?.averageLandingsPerFlight) !== 1.33
+  ) {
+    throw new Error(`The T46 model statistics fixture sanity check failed: ${JSON.stringify(modelSanity)}.`);
+  }
+  return {
+    token,
+    nonce,
+    modelFilter,
+    statsPilot,
+    sortPilot,
+    zeroPilot,
+    ownerPilot,
+    extraPilots,
+    modelMain,
+    modelSecond,
+    extraModels,
+    publicField,
+    hiddenField,
+    sharedField,
+    pack1,
+    pack2,
+    flights: [flight1, flight2, flight3, flight4, flight5],
+    currentYear: pilotSanity.summary.currentYear,
+  };
+}
+
+async function readDetailStatistics(cdp) {
+  return browserEvaluate(
+    cdp,
+    `(() => {
+      const section = document.querySelector(".detail-statistics");
+      if (!section) return null;
+      const norm = (value) => (value ?? "").replace(/\\s+/g, " ").trim();
+      const grid = document.querySelector(".detail-grid");
+      const cells = [...section.querySelectorAll(".statistics-cell")].map((cell) => ({
+        label: norm(cell.querySelector("span")?.textContent),
+        value: norm(cell.querySelector("strong")?.innerText),
+      }));
+      const tables = [...section.querySelectorAll("table.data-table")].map((table) => ({
+        label: table.getAttribute("aria-label"),
+        headers: [...table.querySelectorAll("thead th")].map((header) => norm(header.textContent)),
+        rows: [...table.querySelectorAll("tbody tr")].map((row) =>
+          [...row.querySelectorAll("td")].map((cell) => norm(cell.innerText))),
+      }));
+      const charts = [...section.querySelectorAll("figure.statistics-chart")].map((figure) => {
+        const svg = figure.querySelector("svg");
+        const labelledBy = (svg?.getAttribute("aria-labelledby") ?? "").split(" ").filter(Boolean);
+        const table = figure.querySelector("table.chart-table");
+        return {
+          title: figure.getAttribute("data-chart-title"),
+          caption: norm(figure.querySelector("figcaption")?.innerText),
+          legendLabel: figure.querySelector(".chart-legend")?.getAttribute("aria-label") ?? null,
+          legendItems: [...figure.querySelectorAll(".chart-legend-item")].map((item) => ({
+            series: item.getAttribute("data-series"),
+            marker: norm(item.querySelector(".legend-marker")?.textContent),
+            label: norm(item.querySelector("span:not(.legend-marker)")?.textContent),
+          })),
+          svgRole: svg?.getAttribute("role") ?? null,
+          svgTitle: norm(labelledBy[0] ? figure.querySelector("#" + labelledBy[0])?.textContent : ""),
+          svgDescription: norm(labelledBy[1] ? figure.querySelector("#" + labelledBy[1])?.textContent : ""),
+          tableLabel: table?.getAttribute("aria-label") ?? null,
+          tableCaption: norm(table?.querySelector("caption")?.textContent),
+          tableHeaders: [...(table?.querySelectorAll("thead th") ?? [])].map((cell) => norm(cell.innerText)),
+          tableRows: [...(table?.querySelectorAll("tbody tr") ?? [])].map((row) =>
+            [...row.querySelectorAll("th, td")].map((cell) => norm(cell.textContent))),
+          marks: figure.querySelectorAll("svg rect.chart-bar, svg rect[data-date]").length,
+          emptyText: norm(figure.querySelector(".chart-empty")?.innerText),
+          emptyRole: figure.querySelector(".chart-empty")?.getAttribute("role") ?? null,
+        };
+      });
+      const link = section.querySelector(".detail-statistics-link");
+      return {
+        heading: norm(section.querySelector("h2")?.innerText),
+        eyebrow: norm(section.querySelector(".section-band span")?.innerText),
+        link: link ? { text: norm(link.innerText), href: link.getAttribute("href") } : null,
+        subsections: [...section.querySelectorAll("h3")].map((heading) => norm(heading.innerText)),
+        cells,
+        tables,
+        charts,
+        more: norm(section.querySelector(".statistics-more")?.innerText),
+        interactiveControls: section.querySelectorAll("button, input, select, textarea, form").length,
+        links: [...section.querySelectorAll("a")].map((anchor) => ({
+          href: anchor.getAttribute("href"), text: norm(anchor.innerText),
+        })),
+        html: section.innerHTML,
+        text: norm(section.innerText),
+        pageText: norm(document.body.innerText),
+        afterDetailGrid: Boolean(grid && grid.nextElementSibling === section),
+        statisticsInsideDetailCells: [...document.querySelectorAll(".detail-grid .detail-cell")]
+          .some((cell) => Boolean(cell.querySelector(".statistics-cell"))),
+        overflow: document.documentElement.scrollWidth > innerWidth + 1
+          || document.body.scrollWidth > innerWidth + 1,
+        viewport: { width: innerWidth, height: innerHeight },
+      };
+    })()`,
+  );
+}
+
+async function waitForDetailStatisticsLoaded(cdp, signal, label) {
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const section = document.querySelector(".detail-statistics");
+      return Boolean(section && !section.querySelector(".detail-statistics-loading")
+        && !section.querySelector(".state-error") && section.querySelectorAll("h3").length === 3
+        && section.querySelectorAll("figure.statistics-chart").length >= 2);
+    })()`,
+    signal,
+    `${label} did not finish loading its Flight statistics section.`,
+  );
+}
+
+function assertDetailCellList(actual, expected, label) {
+  if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+    throw new Error(`${label} cells were ${JSON.stringify(actual)}; expected ${JSON.stringify(expected)}.`);
+  }
+}
+
+function assertChartAccessibility(state, expectedRows, label) {
+  const expectedTitles = Object.keys(expectedRows);
+  const expectedLegends = {
+    "Flight calendar heatmap": "Flights per day",
+    "Monthly flights": "Flights",
+    "Monthly flight hours": "Flight hours",
+  };
+  if (JSON.stringify(state.charts.map((chart) => chart.title)) !== JSON.stringify(expectedTitles)) {
+    throw new Error(`${label} chart titles were ${JSON.stringify(state.charts.map((chart) => chart.title))}.`);
+  }
+  for (const chart of state.charts) {
+    if (chart.caption !== chart.title || chart.svgRole !== "img" || chart.svgTitle !== chart.title
+      || !chart.svgDescription) {
+      throw new Error(`${label} chart accessibility was wrong: ${JSON.stringify(chart)}.`);
+    }
+    const legend = expectedLegends[chart.title];
+    if (chart.legendLabel !== `Legend for ${chart.title}`
+      || JSON.stringify(chart.legendItems)
+        !== JSON.stringify([{ series: legend, marker: "■", label: legend }])) {
+      throw new Error(`${label} chart legend was wrong: ${JSON.stringify(chart)}.`);
+    }
+    if (chart.tableLabel !== `${chart.title} data table`
+      || chart.tableCaption !== `${chart.title} data`
+      || chart.emptyText !== "" || chart.marks < 1
+      || JSON.stringify(chart.tableRows) !== JSON.stringify(expectedRows[chart.title])) {
+      throw new Error(`${label} chart ${chart.title} data was wrong: ${JSON.stringify(chart)}.`);
+    }
+  }
+}
+
+async function verifyPilotModelStatisticsRole({
+  cdp,
+  browser,
+  signal,
+  role,
+  credentials,
+  fixture,
+  evidenceDir,
+}) {
+  await signIn(cdp, FRONTEND_URL, credentials, signal);
+  await setBrowserViewport(cdp, 1280, 900, signal);
+  const duration = (seconds) => statisticsDuration(seconds);
+  const expectedPilotCells = [
+    { label: "Average duration", value: duration(1575) },
+    { label: "First flight", value: "2099-05-01" },
+    { label: "Last flight", value: "2099-06-01" },
+    { label: `Flights in ${fixture.currentYear}`, value: "0" },
+    { label: "Longest daily streak", value: "3 days" },
+    { label: "Latest daily streak", value: "1 day" },
+    { label: "Busiest day", value: "2099-05-01 · 1 flight" },
+    { label: "Distinct models", value: "2" },
+    { label: "Distinct airfields", value: role === "ADMIN" ? "3" : "2" },
+    { label: "Most-used model", value: `${fixture.modelMain.name} · 3 flights` },
+    { label: "Most-used airfield", value: role === "ADMIN"
+      ? `${fixture.sharedField.name} · 2 flights` : "Hidden airfield · 3 flights" },
+    { label: "Total takeoffs", value: "7" },
+    { label: "Total landings", value: "7" },
+  ];
+  const expectedModelCells = [
+    { label: "Average duration", value: duration(2000) },
+    { label: "First flight", value: "2099-05-01" },
+    { label: "Last flight", value: "2099-05-03" },
+    { label: "Last maintenance", value: "2099-05-02" },
+    { label: "Flights since last maintenance", value: "1" },
+    { label: "Average battery packs per flight", value: "1.00" },
+    { label: "Takeoffs per flight", value: "1.33" },
+    { label: "Landings per flight", value: "1.33" },
+  ];
+  const pilotDailyRows = Array.from({ length: 32 }, (_, index) => {
+    const date = new Date(Date.UTC(2099, 4, 1 + index));
+    const iso = date.toISOString().slice(0, 10);
+    const flights = ["2099-05-01", "2099-05-02", "2099-05-03", "2099-06-01"].includes(iso) ? "1" : "0";
+    return [iso, flights];
+  });
+  const pilotChartRows = {
+    "Flight calendar heatmap": pilotDailyRows,
+    "Monthly flights": [["2099-05", "3", duration(6000)], ["2099-06", "1", duration(300)]],
+    "Monthly flight hours": [["2099-05", "3", statisticsHours(6000)], ["2099-06", "1", statisticsHours(300)]],
+  };
+  const modelChartRows = {
+    "Flight calendar heatmap": [],
+    "Monthly flights": [["2099-05", "3", duration(6000)]],
+    "Monthly flight hours": [["2099-05", "3", statisticsHours(6000)]],
+  };
+  const statsPaths = [
+    { kind: "pilots", id: fixture.statsPilot.id, name: fixture.statsPilot.name, expectedCells: expectedPilotCells },
+    { kind: "models", id: fixture.modelMain.id, name: fixture.modelMain.name, expectedCells: expectedModelCells },
+  ];
+  for (const target of statsPaths) {
+    const start = browser.apiEventSequence;
+    await visit(cdp, `${FRONTEND_URL}/${target.kind}/${target.id}`, signal);
+    await waitForPageEntryAnimation(cdp, signal, `${role} ${target.kind} detail statistics`);
+    await waitForDetailStatisticsLoaded(cdp, signal, `${role} ${target.kind} detail`);
+    let state = await readDetailStatistics(cdp);
+    if (!state) throw new Error(`${role} ${target.kind} detail did not render Flight statistics.`);
+    if (state.heading !== "Flight statistics" || state.eyebrow !== "FLIGHT STATISTICS"
+      || JSON.stringify(state.subsections) !== JSON.stringify(["Flight summary", "Flight activity", "Flight footprint"])) {
+      throw new Error(`${role} ${target.kind} statistics headings were wrong: ${JSON.stringify({
+        heading: state.heading, eyebrow: state.eyebrow, subsections: state.subsections,
+      })}.`);
+    }
+    const expectedLink = target.kind === "pilots"
+      ? `/statistics?pilotId=${fixture.statsPilot.id}` : `/statistics?modelId=${fixture.modelMain.id}`;
+    if (JSON.stringify(state.link) !== JSON.stringify({ text: "Open in Statistics", href: expectedLink })) {
+      throw new Error(`${role} ${target.kind} statistics link was wrong: ${JSON.stringify(state.link)}.`);
+    }
+    if (!state.afterDetailGrid || state.statisticsInsideDetailCells || state.interactiveControls !== 0
+      || state.links.length !== 1) {
+      throw new Error(`${role} ${target.kind} statistics layout or read-only controls were wrong: ${JSON.stringify({
+        afterDetailGrid: state.afterDetailGrid,
+        statisticsInsideDetailCells: state.statisticsInsideDetailCells,
+        interactiveControls: state.interactiveControls,
+        links: state.links,
+      })}.`);
+    }
+    if (state.overflow || state.viewport.width !== 1280 || state.viewport.height !== 900) {
+      throw new Error(`${role} ${target.kind} statistics detail overflowed at 1280x900: ${JSON.stringify({
+        overflow: state.overflow, viewport: state.viewport,
+      })}.`);
+    }
+    assertDetailCellList(state.cells, target.expectedCells, `${role} ${target.kind} statistics`);
+    assertChartAccessibility(state, target.kind === "pilots" ? pilotChartRows : {
+      "Monthly flights": modelChartRows["Monthly flights"],
+      "Monthly flight hours": modelChartRows["Monthly flight hours"],
+    }, `${role} ${target.kind} statistics`);
+    if (target.kind === "pilots") {
+      if (state.charts.length !== 3 || state.tables.length !== 0 || state.more !== "") {
+        throw new Error(`${role} pilot statistics tables or charts were wrong: ${JSON.stringify({
+          charts: state.charts.map((chart) => chart.title), tables: state.tables, more: state.more,
+        })}.`);
+      }
+    } else {
+      if (state.charts.length !== 2 || JSON.stringify(state.tables.map((table) => table.label))
+        !== JSON.stringify(["Flights per pilot", "Top airfields"])) {
+        throw new Error(`${role} model statistics tables or charts were wrong: ${JSON.stringify({
+          charts: state.charts.map((chart) => chart.title), tables: state.tables.map((table) => table.label),
+        })}.`);
+      }
+      const expectedAirfields = role === "ADMIN" ? [
+        ["1", fixture.publicField.name, "1", duration(3600)],
+        ["2", fixture.hiddenField.name, "1", duration(1800)],
+        ["3", fixture.sharedField.name, "1", duration(600)],
+      ] : [
+        ["1", "Hidden airfield", "2", duration(2400)],
+        ["2", fixture.publicField.name, "1", duration(3600)],
+      ];
+      assertEqualJson(state.tables[0].headers, ["Pilot", "Flights"], `${role} pilot flights headers`);
+      assertEqualJson(state.tables[0].rows, [
+        [fixture.statsPilot.name, "3"], [fixture.ownerPilot.name, "0"],
+      ], `${role} model pilot flights rows`);
+      assertEqualJson(state.tables[1].headers, ["Rank", "Airfield", "Flights", "Flight time"],
+        `${role} top airfields headers`);
+      assertEqualJson(state.tables[1].rows, expectedAirfields, `${role} top airfields rows`);
+      if (state.more !== "") throw new Error(`${role} model statistics unexpectedly reported more airfields.`);
+    }
+    if (role !== "ADMIN") {
+      for (const secret of [fixture.hiddenField.name, fixture.sharedField.name,
+        "12.345678", "23.456789"]) {
+        if (state.html.includes(secret) || state.pageText.includes(secret)) {
+          throw new Error(`${role} ${target.kind} statistics leaked ${secret}.`);
+        }
+      }
+      if (state.html.includes(`/api/airfields/${fixture.hiddenField.id}`)) {
+        throw new Error(`${role} ${target.kind} statistics leaked a hidden airfield link.`);
+      }
+      if (state.html.includes("airfieldId") || state.html.includes("data-airfield-id")) {
+        throw new Error(`${role} ${target.kind} statistics exposed an airfield identifier field.`);
+      }
+    }
+    const requests = browser.apiEvents.slice(start);
+    const statsPath = `/api/${target.kind}/${target.id}/statistics`;
+    const statsRequests = requests.filter((event) => event.type === "request" && event.method === "GET"
+      && event.pathname === statsPath);
+    if (statsRequests.length !== 1) {
+      throw new Error(`${role} ${target.kind} detail made ${statsRequests.length} statistics requests.`);
+    }
+    const perRowFlights = requests.filter((event) => event.type === "request" && event.method === "GET"
+      && /^\/api\/flights\/\d+$/u.test(event.pathname));
+    if (perRowFlights.length !== 0) {
+      throw new Error(`${role} ${target.kind} detail made per-row flight requests: ${JSON.stringify(perRowFlights)}.`);
+    }
+    const mutations = requests.filter((event) => event.type === "request"
+      && ["POST", "PUT", "PATCH", "DELETE"].includes(event.method) && event.pathname.startsWith("/api/"));
+    if (mutations.length !== 0) {
+      throw new Error(`${role} ${target.kind} statistics detail sent mutation requests: ${JSON.stringify(mutations)}.`);
+    }
+    if (role === "ADMIN") {
+      await browserEvaluate(
+        cdp,
+        `(() => {
+          const section = document.querySelector(".detail-statistics");
+          if (!section) return false;
+          window.scrollTo(0, Math.max(0, section.getBoundingClientRect().top + window.scrollY - 16));
+          return true;
+        })()`,
+      );
+      await browserEvaluate(
+        cdp,
+        "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+      );
+      await captureTicketEvidence(cdp, evidenceDir, `${target.kind === "pilots" ? "pilot" : "model"}-detail-statistics`);
+    }
+    await setBrowserViewport(cdp, 390, 844, signal);
+    await waitForBrowser(
+      cdp,
+      `innerWidth === 390 && innerHeight === 844
+        && (() => {
+          const sidebar = document.querySelector(".sidebar");
+          return !sidebar || (sidebar.getBoundingClientRect().right <= 0
+            && sidebar.getAnimations().every((animation) => animation.playState === "finished"));
+        })()`,
+      signal,
+      `${role} ${target.kind} detail did not reach the 390x844 viewport.`,
+    );
+    await waitForBrowser(
+      cdp,
+      'Boolean(document.querySelector(".detail-statistics"))'
+        + ' && document.documentElement.scrollWidth <= innerWidth + 1'
+        + ' && document.body.scrollWidth <= innerWidth + 1',
+      signal,
+      `${role} ${target.kind} detail statistics had page-level horizontal overflow at 390x844.`,
+    );
+    await setBrowserViewport(cdp, 1280, 900, signal);
+  }
+}
+
+async function readRegisterState(cdp) {
+  return browserEvaluate(
+    cdp,
+    `(() => {
+      const table = document.querySelector(".table-shell .data-table");
+      const norm = (value) => (value ?? "").replace(/\\s+/g, " ").trim();
+      const headers = [...(table?.querySelectorAll("thead th") ?? [])].map((header) => norm(header.textContent));
+      const headerCells = [...(table?.querySelectorAll("thead th") ?? [])].map((header) => {
+        const button = header.querySelector("button.sort-header-button");
+        return {
+          text: norm(header.textContent),
+          ariaSort: header.getAttribute("aria-sort"),
+          button: button ? {
+            label: button.getAttribute("aria-label"),
+            type: button.getAttribute("type"),
+            tag: button.tagName,
+          } : null,
+        };
+      });
+      const rows = [...(table?.querySelectorAll("tbody tr") ?? [])].map((row) => {
+        const cells = [...row.querySelectorAll("td")].map((cell) => norm(cell.innerText));
+        const primary = row.querySelector("td:first-child .cell-with-image-text");
+        return {
+          name: norm(primary?.childNodes?.[0]?.textContent ?? cells[0]),
+          cells,
+        };
+      });
+      const sortBy = document.querySelector("#register-sort-by");
+      const direction = document.querySelector("#register-sort-direction");
+      const scroll = document.querySelector(".table-scroll");
+      const note = document.querySelector(".table-toolbar-note");
+      return {
+        pathname: location.pathname,
+        query: Object.fromEntries(new URLSearchParams(location.search)),
+        headers,
+        headerCells,
+        rows,
+        sortLabels: [...document.querySelectorAll(".sort-field .field-label")].map((label) => norm(label.innerText)),
+        sortByOptions: [...(sortBy?.options ?? [])].map((option) => ({ value: option.value, text: norm(option.textContent) })),
+        sortByValue: sortBy?.value ?? null,
+        directionOptions: [...(direction?.options ?? [])].map((option) => ({ value: option.value, text: norm(option.textContent) })),
+        directionValue: direction?.value ?? null,
+        directionDisabled: Boolean(direction?.disabled),
+        noteVisible: Boolean(note),
+        noteText: note ? norm(note.innerText) : "",
+        pager: norm(document.querySelector(".pager")?.innerText),
+        scroll: scroll ? {
+          scrollLeft: scroll.scrollLeft,
+          scrollWidth: scroll.scrollWidth,
+          clientWidth: scroll.clientWidth,
+        } : null,
+        overflow: document.documentElement.scrollWidth > innerWidth + 1
+          || document.body.scrollWidth > innerWidth + 1,
+        viewport: { width: innerWidth, height: innerHeight },
+      };
+    })()`,
+  );
+}
+
+const PILOT_SORT_HEADERS = ["FLIGHTS", "FLIGHT TIME", "AVG DURATION", "LAST FLIGHT"];
+const MODEL_SORT_HEADERS = ["FLIGHTS", "FLIGHT TIME", "AVG DURATION", "USAGE PER PILOT"];
+
+function assertSortableHeaderButtons(state, sortableHeaders, label) {
+  for (const cell of state.headerCells) {
+    if (sortableHeaders.includes(cell.text)) {
+      if (!cell.button || cell.button.label !== `Sort by ${cell.text}` || cell.button.type !== "button"
+        || cell.button.tag !== "BUTTON" || cell.ariaSort !== "none") {
+        throw new Error(`${label} sortable header ${cell.text} was wrong: ${JSON.stringify(cell)}.`);
+      }
+    } else if (cell.button || cell.ariaSort !== null) {
+      throw new Error(`${label} non-sortable header ${cell.text} exposed sort state: ${JSON.stringify(cell)}.`);
+    }
+  }
+}
+
+async function verifyPilotModelRegisterSorting({
+  cdp,
+  browser,
+  signal,
+  credentials,
+  fixture,
+  evidenceDir,
+}) {
+  await signIn(cdp, FRONTEND_URL, credentials, signal);
+  await setBrowserViewport(cdp, 1280, 900, signal);
+  const registerStart = browser.apiEventSequence;
+  await visit(cdp, `${FRONTEND_URL}/pilots`, signal);
+  await waitForBrowser(
+    cdp,
+    `Boolean(document.querySelector(".table-shell .data-table tbody tr"))
+      && !document.querySelector(".table-shell .async-state")`,
+    signal,
+    "The ADMIN pilot register did not finish loading for sorting.",
+  );
+  let state = await readRegisterState(cdp);
+  assertEqualJson(state.headers, ["PILOT", "REGISTRATION", "MANAGERS", "FLIGHTS", "FLIGHT TIME",
+    "AVG DURATION", "LAST FLIGHT", "Open record"], "pilot register headers");
+  assertEqualJson(state.sortLabels, ["Sort by", "Sort direction"], "pilot sort labels");
+  assertEqualJson(state.sortByOptions.map((option) => option.text), ["Most recently added", "Flight count",
+    "Total flight time", "Average duration", "Last flight date"], "pilot sort options");
+  assertEqualJson(state.directionOptions.map((option) => option.text), ["Descending", "Ascending"],
+    "pilot direction options");
+  if (!state.directionDisabled || !state.noteVisible
+    || state.noteText !== "Sorted by most recently added" || state.overflow) {
+    throw new Error(`The ADMIN pilot register default sorting state was wrong: ${JSON.stringify(state)}.`);
+  }
+  assertSortableHeaderButtons(state, PILOT_SORT_HEADERS, "ADMIN pilot register");
+
+  const headerFocus = await focusControlByKeyboard(
+    cdp,
+    (focus) => focus?.tagName === "BUTTON" && focus?.ariaLabel === "Sort by LAST FLIGHT",
+    "Sort by LAST FLIGHT header button",
+    signal,
+    240,
+  );
+  if (headerFocus.focus?.ariaLabel !== "Sort by LAST FLIGHT") {
+    throw new Error(`Keyboard focus did not reach the pilot LAST FLIGHT header: ${JSON.stringify(headerFocus)}.`);
+  }
+  const headerStart = browser.apiEventSequence;
+  await pressBrowserKey(cdp, "Enter", 13);
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/pilots"
+      && event.status === 200 && event.startedAtSequence > headerStart
+      && event.query.sort === "lastFlightDate" && event.query.order === "desc" && event.query.page === "0",
+    signal,
+    "The pilot LAST FLIGHT header Enter activation did not request sorted pilots.",
+  );
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const active = document.activeElement;
+      const header = [...document.querySelectorAll(".data-table thead th")]
+        .find((cell) => cell.innerText.trim() === "LAST FLIGHT");
+      const rows = [...document.querySelectorAll(".data-table tbody tr")];
+      const query = new URLSearchParams(location.search);
+      return active?.getAttribute("aria-label") === "Sort by LAST FLIGHT"
+        && header?.getAttribute("aria-sort") === "descending"
+        && rows[0]?.innerText.includes(${JSON.stringify(fixture.statsPilot.name)})
+        && rows[1]?.innerText.includes(${JSON.stringify(fixture.sortPilot.name)})
+        && query.get("sort") === "lastFlightDate" && query.get("order") === "desc" && !query.has("page");
+    })()`,
+    signal,
+    "The pilot header keyboard sort did not update aria-sort, row order, query, and retained focus.",
+  );
+  const descRows = (await readRegisterState(cdp)).rows.map((row) => row.name);
+  const toggleStart = browser.apiEventSequence;
+  await pressBrowserKey(cdp, "Enter", 13);
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/pilots"
+      && event.status === 200 && event.startedAtSequence > toggleStart
+      && event.query.sort === "lastFlightDate" && event.query.order === "asc" && event.query.page === "0",
+    signal,
+    "The pilot header second Enter activation did not toggle to ascending.",
+  );
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const active = document.activeElement;
+      const header = [...document.querySelectorAll(".data-table thead th")]
+        .find((cell) => cell.innerText.trim() === "LAST FLIGHT");
+      const first = document.querySelector(".data-table tbody tr")?.innerText ?? "";
+      return active?.getAttribute("aria-label") === "Sort by LAST FLIGHT"
+        && header?.getAttribute("aria-sort") === "ascending"
+        && !first.includes(${JSON.stringify(fixture.statsPilot.name)});
+    })()`,
+    signal,
+    "The pilot header toggled sort did not update aria-sort, row order, and retained focus.",
+  );
+  state = await readRegisterState(cdp);
+  if (JSON.stringify(state.rows.map((row) => row.name)) === JSON.stringify(descRows)) {
+    throw new Error("The pilot header sort toggle did not change the row order.");
+  }
+  const nextStart = browser.apiEventSequence;
+  await click(cdp, 'button[aria-label="Next page"]');
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/pilots"
+      && event.status === 200 && event.startedAtSequence > nextStart
+      && event.query.page === "1" && event.query.sort === "lastFlightDate" && event.query.order === "asc",
+    signal,
+    "The pilot register next page did not keep the active sort and order.",
+  );
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const query = new URLSearchParams(location.search);
+      return query.get("page") === "1" && query.get("sort") === "lastFlightDate" && query.get("order") === "asc";
+    })()`,
+    signal,
+    "The pilot register pagination did not keep sort and order in the URL.",
+  );
+
+  const selectStart = browser.apiEventSequence;
+  await selectOption(cdp, "#register-sort-by", "Flight count", signal, { exact: true });
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/pilots"
+      && event.status === 200 && event.startedAtSequence > selectStart
+      && event.query.sort === "flightCount" && event.query.order === "asc" && event.query.page === "0",
+    signal,
+    "The pilot sort select did not request page zero sorted by flight count.",
+  );
+  state = await readRegisterState(cdp);
+  if (state.query.sort !== "flightCount" || state.query.order !== "asc" || state.query.page !== undefined
+    || state.directionDisabled || state.noteVisible || state.sortByValue !== "flightCount") {
+    throw new Error(`The pilot sort select state was wrong: ${JSON.stringify(state)}.`);
+  }
+  const flightCountRows = state.rows.map((row) => row.name);
+  if (JSON.stringify(flightCountRows) === JSON.stringify(descRows)) {
+    throw new Error("Changing the pilot sort key did not change the row order.");
+  }
+  const directionStart = browser.apiEventSequence;
+  await selectOption(cdp, "#register-sort-direction", "Descending", signal, { exact: true });
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/pilots"
+      && event.status === 200 && event.startedAtSequence > directionStart
+      && event.query.sort === "flightCount" && event.query.order === "desc" && event.query.page === "0",
+    signal,
+    "The pilot sort direction select did not request descending page zero.",
+  );
+  const clearStart = browser.apiEventSequence;
+  await selectOption(cdp, "#register-sort-by", "Most recently added", signal, { exact: true });
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/pilots"
+      && event.status === 200 && event.startedAtSequence > clearStart
+      && event.query.sort === undefined && event.query.order === undefined && event.query.page === "0",
+    signal,
+    "Choosing Most recently added did not clear pilot sort and order.",
+  );
+  state = await readRegisterState(cdp);
+  if (state.query.sort !== undefined || state.query.order !== undefined || !state.noteVisible
+    || !state.directionDisabled || state.sortByValue !== "") {
+    throw new Error(`Clearing pilot sorting did not restore the default state: ${JSON.stringify(state)}.`);
+  }
+  const screenshotSortStart = browser.apiEventSequence;
+  await selectOption(cdp, "#register-sort-by", "Last flight date", signal, { exact: true });
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/pilots"
+      && event.status === 200 && event.startedAtSequence > screenshotSortStart
+      && event.query.sort === "lastFlightDate" && event.query.order === "desc" && event.query.page === "0",
+    signal,
+    "The pilot screenshot sort did not request last-flight descending rows.",
+  );
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const rows = [...document.querySelectorAll(".data-table tbody tr")];
+      return rows[0]?.innerText.includes(${JSON.stringify(fixture.statsPilot.name)})
+        && rows[1]?.innerText.includes(${JSON.stringify(fixture.sortPilot.name)});
+    })()`,
+    signal,
+    "The pilot screenshot sort did not show the expected sorted rows.",
+  );
+  await waitForPageEntryAnimation(cdp, signal, "ADMIN pilot register sorting evidence");
+  await browserEvaluate(cdp, "window.scrollTo(0, 0); true");
+  await captureTicketEvidence(cdp, evidenceDir, "pilot-register-sorting");
+
+  const modelStart = browser.apiEventSequence;
+  await visit(cdp, `${FRONTEND_URL}/models`, signal);
+  await waitForBrowser(
+    cdp,
+    `Boolean(document.querySelector(".table-shell .data-table tbody tr"))
+      && !document.querySelector(".table-shell .async-state")`,
+    signal,
+    "The ADMIN model register did not finish loading for sorting.",
+  );
+  state = await readRegisterState(cdp);
+  assertEqualJson(state.headers, ["MODEL", "TYPE", "PILOTS", "BUILD DATE", "STATUS", "FLIGHTS",
+    "FLIGHT TIME", "AVG DURATION", "USAGE PER PILOT", "Open record"], "model register headers");
+  assertEqualJson(state.sortLabels, ["Sort by", "Sort direction"], "model sort labels");
+  assertEqualJson(state.sortByOptions.map((option) => option.text), ["Most recently added", "Flight count",
+    "Total flight time", "Average duration", "Usage per pilot"], "model sort options");
+  assertEqualJson(state.directionOptions.map((option) => option.text), ["Descending", "Ascending"],
+    "model direction options");
+  if (!state.directionDisabled || !state.noteVisible || state.noteText !== "Sorted by most recently added"
+    || state.overflow) {
+    throw new Error(`The ADMIN model register default sorting state was wrong: ${JSON.stringify(state)}.`);
+  }
+  assertSortableHeaderButtons(state, MODEL_SORT_HEADERS, "ADMIN model register");
+
+  await setValue(cdp, "#model-filter-name", fixture.modelFilter);
+  const filterStart = browser.apiEventSequence;
+  await clickText(cdp, "Apply", {
+    selector: 'form[role="search"][aria-label="Search and filter models"] button[type="submit"]',
+    exact: true,
+  });
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/models"
+      && event.status === 200 && event.startedAtSequence > filterStart
+      && event.query.name === fixture.modelFilter && event.query.page === "0"
+      && event.query.sort === undefined && event.query.order === undefined,
+    signal,
+    "The model filter did not request the synthetic T46 models on page zero.",
+  );
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const query = new URLSearchParams(location.search);
+      return query.get("name") === ${JSON.stringify(fixture.modelFilter)}
+        && !query.has("sort") && !query.has("order") && !query.has("page")
+        && document.querySelectorAll(".data-table tbody tr").length === 20
+        && document.querySelector(".pager")?.innerText.includes("PAGE 1 OF 2");
+    })()`,
+    signal,
+    "The model filter did not show the first page of the synthetic T46 models.",
+  );
+  const modelSortStart = browser.apiEventSequence;
+  await selectOption(cdp, "#register-sort-by", "Flight count", signal, { exact: true });
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/models"
+      && event.status === 200 && event.startedAtSequence > modelSortStart
+      && event.query.name === fixture.modelFilter && event.query.sort === "flightCount"
+      && event.query.order === "desc" && event.query.page === "0",
+    signal,
+    "The model sort select did not combine the active filter with flight count sorting.",
+  );
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const rows = [...document.querySelectorAll(".data-table tbody tr")];
+      const query = new URLSearchParams(location.search);
+      return query.get("name") === ${JSON.stringify(fixture.modelFilter)}
+        && query.get("sort") === "flightCount" && query.get("order") === "desc" && !query.has("page")
+        && rows.length === 20
+        && rows[0]?.innerText.includes(${JSON.stringify(fixture.modelMain.name)})
+        && rows[1]?.innerText.includes(${JSON.stringify(fixture.modelSecond.name)})
+        && rows[2]?.innerText.includes(${JSON.stringify(fixture.extraModels[0].name)});
+    })()`,
+    signal,
+    "The filtered model register sort did not show the expected sorted page.",
+  );
+  const modelNextStart = browser.apiEventSequence;
+  await click(cdp, 'button[aria-label="Next page"]');
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/models"
+      && event.status === 200 && event.startedAtSequence > modelNextStart
+      && event.query.name === fixture.modelFilter && event.query.sort === "flightCount"
+      && event.query.order === "desc" && event.query.page === "1",
+    signal,
+    "The model next page did not keep the filter and active sort.",
+  );
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const rows = [...document.querySelectorAll(".data-table tbody tr")];
+      const query = new URLSearchParams(location.search);
+      return query.get("page") === "1" && query.get("sort") === "flightCount"
+        && query.get("order") === "desc" && query.get("name") === ${JSON.stringify(fixture.modelFilter)}
+        && rows.length === 2
+        && rows[0]?.innerText.includes(${JSON.stringify(fixture.extraModels[18].name)})
+        && rows[1]?.innerText.includes(${JSON.stringify(fixture.extraModels[19].name)});
+    })()`,
+    signal,
+    "The filtered model next page did not show the remaining sorted rows.",
+  );
+  await selectOption(cdp, "#model-filter-type", "Drone", signal, { exact: true });
+  const refilterStart = browser.apiEventSequence;
+  await clickText(cdp, "Apply", {
+    selector: 'form[role="search"][aria-label="Search and filter models"] button[type="submit"]',
+    exact: true,
+  });
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/models"
+      && event.status === 200 && event.startedAtSequence > refilterStart
+      && event.query.name === fixture.modelFilter && event.query.type === "DRONE"
+      && event.query.sort === "flightCount" && event.query.order === "desc" && event.query.page === "0",
+    signal,
+    "The model filter Apply did not keep the active sort.",
+  );
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const rows = [...document.querySelectorAll(".data-table tbody tr")];
+      const query = new URLSearchParams(location.search);
+      return query.get("name") === ${JSON.stringify(fixture.modelFilter)} && query.get("type") === "DRONE"
+        && query.get("sort") === "flightCount" && query.get("order") === "desc" && !query.has("page")
+        && rows.length === 20
+        && rows[0]?.innerText.includes(${JSON.stringify(fixture.modelSecond.name)})
+        && rows[1]?.innerText.includes(${JSON.stringify(fixture.extraModels[0].name)});
+    })()`,
+    signal,
+    "The refiltered model register did not keep sort and update the rows.",
+  );
+  await setValue(cdp, "#model-filter-name", "");
+  await selectOption(cdp, "#model-filter-type", "All types", signal, { exact: true });
+  const clearFilterStart = browser.apiEventSequence;
+  await clickText(cdp, "Apply", {
+    selector: 'form[role="search"][aria-label="Search and filter models"] button[type="submit"]',
+    exact: true,
+  });
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/models"
+      && event.status === 200 && event.startedAtSequence > clearFilterStart
+      && event.query.name === undefined && event.query.type === undefined
+      && event.query.sort === "flightCount" && event.query.order === "desc" && event.query.page === "0",
+    signal,
+    "Clearing model filters did not keep the active sort.",
+  );
+  const modelClearSortStart = browser.apiEventSequence;
+  await selectOption(cdp, "#register-sort-by", "Most recently added", signal, { exact: true });
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/models"
+      && event.status === 200 && event.startedAtSequence > modelClearSortStart
+      && event.query.sort === undefined && event.query.order === undefined && event.query.page === "0",
+    signal,
+    "Choosing Most recently added did not clear model sort and order.",
+  );
+  state = await readRegisterState(cdp);
+  if (state.query.sort !== undefined || state.query.order !== undefined || !state.noteVisible
+    || !state.directionDisabled) {
+    throw new Error(`Clearing model sorting did not restore the default state: ${JSON.stringify(state)}.`);
+  }
+  const modelEvidenceStart = browser.apiEventSequence;
+  await visit(cdp, `${FRONTEND_URL}/models?name=${encodeURIComponent(fixture.modelFilter)}&sort=flightCount&order=desc`, signal);
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/models"
+      && event.status === 200 && event.startedAtSequence > modelEvidenceStart
+      && event.query.name === fixture.modelFilter && event.query.sort === "flightCount"
+      && event.query.order === "desc" && event.query.page === "0",
+    signal,
+    "The model sorting evidence navigation did not restore filtered sorted rows.",
+  );
+  await setBrowserViewport(cdp, 390, 844, signal);
+  await waitForBrowser(
+    cdp,
+    `innerWidth === 390 && innerHeight === 844
+      && (() => {
+        const sidebar = document.querySelector(".sidebar");
+        return !sidebar || (sidebar.getBoundingClientRect().right <= 0
+          && sidebar.getAnimations().every((animation) => animation.playState === "finished"));
+      })()
+      && document.documentElement.scrollWidth <= innerWidth + 1
+      && document.body.scrollWidth <= innerWidth + 1
+      && Boolean(document.querySelector("#register-sort-by"))
+      && Boolean(document.querySelector("#register-sort-direction"))`,
+    signal,
+    "The model register sorting state did not reach 390x844 without page-level overflow.",
+  );
+  state = await readRegisterState(cdp);
+  if (state.viewport.width !== 390 || state.viewport.height !== 844 || state.overflow) {
+    throw new Error(`The 390x844 model sorting state had page-level overflow: ${JSON.stringify(state)}.`);
+  }
+  assertEqualJson(state.headers, ["MODEL", "TYPE", "PILOTS", "BUILD DATE", "STATUS", "FLIGHTS",
+    "FLIGHT TIME", "AVG DURATION", "USAGE PER PILOT", "Open record"], "mobile model register headers");
+  if (state.sortByValue !== "flightCount" || state.directionValue !== "desc" || state.directionDisabled
+    || state.noteVisible) {
+    throw new Error(`The 390x844 model sorting controls were wrong: ${JSON.stringify(state)}.`);
+  }
+  await waitForPageEntryAnimation(cdp, signal, "ADMIN model register sorting mobile evidence");
+  await browserEvaluate(
+    cdp,
+    `(() => {
+      const controls = document.querySelector(".sort-controls");
+      const scroll = document.querySelector(".models-register-scroll");
+      if (controls) {
+        window.scrollTo(0, Math.max(0, controls.getBoundingClientRect().top + window.scrollY - 70));
+      }
+      if (scroll) {
+        scroll.scrollLeft = Math.max(0, scroll.scrollWidth - scroll.clientWidth);
+      }
+      return true;
+    })()`,
+  );
+  await browserEvaluate(
+    cdp,
+    "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+  );
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const controls = document.querySelector(".sort-controls");
+      const header = [...document.querySelectorAll(".data-table thead th")]
+        .find((cell) => cell.innerText.trim() === "USAGE PER PILOT");
+      if (!controls || !header) return false;
+      const controlsRect = controls.getBoundingClientRect();
+      const headerRect = header.getBoundingClientRect();
+      return controlsRect.top >= 0 && controlsRect.bottom <= innerHeight
+        && headerRect.left >= 0 && headerRect.right <= innerWidth
+        && document.documentElement.scrollWidth <= innerWidth + 1
+        && document.body.scrollWidth <= innerWidth + 1;
+    })()`,
+    signal,
+    "The 390x844 model register evidence did not keep the sort controls and new usage column visible.",
+  );
+  await captureTicketEvidence(cdp, evidenceDir, "model-register-sorting");
+
+  const flightRequests = browser.apiEvents
+    .slice(registerStart)
+    .filter((event) => event.type === "request" && event.method === "GET"
+      && (event.pathname === "/api/flights" || /^\/api\/flights\/\d+$/u.test(event.pathname)));
+  if (flightRequests.length !== 0) {
+    throw new Error(`Register sorting made flight requests: ${JSON.stringify(flightRequests)}.`);
+  }
+  await setBrowserViewport(cdp, 1280, 900, signal);
+}
+
 async function createBatteryHealthFixture(setup) {
   const nonce = randomBytes(6).toString("hex");
   const login = await authenticatedRequest("/api/auth/login", {
@@ -15642,6 +16629,9 @@ async function runRealScenarios(
     "consistent select controls",
     "data-transfer-visual-consistency-browser",
     "data-transfer-narrow-layout-browser",
+    "pilot-model-statistics-admin",
+    "pilot-model-statistics-viewer",
+    "pilot-model-register-sorting",
   ]);
   const scenario = async (role, name, run) => {
     checkAborted(signal);
@@ -40378,6 +41368,28 @@ async function runRealScenarios(
     if (!statisticsFixture) throw new Error("Missing synthetic statistics fixture.");
     await verifyStatisticsDashboard({
       cdp, browser, signal, role: "VIEWER", credentials: setup.viewer, fixture: statisticsFixture, evidenceDir,
+    });
+  });
+
+  let pilotModelStatisticsFixture = null;
+  await scenario("ADMIN", "pilot-model-statistics-admin", async () => {
+    pilotModelStatisticsFixture = await createPilotModelStatisticsFixture(setup);
+    await verifyPilotModelStatisticsRole({
+      cdp, browser, signal, role: "ADMIN", credentials: setup.admin, fixture: pilotModelStatisticsFixture,
+      evidenceDir,
+    });
+  });
+  await scenario("VIEWER", "pilot-model-statistics-viewer", async () => {
+    if (!pilotModelStatisticsFixture) throw new Error("Missing synthetic T46 statistics fixture.");
+    await verifyPilotModelStatisticsRole({
+      cdp, browser, signal, role: "VIEWER", credentials: setup.viewer, fixture: pilotModelStatisticsFixture,
+      evidenceDir,
+    });
+  });
+  await scenario("ADMIN", "pilot-model-register-sorting", async () => {
+    if (!pilotModelStatisticsFixture) throw new Error("Missing synthetic T46 statistics fixture.");
+    await verifyPilotModelRegisterSorting({
+      cdp, browser, signal, credentials: setup.admin, fixture: pilotModelStatisticsFixture, evidenceDir,
     });
   });
 

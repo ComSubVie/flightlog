@@ -85,6 +85,31 @@ public class ModelQueryController {
                 + "Bounds compare by decimal numeric value, and models with a null weightGrams are excluded when this "
                 + "bound or minWeightGrams is present; invalid values return 400.", type = "number", minimum = "0")
         private String maxWeightGrams;
+        @Schema(description = "Optional model sort key. Missing, empty, or whitespace-only applies the existing "
+                + "order; surrounding whitespace is trimmed; the value must be flightCount, totalDurationSeconds, "
+                + "averageDurationSeconds, or usagePerPilot and any other value returns 400.",
+                allowableValues = {"flightCount", "totalDurationSeconds", "averageDurationSeconds", "usagePerPilot"})
+        private String sort;
+        @Schema(description = "Optional sort direction, asc or desc. Missing, empty, or whitespace-only defaults to "
+                + "desc when sort is present; surrounding whitespace is trimmed; an order without sort or any other "
+                + "value returns 400.", allowableValues = {"asc", "desc"})
+        private String order;
+
+        public String getSort() {
+            return sort;
+        }
+
+        public void setSort(String sort) {
+            this.sort = sort;
+        }
+
+        public String getOrder() {
+            return order;
+        }
+
+        public void setOrder(String order) {
+            this.order = order;
+        }
 
         public Long getPilotId() {
             return pilotId;
@@ -152,7 +177,7 @@ public class ModelQueryController {
 
         ModelService.ModelListFilterValues toFilterValues() {
             return new ModelService.ModelListFilterValues(pilotId, name, type, status, minSizeMm, maxSizeMm,
-                    minWeightGrams, maxWeightGrams);
+                    minWeightGrams, maxWeightGrams, sort, order);
         }
     }
 }

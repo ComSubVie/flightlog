@@ -51,7 +51,16 @@ public class PilotService {
 
     @Transactional(readOnly = true)
     @PreAuthorize("isAuthenticated()")
-    public PageResponse<PilotResponse> list(int page, int size) {
+    public PageResponse<PilotResponse> list(int page, int size, String sort, String order) {
+        PageParameters.pageable(page, size);
+        var sortRequest = PilotListSort.parse(sort, order);
+        if (!sortRequest.active()) {
+            return defaultList(page, size);
+        }
+        return sortedList(page, size, sortRequest);
+    }
+
+    private PageResponse<PilotResponse> defaultList(int page, int size) {
         Pageable pageable = PageParameters.pageable(page, size);
         var pilots = pilotRepository.findAll(pageable);
         var ids = pilots.getContent().stream().map(Pilot::getId).toList();
@@ -62,9 +71,40 @@ public class PilotService {
             var row = totals == null ? null : totals.stream()
                 .filter(candidate -> ((Number) candidate[0]).longValue() == pilot.getId())
                 .findFirst().orElse(null);
-            return row == null ? PilotResponse.from(pilot, 0, 0)
-                : PilotResponse.from(pilot, number(row[1]), number(row[2]));
+            return row == null ? PilotResponse.from(pilot, 0, 0, null)
+                : PilotResponse.from(pilot, number(row[1]), number(row[2]),
+                        PilotListSort.lastFlightDate(row[3]));
         });
+    }
+
+    private PageResponse<PilotResponse> sortedList(int page, int size, PilotListSort.Request sortRequest) {
+        PageParameters.pageable(page, size);
+        var allPilots = pilotRepository.findAll();
+        var ids = allPilots.stream().map(Pilot::getId).toList();
+        Map<Long, Pilot> withManagers = pilotRepository.findWithManagersByIdIn(ids).stream()
+            .collect(Collectors.toMap(Pilot::getId, Function.identity()));
+        var totals = ids.isEmpty() ? null : flightRepository.summarizeFlightsByPilotIds(ids);
+        Map<Long, PilotListSort.Metrics> metrics = totals == null ? Map.of() : totals.stream()
+            .collect(Collectors.toMap(row -> ((Number) row[0]).longValue(),
+                row -> new PilotListSort.Metrics(number(row[1]), number(row[2]),
+                        PilotListSort.lastFlightDate(row[3]))));
+        var ordered = PilotListSort.sort(allPilots.stream()
+            .map(pilot -> withManagers.getOrDefault(pilot.getId(), pilot)).toList(), metrics, sortRequest);
+        int totalElements = ordered.size();
+        int totalPages = (totalElements + size - 1) / size;
+        long offset = (long) page * size;
+        int fromIndex = offset > totalElements ? totalElements : (int) offset;
+        long upper = offset + size;
+        int toIndex = upper > totalElements ? totalElements : (int) upper;
+        var content = ordered.subList(fromIndex, toIndex).stream()
+            .map(pilot -> {
+                var metric = metrics.get(pilot.getId());
+                return metric == null ? PilotResponse.from(pilot, 0, 0, null)
+                    : PilotResponse.from(pilot, metric.flightCount(), metric.totalDurationSeconds(),
+                            metric.lastFlightDate());
+            })
+            .toList();
+        return new PageResponse<>(content, page, size, totalElements, totalPages);
     }
 
     @Transactional(readOnly = true)
@@ -111,10 +151,11 @@ public class PilotService {
     PilotResponse toResponse(Pilot pilot) {
         var totals = flightRepository.summarizeFlightsByPilotId(pilot.getId());
         if (totals.isEmpty()) {
-            return PilotResponse.from(pilot, 0, 0);
+            return PilotResponse.from(pilot, 0, 0, null);
         }
         var row = totals.get(0);
-        return PilotResponse.from(pilot, number(row[0]), number(row[1]));
+        return PilotResponse.from(pilot, number(row[0]), number(row[1]),
+                PilotListSort.lastFlightDate(row[2]));
     }
 
     private static long number(Object value) {

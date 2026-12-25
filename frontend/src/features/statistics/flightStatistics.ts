@@ -2,6 +2,7 @@ import type { FlightStatisticsResponse } from '../../api/types'
 
 export type StatisticsTimeline = FlightStatisticsResponse['timeline']
 export type StatisticsDailyEntry = StatisticsTimeline['daily'][number]
+export type StatisticsDayEntry = StatisticsTimeline['daily'][number]
 export type StatisticsMonthlyEntry = StatisticsTimeline['monthly'][number]
 export type StatisticsPeriodEntry = FlightStatisticsResponse['timePatterns']['weekdays'][number]
 export type StatisticsDurationBucket = FlightStatisticsResponse['durationDistribution']['histogram'][number]
@@ -50,6 +51,15 @@ export const FLIGHT_STATISTICS_AXIS_LABELS = {
   hourUtc: 'Hour (UTC)',
 } as const
 
+export const DETAIL_STATISTICS_SECTION_TITLE = 'Flight statistics'
+export const DETAIL_STATISTICS_EYEBROW = 'FLIGHT STATISTICS'
+export const DETAIL_STATISTICS_OPEN_LINK = 'Open in Statistics'
+export const DETAIL_STATISTICS_SUBSECTION_TITLES = {
+  summary: 'Flight summary',
+  activity: 'Flight activity',
+  footprint: 'Flight footprint',
+} as const
+export const DETAIL_STATISTICS_TOP_AIRFIELDS_LIMIT = 5
 export const FLIGHT_STATISTICS_EMPTY_CHART = 'No values are available for this chart.'
 export const HIDDEN_AIRFIELD_LABEL = 'Hidden airfield'
 export const DURATION_BUCKET_LABELS = [
@@ -118,6 +128,127 @@ export function formatDuration(seconds?: number | null): string {
   if (seconds == null || !Number.isFinite(seconds) || seconds <= 0) return '—'
   const whole = Math.trunc(seconds)
   return `${Math.floor(whole / 60)}m ${String(whole % 60).padStart(2, '0')}s`
+}
+
+function nonNegativeInteger(value?: number | null): number {
+  return value != null && Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : 0
+}
+
+export function halfUpIntegerRatio(numerator?: number | null, denominator?: number | null): number {
+  const top = nonNegativeInteger(numerator)
+  const bottom = nonNegativeInteger(denominator)
+  if (bottom <= 0) return 0
+  return Math.floor((top * 2 + bottom) / (bottom * 2))
+}
+
+export function roundedAverageDurationSeconds(flightCount?: number | null,
+  totalDurationSeconds?: number | null): number {
+  return halfUpIntegerRatio(totalDurationSeconds, flightCount)
+}
+
+export function formatAverageDuration(flightCount?: number | null,
+  totalDurationSeconds?: number | null): string {
+  return formatDuration(roundedAverageDurationSeconds(flightCount, totalDurationSeconds))
+}
+
+export function formatHalfUpTwoDecimals(value?: number | null): string {
+  if (value == null || !Number.isFinite(value)) return '0.00'
+  return (Math.round((Math.max(0, value) + Number.EPSILON) * 100) / 100).toFixed(2)
+}
+
+export function formatUsagePerPilot(flightCount?: number | null, pilotCount?: number | null): string {
+  const flights = nonNegativeInteger(flightCount)
+  const pilots = nonNegativeInteger(pilotCount)
+  if (pilots <= 0 || flights <= 0) return '0.00'
+  const hundredths = Math.floor((flights * 200 + pilots) / (pilots * 2))
+  return `${Math.floor(hundredths / 100)}.${String(hundredths % 100).padStart(2, '0')}`
+}
+
+export function formatFlightCountPhrase(count?: number | null): string {
+  const flights = nonNegativeInteger(count)
+  return `${flights} ${flights === 1 ? 'flight' : 'flights'}`
+}
+
+export function formatStreakDays(days?: number | null): string {
+  const value = nonNegativeInteger(days)
+  return `${value} ${value === 1 ? 'day' : 'days'}`
+}
+
+export function formatIsoDate(date?: string | null): string {
+  return date == null || date === '' ? '—' : date
+}
+
+export function formatDayWithFlights(date: string, flights?: number | null): string {
+  return `${date} · ${formatFlightCountPhrase(flights)}`
+}
+
+export function formatBusiestDay(day?: { date: string; flights: number } | null): string {
+  return day == null ? '—' : formatDayWithFlights(day.date, day.flights)
+}
+
+export function formatNameWithFlights(name?: string | null, flights?: number | null): string {
+  return `${name ?? HIDDEN_AIRFIELD_LABEL} · ${formatFlightCountPhrase(flights)}`
+}
+
+export function formatMostUsedModel(entry?: { name: string | null; flights: number } | null): string {
+  return entry == null ? '—' : formatNameWithFlights(entry.name, entry.flights)
+}
+
+export function formatMostUsedAirfield(entry?: {
+  airfieldId: number | null
+  name: string | null
+  flights: number
+} | null): string {
+  if (entry == null) return '—'
+  const label = entry.airfieldId == null && entry.name == null
+    ? HIDDEN_AIRFIELD_LABEL
+    : entry.name ?? HIDDEN_AIRFIELD_LABEL
+  return `${label} · ${formatFlightCountPhrase(entry.flights)}`
+}
+
+export const MONTHLY_FLIGHT_COLUMNS: Array<{ key: string; label: string }> = [
+  { key: 'month', label: 'Month' },
+  { key: 'flights', label: 'Flights' },
+  { key: 'time', label: 'Flight time' },
+]
+export const MONTHLY_HOUR_COLUMNS: Array<{ key: string; label: string }> = [
+  { key: 'month', label: 'Month' },
+  { key: 'flights', label: 'Flights' },
+  { key: 'hours', label: 'Flight hours' },
+]
+
+export function monthlyFlightBars(monthly: StatisticsMonthlyEntry[]) {
+  return monthly.map((entry) => ({
+    key: utcMonthLabel(entry.year, entry.month),
+    label: utcMonthLabel(entry.year, entry.month),
+    value: Number.isFinite(entry.flights) ? entry.flights : 0,
+    displayValue: formatPlainInteger(entry.flights),
+  }))
+}
+
+export function monthlyHourBars(monthly: StatisticsMonthlyEntry[]) {
+  return monthly.map((entry) => ({
+    key: utcMonthLabel(entry.year, entry.month),
+    label: utcMonthLabel(entry.year, entry.month),
+    value: Number.isFinite(entry.totalDurationSeconds) ? entry.totalDurationSeconds / 3600 : 0,
+    displayValue: formatFlightHours(entry.totalDurationSeconds),
+  }))
+}
+
+export function monthlyFlightRows(monthly: StatisticsMonthlyEntry[]) {
+  return monthly.map((entry) => ({
+    key: utcMonthLabel(entry.year, entry.month),
+    label: utcMonthLabel(entry.year, entry.month),
+    values: [formatPlainInteger(entry.flights), formatDuration(entry.totalDurationSeconds)],
+  }))
+}
+
+export function monthlyHourRows(monthly: StatisticsMonthlyEntry[]) {
+  return monthly.map((entry) => ({
+    key: utcMonthLabel(entry.year, entry.month),
+    label: utcMonthLabel(entry.year, entry.month),
+    values: [formatPlainInteger(entry.flights), formatFlightHours(entry.totalDurationSeconds)],
+  }))
 }
 
 export function formatFlightHours(seconds?: number | null): string {

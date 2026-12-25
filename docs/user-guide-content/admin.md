@@ -12,7 +12,7 @@ The browser walkthrough recreates the same public examples as the bundled develo
 
 Use this task when an existing pilot's profile details need updating. You need an existing pilot profile; the ADMIN account can open any pilot record.
 
-1. Select **Pilots** in the sidebar and open the pilot's record.
+1. Select **Pilots** in the sidebar and open the pilot's record. The pilot register shows the new flight metric columns and sorting controls, and the pilot record shows the read-only **Flight statistics** section with an **Open in Statistics** link.
 2. Select the **Edit details** icon in the pilot header to open the **Edit pilot** dialog. Update the **Name**, **Registration**, or **Description** fields. To add or replace the image, select a JPEG or PNG file up to 5 MiB and check the preview. To restore the shared placeholder, select **Remove custom image**. Then select **Save changes**.
 3. Confirm the dialog closes, the refreshed profile shows the saved value and its image or placeholder, and focus returns to the **Edit details** icon.
 
@@ -44,7 +44,7 @@ Choose **List** or **Map** to switch views; the complete map includes records be
 
 Create a model before recording flights for it. Choose the pilot it belongs to; model type and initial status are required.
 
-1. Select **Models** in the sidebar, then **Add Model**.
+1. Select **Models** in the sidebar, then **Add Model**. The model register shows the new flight metric columns and sorting controls, and the saved model record shows the read-only **Flight statistics** section with an **Open in Statistics** link.
 2. Choose the assigned pilot, enter a model name, choose a **Type** and **Status**, and optionally enter a build date or battery compatibility guide. Review the populated Add form before selecting **Save model**.
 3. Open the saved model and select the **Edit details** icon to open the **Edit model** dialog. Update the fields you need, select **Save changes**, and confirm the dialog closes and the refreshed record shows the saved details.
 4. Use **Change status** on the model record to choose a new status. Confirm the refreshed status badge shows the selection.

@@ -1233,7 +1233,7 @@ describe('pilot and model flight count registers', () => {
   ]
   const counts = [0, 1, 3, 761]
 
-  it('renders FLIGHTS after MANAGERS for every pilot role with exact counts and no flight requests', async () => {
+  it('renders the exact pilot columns and formatted values for every role with no flight requests', async () => {
     for (const role of ['ADMIN', 'PILOT', 'VIEWER'] as const) {
       mocks.role = role
       flightRequestMocks().forEach((mock) => mock.mockClear())
@@ -1245,6 +1245,7 @@ describe('pilot and model flight count registers', () => {
           id: 100 + index, name: `Flight count pilot ${index}`, description: null, registration: null,
           managerIds: [], imageUrl: `/api/pilots/${100 + index}/image`, flightCount,
           totalDurationSeconds: flightCount * 60,
+          lastFlightDate: index === 0 ? null : `2025-02-0${index}`,
         })),
         totalElements: counts.length,
         totalPages: 1,
@@ -1252,11 +1253,20 @@ describe('pilot and model flight count registers', () => {
       const wrapper = trackedMount()
       await flushPromises()
       const headers = wrapper.findAll('.data-table thead th').map((header) => header.text())
-      expect(headers, role).toEqual(['PILOT', 'REGISTRATION', 'MANAGERS', 'FLIGHTS', 'Open record'])
+      expect(headers, role).toEqual([
+        'PILOT', 'REGISTRATION', 'MANAGERS', 'FLIGHTS', 'FLIGHT TIME', 'AVG DURATION', 'LAST FLIGHT',
+        'Open record',
+      ])
       const rows = wrapper.findAll('.data-table tbody tr')
       expect(rows, role).toHaveLength(counts.length)
       expect(rows.map((row) => row.findAll('td')[headers.indexOf('FLIGHTS')].text()), role)
         .toEqual(['0', '1', '3', '761'])
+      expect(rows.map((row) => row.findAll('td')[headers.indexOf('FLIGHT TIME')].text()), role)
+        .toEqual(['—', '1m 00s', '3m 00s', '761m 00s'])
+      expect(rows.map((row) => row.findAll('td')[headers.indexOf('AVG DURATION')].text()), role)
+        .toEqual(['—', '1m 00s', '1m 00s', '1m 00s'])
+      expect(rows.map((row) => row.findAll('td')[headers.indexOf('LAST FLIGHT')].text()), role)
+        .toEqual(['—', '2025-02-01', '2025-02-02', '2025-02-03'])
       for (const mock of flightRequestMocks()) expect(mock, role).not.toHaveBeenCalled()
       wrapper.unmount()
       mounted.splice(mounted.indexOf(wrapper), 1)
@@ -1264,7 +1274,7 @@ describe('pilot and model flight count registers', () => {
     mocks.role = 'ADMIN'
   })
 
-  it('renders FLIGHTS after STATUS for every model role with exact counts and no flight requests', async () => {
+  it('renders the exact model columns and formatted values for every role with no flight requests', async () => {
     for (const role of ['ADMIN', 'PILOT', 'VIEWER'] as const) {
       mocks.role = role
       flightRequestMocks().forEach((mock) => mock.mockClear())
@@ -1279,12 +1289,19 @@ describe('pilot and model flight count registers', () => {
       await flushPromises()
       const headers = wrapper.findAll('.data-table thead th').map((header) => header.text())
       expect(headers, role).toEqual([
-        'MODEL', 'TYPE', 'PILOTS', 'BUILD DATE', 'STATUS', 'FLIGHTS', 'Open record',
+        'MODEL', 'TYPE', 'PILOTS', 'BUILD DATE', 'STATUS', 'FLIGHTS', 'FLIGHT TIME',
+        'AVG DURATION', 'USAGE PER PILOT', 'Open record',
       ])
       const rows = wrapper.findAll('.data-table tbody tr')
       expect(rows, role).toHaveLength(counts.length)
       expect(rows.map((row) => row.findAll('td')[headers.indexOf('FLIGHTS')].text()), role)
         .toEqual(['0', '1', '3', '761'])
+      expect(rows.map((row) => row.findAll('td')[headers.indexOf('FLIGHT TIME')].text()), role)
+        .toEqual(['—', '1m 00s', '3m 00s', '761m 00s'])
+      expect(rows.map((row) => row.findAll('td')[headers.indexOf('AVG DURATION')].text()), role)
+        .toEqual(['—', '1m 00s', '1m 00s', '1m 00s'])
+      expect(rows.map((row) => row.findAll('td')[headers.indexOf('USAGE PER PILOT')].text()), role)
+        .toEqual(['0.00', '1.00', '3.00', '761.00'])
       for (const mock of flightRequestMocks()) expect(mock, role).not.toHaveBeenCalled()
       wrapper.unmount()
       mounted.splice(mounted.indexOf(wrapper), 1)
@@ -1306,7 +1323,12 @@ describe('pilot and model flight count registers', () => {
     })
     let wrapper = trackedMount()
     await flushPromises()
-    expect(wrapper.findAll('.data-table thead th').map((header) => header.text())).not.toContain('FLIGHTS')
+    const airfieldHeaders = wrapper.findAll('.data-table thead th').map((header) => header.text())
+    expect(airfieldHeaders).not.toContain('FLIGHTS')
+    for (const header of ['FLIGHT TIME', 'AVG DURATION', 'LAST FLIGHT', 'USAGE PER PILOT']) {
+      expect(airfieldHeaders).not.toContain(header)
+    }
+    expect(wrapper.find('.sort-controls').exists()).toBe(false)
     wrapper.unmount()
     mounted.splice(mounted.indexOf(wrapper), 1)
 
@@ -1324,7 +1346,12 @@ describe('pilot and model flight count registers', () => {
     })
     wrapper = trackedMount()
     await flushPromises()
-    expect(wrapper.findAll('.data-table thead th').map((header) => header.text())).not.toContain('FLIGHTS')
+    const flightHeaders = wrapper.findAll('.data-table thead th').map((header) => header.text())
+    expect(flightHeaders).not.toContain('FLIGHTS')
+    for (const header of ['FLIGHT TIME', 'AVG DURATION', 'LAST FLIGHT', 'USAGE PER PILOT']) {
+      expect(flightHeaders).not.toContain(header)
+    }
+    expect(wrapper.find('.sort-controls').exists()).toBe(false)
     wrapper.unmount()
     mounted.splice(mounted.indexOf(wrapper), 1)
 
@@ -1333,13 +1360,345 @@ describe('pilot and model flight count registers', () => {
     mocks.listBatteries.mockResolvedValue(batteryPage())
     wrapper = trackedMount()
     await flushPromises()
-    expect(wrapper.findAll('.data-table thead th').map((header) => header.text())).not.toContain('FLIGHTS')
+    const batteryHeaders = wrapper.findAll('.data-table thead th').map((header) => header.text())
+    expect(batteryHeaders).not.toContain('FLIGHTS')
+    for (const header of ['FLIGHT TIME', 'AVG DURATION', 'LAST FLIGHT', 'USAGE PER PILOT']) {
+      expect(batteryHeaders).not.toContain(header)
+    }
+    expect(wrapper.find('.sort-controls').exists()).toBe(false)
     const healthButton = wrapper.findAll('.battery-view-controls button')
       .find((button) => button.text() === 'Health')!
     await healthButton.trigger('click')
     await flushPromises()
     expect(wrapper.find('.battery-health').exists()).toBe(true)
-    expect(wrapper.findAll('th').map((header) => header.text())).not.toContain('FLIGHTS')
+    const healthHeaders = wrapper.findAll('th').map((header) => header.text())
+    expect(healthHeaders).not.toContain('FLIGHTS')
+    for (const header of ['FLIGHT TIME', 'AVG DURATION', 'LAST FLIGHT', 'USAGE PER PILOT']) {
+      expect(healthHeaders).not.toContain(header)
+    }
+    expect(wrapper.find('.sort-controls').exists()).toBe(false)
+    wrapper.unmount()
+    mounted.splice(mounted.indexOf(wrapper), 1)
+  })
+})
+
+describe('pilot and model register sorting', () => {
+  const flightRequestMocks = () => [
+    mocks.listFlights, mocks.health, mocks.listFlightReferences,
+    mocks.exportFlights, mocks.previewFlightImport, mocks.importFlightHistory,
+  ]
+  const pilotRows = [
+    { id: 11, name: 'Zero pilot', description: null, registration: null, managerIds: [],
+      imageUrl: '/api/pilots/11/image', flightCount: 0, totalDurationSeconds: 0, lastFlightDate: null },
+    { id: 12, name: 'Round pilot', description: null, registration: null, managerIds: [],
+      imageUrl: '/api/pilots/12/image', flightCount: 8, totalDurationSeconds: 12,
+      lastFlightDate: '2025-02-28' },
+    { id: 13, name: 'Half pilot', description: null, registration: null, managerIds: [],
+      imageUrl: '/api/pilots/13/image', flightCount: 2, totalDurationSeconds: 5,
+      lastFlightDate: '2025-01-01' },
+  ]
+  const modelRows = [
+    modelRegisterRow({ id: 21, name: 'Zero model', flightCount: 0, totalDurationSeconds: 0,
+      pilots: [{ id: 1, name: 'Pilot One' }], status: 'READY', type: 'PLANE' }),
+    modelRegisterRow({ id: 22, name: 'Eighth model', flightCount: 1, totalDurationSeconds: 60,
+      pilots: Array.from({ length: 8 }, (_, index) => ({ id: index + 1, name: `Pilot ${index + 1}` })),
+      status: 'BUILDING', type: 'DRONE' }),
+    modelRegisterRow({ id: 23, name: 'Half model', flightCount: 5, totalDurationSeconds: 3725,
+      pilots: [{ id: 1, name: 'Pilot One' }, { id: 2, name: 'Pilot Two' }],
+      status: 'READY', type: 'HELICOPTER' }),
+    modelRegisterRow({ id: 24, name: 'Third model', flightCount: 2, totalDurationSeconds: 5,
+      pilots: [{ id: 1, name: 'Pilot One' }, { id: 2, name: 'Pilot Two' }, { id: 3, name: 'Pilot Three' }],
+      status: 'READY', type: 'OTHER' }),
+  ]
+
+  function sortControls(wrapper: ReturnType<typeof trackedMount>) {
+    return {
+      group: wrapper.get('.sort-controls'),
+      by: wrapper.get('#register-sort-by'),
+      direction: wrapper.get('#register-sort-direction'),
+    }
+  }
+
+  function headerCells(wrapper: ReturnType<typeof trackedMount>) {
+    return wrapper.findAll('.data-table thead th').map((header) => ({
+      text: header.text(),
+      ariaSort: header.attributes('aria-sort'),
+      button: header.find('button.sort-header-button'),
+    }))
+  }
+
+  it.each(['pilots', 'models'] as const)('renders sort labels and options for %s', async (kind) => {
+    route.meta.resource = kind
+    route.fullPath = `/${kind}`
+    route.query = {}
+    mocks.listPilots.mockResolvedValue({ ...emptyPage, content: pilotRows, totalElements: 3, totalPages: 1 })
+    mocks.listModels.mockResolvedValue(modelRegisterPage(modelRows))
+    const wrapper = trackedMount()
+    await flushPromises()
+    const { group, by, direction } = sortControls(wrapper)
+    expect(group.attributes('role')).toBe('group')
+    expect(group.attributes('aria-label')).toBe('Sort register')
+    expect(wrapper.get('label[for="register-sort-by"]').text()).toBe('Sort by')
+    expect(wrapper.get('label[for="register-sort-direction"]').text()).toBe('Sort direction')
+    const expectedOptions = kind === 'pilots'
+      ? ['Most recently added', 'Flight count', 'Total flight time', 'Average duration', 'Last flight date']
+      : ['Most recently added', 'Flight count', 'Total flight time', 'Average duration', 'Usage per pilot']
+    expect(by.findAll('option').map((option) => option.text())).toEqual(expectedOptions)
+    expect(direction.findAll('option').map((option) => option.text())).toEqual(['Descending', 'Ascending'])
+    expect((direction.element as HTMLSelectElement).disabled).toBe(true)
+    expect(wrapper.text()).toContain('Sorted by most recently added')
+    wrapper.unmount()
+    mounted.splice(mounted.indexOf(wrapper), 1)
+  })
+
+  it('changes pilot sort immediately, resets page, updates the query, and restores the default note', async () => {
+    route.meta.resource = 'pilots'
+    route.fullPath = '/pilots?page=2'
+    route.query = { page: '2' }
+    mocks.role = 'ADMIN'
+    mocks.listPilots.mockResolvedValue({ ...emptyPage, content: pilotRows, totalElements: 3, totalPages: 3,
+      number: 2, first: false, last: true })
+    const wrapper = trackedMount()
+    await flushPromises()
+    expect(mocks.listPilots).toHaveBeenLastCalledWith(2, 20, {})
+    expect((sortControls(wrapper).direction.element as HTMLSelectElement).disabled).toBe(true)
+    mocks.replace.mockClear()
+    mocks.listPilots.mockClear()
+
+    await sortControls(wrapper).by.setValue('averageDurationSeconds')
+    await flushPromises()
+    expect(mocks.listPilots).toHaveBeenLastCalledWith(0, 20,
+      { sort: 'averageDurationSeconds', order: 'desc' })
+    expect(mocks.replace).toHaveBeenLastCalledWith({
+      query: { page: undefined, sort: 'averageDurationSeconds', order: 'desc' },
+    })
+    expect((sortControls(wrapper).direction.element as HTMLSelectElement).disabled).toBe(false)
+    expect(wrapper.text()).not.toContain('Sorted by most recently added')
+
+    await sortControls(wrapper).direction.setValue('asc')
+    await flushPromises()
+    expect(mocks.listPilots).toHaveBeenLastCalledWith(0, 20,
+      { sort: 'averageDurationSeconds', order: 'asc' })
+    expect(mocks.replace).toHaveBeenLastCalledWith({
+      query: { page: undefined, sort: 'averageDurationSeconds', order: 'asc' },
+    })
+
+    await sortControls(wrapper).by.setValue('')
+    await flushPromises()
+    expect(mocks.listPilots).toHaveBeenLastCalledWith(0, 20, {})
+    expect(mocks.replace).toHaveBeenLastCalledWith({ query: { page: undefined } })
+    expect(wrapper.text()).toContain('Sorted by most recently added')
+    expect((sortControls(wrapper).direction.element as HTMLSelectElement).disabled).toBe(true)
+    for (const mock of flightRequestMocks()) expect(mock).not.toHaveBeenCalled()
+    wrapper.unmount()
+    mounted.splice(mounted.indexOf(wrapper), 1)
+  })
+
+  it('renders exact two-decimal usage and half-up duration cells for models on every role', async () => {
+    for (const role of ['ADMIN', 'PILOT', 'VIEWER'] as const) {
+      mocks.role = role
+      route.meta.resource = 'models'
+      route.fullPath = '/models'
+      route.query = {}
+      mocks.listModels.mockResolvedValue(modelRegisterPage(modelRows))
+      const wrapper = trackedMount()
+      await flushPromises()
+      const headers = wrapper.findAll('.data-table thead th').map((header) => header.text())
+      const rows = wrapper.findAll('.data-table tbody tr')
+      expect(rows.map((row) => row.findAll('td')[headers.indexOf('USAGE PER PILOT')].text()), role)
+        .toEqual(['0.00', '0.13', '2.50', '0.67'])
+      expect(rows.map((row) => row.findAll('td')[headers.indexOf('AVG DURATION')].text()), role)
+        .toEqual(['—', '1m 00s', '12m 25s', '0m 03s'])
+      expect(rows.map((row) => row.findAll('td')[headers.indexOf('FLIGHT TIME')].text()), role)
+        .toEqual(['—', '1m 00s', '62m 05s', '0m 05s'])
+      wrapper.unmount()
+      mounted.splice(mounted.indexOf(wrapper), 1)
+    }
+    mocks.role = 'ADMIN'
+  })
+
+  it('restores valid pilot sort and order from the route query and ignores invalid values', async () => {
+    route.meta.resource = 'pilots'
+    route.fullPath = '/pilots?page=2&sort=averageDurationSeconds&order=asc'
+    route.query = { page: '2', sort: 'averageDurationSeconds', order: 'asc' }
+    mocks.listPilots.mockResolvedValue({ ...emptyPage, content: pilotRows, totalElements: 3, totalPages: 3 })
+    const restored = trackedMountWithRouteLinks()
+    await flushPromises()
+    expect(mocks.listPilots).toHaveBeenLastCalledWith(2, 20,
+      { sort: 'averageDurationSeconds', order: 'asc' })
+    expect((sortControls(restored).by.element as HTMLSelectElement).value).toBe('averageDurationSeconds')
+    expect((sortControls(restored).direction.element as HTMLSelectElement).value).toBe('asc')
+    expect((sortControls(restored).direction.element as HTMLSelectElement).disabled).toBe(false)
+    const cells = headerCells(restored)
+    expect(cells.find((cell) => cell.text === 'AVG DURATION')?.ariaSort).toBe('ascending')
+    expect(cells.find((cell) => cell.text === 'FLIGHTS')?.ariaSort).toBe('none')
+    expect(JSON.parse(restored.get('.data-table tbody tr a.table-link').attributes('data-to') ?? '{}').query)
+      .toEqual(route.query)
+    const firstButton = cells.find((cell) => cell.text === 'AVG DURATION')!.button
+    expect(firstButton.attributes('aria-label')).toBe('Sort by AVG DURATION')
+    expect(firstButton.element.tagName).toBe('BUTTON')
+    expect(firstButton.attributes('type')).toBe('button')
+    restored.unmount()
+    mounted.splice(mounted.indexOf(restored), 1)
+
+    route.fullPath = '/pilots?sort=usagePerPilot&order=sideways'
+    route.query = { sort: 'usagePerPilot', order: 'sideways' }
+    mocks.listPilots.mockClear()
+    const invalid = trackedMount()
+    await flushPromises()
+    expect(mocks.listPilots).toHaveBeenLastCalledWith(0, 20, {})
+    expect((sortControls(invalid).by.element as HTMLSelectElement).value).toBe('')
+    expect((sortControls(invalid).direction.element as HTMLSelectElement).value).toBe('desc')
+    invalid.unmount()
+    mounted.splice(mounted.indexOf(invalid), 1)
+
+    route.fullPath = '/pilots?sort=flightCount&order=sideways'
+    route.query = { sort: 'flightCount', order: 'sideways' }
+    mocks.listPilots.mockClear()
+    const invalidOrder = trackedMount()
+    await flushPromises()
+    expect(mocks.listPilots).toHaveBeenLastCalledWith(0, 20, { sort: 'flightCount', order: 'desc' })
+    invalidOrder.unmount()
+    mounted.splice(mounted.indexOf(invalidOrder), 1)
+  })
+
+  it('keeps model filters across sort changes, sort across Apply, and both across pagination and links', async () => {
+    route.meta.resource = 'models'
+    route.fullPath = '/models?name=Ridge&type=DRONE&page=1'
+    route.query = { name: 'Ridge', type: 'DRONE', page: '1' }
+    mocks.role = 'ADMIN'
+    mocks.listModels.mockResolvedValue(modelRegisterPage(modelRows, 30, 3))
+    const wrapper = trackedMountWithRouteLinks()
+    await flushPromises()
+    expect(mocks.listModels).toHaveBeenLastCalledWith(1, 20, undefined,
+      { name: 'Ridge', type: 'DRONE' })
+    mocks.replace.mockClear()
+    mocks.listModels.mockClear()
+
+    await sortControls(wrapper).by.setValue('usagePerPilot')
+    await flushPromises()
+    expect(mocks.listModels).toHaveBeenLastCalledWith(0, 20, undefined,
+      { name: 'Ridge', type: 'DRONE', sort: 'usagePerPilot', order: 'desc' })
+    expect(mocks.replace).toHaveBeenLastCalledWith({
+      query: { page: undefined, name: 'Ridge', type: 'DRONE', sort: 'usagePerPilot', order: 'desc' },
+    })
+    expect(JSON.parse(wrapper.get('.data-table tbody tr a.table-link').attributes('data-to') ?? '{}').query)
+      .toEqual(route.query)
+
+    await wrapper.get('#model-filter-name').setValue('Ridge')
+    await wrapper.get('#model-filter-status').setValue('READY')
+    mocks.replace.mockClear()
+    mocks.listModels.mockClear()
+    await modelFilterForm(wrapper).trigger('submit')
+    await flushPromises()
+    expect(mocks.listModels).toHaveBeenLastCalledWith(0, 20, undefined, {
+      name: 'Ridge', type: 'DRONE', status: 'READY', sort: 'usagePerPilot', order: 'desc',
+    })
+    expect(mocks.replace).toHaveBeenLastCalledWith({
+      query: { page: undefined, name: 'Ridge', type: 'DRONE', status: 'READY',
+        sort: 'usagePerPilot', order: 'desc' },
+    })
+
+    route.query = { name: 'Ridge', type: 'DRONE', status: 'READY', sort: 'usagePerPilot', order: 'desc' }
+    route.fullPath = '/models?name=Ridge&type=DRONE&status=READY&sort=usagePerPilot&order=desc'
+    mocks.replace.mockClear()
+    mocks.listModels.mockClear()
+    // update the current wrapper's saved route query so page change persists all active sort/filter values
+    await wrapper.get('button[aria-label="Next page"]').trigger('click')
+    await flushPromises()
+    expect(mocks.listModels).toHaveBeenLastCalledWith(1, 20, undefined, {
+      name: 'Ridge', type: 'DRONE', status: 'READY', sort: 'usagePerPilot', order: 'desc',
+    })
+    expect(mocks.replace).toHaveBeenLastCalledWith({
+      query: { page: 1, name: 'Ridge', type: 'DRONE', status: 'READY', sort: 'usagePerPilot', order: 'desc' },
+    })
+    wrapper.unmount()
+    mounted.splice(mounted.indexOf(wrapper), 1)
+  })
+
+  it('renders half-up pilot averages and exact last-flight dates', async () => {
+    route.meta.resource = 'pilots'
+    route.fullPath = '/pilots'
+    route.query = {}
+    mocks.listPilots.mockResolvedValue({ ...emptyPage, content: pilotRows, totalElements: 3, totalPages: 1 })
+    const wrapper = trackedMount()
+    await flushPromises()
+    const headers = wrapper.findAll('.data-table thead th').map((header) => header.text())
+    const rows = wrapper.findAll('.data-table tbody tr')
+    expect(rows.map((row) => row.findAll('td')[headers.indexOf('FLIGHT TIME')].text()))
+      .toEqual(['—', '0m 12s', '0m 05s'])
+    expect(rows.map((row) => row.findAll('td')[headers.indexOf('AVG DURATION')].text()))
+      .toEqual(['—', '0m 02s', '0m 03s'])
+    expect(rows.map((row) => row.findAll('td')[headers.indexOf('LAST FLIGHT')].text()))
+      .toEqual(['—', '2025-02-28', '2025-01-01'])
+    wrapper.unmount()
+    mounted.splice(mounted.indexOf(wrapper), 1)
+  })
+
+  it('exposes exact sortable header buttons, accessible names, aria-sort states, and keyboard-native markup', async () => {
+    for (const [kind, metricHeaders] of [
+      ['pilots', ['FLIGHTS', 'FLIGHT TIME', 'AVG DURATION', 'LAST FLIGHT']],
+      ['models', ['FLIGHTS', 'FLIGHT TIME', 'AVG DURATION', 'USAGE PER PILOT']],
+    ] as const) {
+      route.meta.resource = kind
+      route.fullPath = `/${kind}`
+      route.query = {}
+      mocks.listPilots.mockResolvedValue({ ...emptyPage, content: pilotRows, totalElements: 3, totalPages: 1 })
+      mocks.listModels.mockResolvedValue(modelRegisterPage(modelRows))
+      const wrapper = trackedMount()
+      await flushPromises()
+      let cells = headerCells(wrapper)
+      for (const cell of cells) {
+        if (metricHeaders.includes(cell.text as never)) {
+          expect(cell.button.exists(), `${kind} ${cell.text}`).toBe(true)
+          expect(cell.button.attributes('aria-label')).toBe(`Sort by ${cell.text}`)
+          expect(cell.button.attributes('type')).toBe('button')
+          expect(cell.button.element.tagName).toBe('BUTTON')
+          expect(cell.ariaSort, `${kind} ${cell.text}`).toBe('none')
+        } else {
+          expect(cell.button.exists(), `${kind} ${cell.text}`).toBe(false)
+          expect(cell.ariaSort, `${kind} ${cell.text}`).toBeUndefined()
+        }
+      }
+      const firstMetric = cells.find((cell) => cell.text === metricHeaders[0])!
+      await firstMetric.button.trigger('click')
+      await flushPromises()
+      cells = headerCells(wrapper)
+      expect(cells.find((cell) => cell.text === metricHeaders[0])?.ariaSort).toBe('descending')
+      expect(cells.filter((cell) => metricHeaders.includes(cell.text as never) && cell.text !== metricHeaders[0])
+        .every((cell) => cell.ariaSort === 'none')).toBe(true)
+      const toggled = cells.find((cell) => cell.text === metricHeaders[0])!
+      await toggled.button.trigger('click')
+      await flushPromises()
+      cells = headerCells(wrapper)
+      expect(cells.find((cell) => cell.text === metricHeaders[0])?.ariaSort).toBe('ascending')
+      const secondMetric = cells.find((cell) => cell.text === metricHeaders[1])!
+      await secondMetric.button.trigger('click')
+      await flushPromises()
+      cells = headerCells(wrapper)
+      expect(cells.find((cell) => cell.text === metricHeaders[1])?.ariaSort).toBe('descending')
+      expect(cells.find((cell) => cell.text === metricHeaders[0])?.ariaSort).toBe('none')
+      expect((sortControls(wrapper).by.element as HTMLSelectElement).value).toBe('totalDurationSeconds')
+      for (const mock of flightRequestMocks()) expect(mock).not.toHaveBeenCalled()
+      wrapper.unmount()
+      mounted.splice(mounted.indexOf(wrapper), 1)
+    }
+  })
+
+  it('restores sort and filters together and persists them to detail links on mount', async () => {
+    route.meta.resource = 'models'
+    route.fullPath = '/models?name=Ridge&sort=flightCount&order=asc&page=1'
+    route.query = { name: 'Ridge', sort: 'flightCount', order: 'asc', page: '1' }
+    mocks.listModels.mockResolvedValue(modelRegisterPage(modelRows, 40, 2))
+    const wrapper = trackedMountWithRouteLinks()
+    await flushPromises()
+    expect(mocks.listModels).toHaveBeenLastCalledWith(1, 20, undefined,
+      { name: 'Ridge', sort: 'flightCount', order: 'asc' })
+    expect((sortControls(wrapper).by.element as HTMLSelectElement).value).toBe('flightCount')
+    expect((sortControls(wrapper).direction.element as HTMLSelectElement).value).toBe('asc')
+    expect(wrapper.text()).not.toContain('Sorted by most recently added')
+    const link = wrapper.get('.data-table tbody tr a.table-link')
+    expect(JSON.parse(link.attributes('data-to') ?? '{}').query).toEqual(route.query)
     wrapper.unmount()
     mounted.splice(mounted.indexOf(wrapper), 1)
   })

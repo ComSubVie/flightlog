@@ -61,7 +61,7 @@
       </template>
     </section>
 
-    <div v-if="!batteryHealthMode" class="table-shell">
+    <div v-if="!batteryHealthMode" ref="tableShell" class="table-shell">
       <div class="table-toolbar" :class="{ 'models-register-toolbar': kind === 'models' }">
         <span class="table-toolbar-title">{{ pageData.totalElements }} RECORDS</span>
         <div v-if="kind === 'flights'" class="filter-row" role="search" aria-label="Filter flights">
@@ -126,7 +126,29 @@
           <input id="battery-search-input" v-model="batterySearch" class="filter-input" type="text" placeholder="Battery name" />
           <button class="button button-secondary filter-apply" type="submit"><SlidersHorizontal :size="14" /> Apply</button>
         </form>
-        <span v-if="kind !== 'flights'" class="table-toolbar-note">Sorted by most recently added</span>
+        <div v-if="isSortableRegister" class="sort-controls" role="group" aria-label="Sort register">
+          <div class="sort-field">
+            <label class="field-label sort-label" for="register-sort-by">Sort by</label>
+            <select id="register-sort-by" v-model="sortKey" class="filter-select sort-select"
+              @change="onSortByChange">
+              <option value="">Most recently added</option>
+              <option value="flightCount">Flight count</option>
+              <option value="totalDurationSeconds">Total flight time</option>
+              <option value="averageDurationSeconds">Average duration</option>
+              <option v-if="kind === 'pilots'" value="lastFlightDate">Last flight date</option>
+              <option v-else value="usagePerPilot">Usage per pilot</option>
+            </select>
+          </div>
+          <div class="sort-field">
+            <label class="field-label sort-label" for="register-sort-direction">Sort direction</label>
+            <select id="register-sort-direction" v-model="sortOrder" class="filter-select sort-select"
+              :disabled="!sortKey" @change="onSortOrderChange">
+              <option value="desc">Descending</option>
+              <option value="asc">Ascending</option>
+            </select>
+          </div>
+        </div>
+        <span v-if="showToolbarNote" class="table-toolbar-note">Sorted by most recently added</span>
       </div>
 
       <AsyncState :busy="busy" :error="error" :empty="rows.length === 0" :empty-title="emptyTitle"
@@ -134,7 +156,17 @@
         <template #empty-action><button v-if="canCreate" class="button button-primary" type="button" @click="openEditor"><Plus :size="15" /> Add first {{ resourceLabels[kind].singular }}</button></template>
         <div class="table-scroll" :class="{ 'battery-register-scroll': kind === 'batteries', 'models-register-scroll': kind === 'models' }">
           <table class="data-table">
-            <thead><tr><th v-for="column in columns" :key="column.key">{{ column.title }}</th><th><span class="sr-only">Open record</span></th></tr></thead>
+            <thead>
+              <tr>
+                <th v-for="column in columns" :key="column.key" :aria-sort="ariaSort(column.key)">
+                  <button v-if="sortHeaderKey(column.key)" type="button" class="sort-header-button"
+                    :aria-label="`Sort by ${column.title}`"
+                    @click="toggleHeaderSort(String(sortHeaderKey(column.key)))">{{ column.title }}</button>
+                  <template v-else>{{ column.title }}</template>
+                </th>
+                <th><span class="sr-only">Open record</span></th>
+              </tr>
+            </thead>
             <tbody>
               <tr v-for="row in rows" :key="String(row.id)">
                 <td v-for="(column, index) in columns" :key="column.key">
@@ -189,6 +221,10 @@
   </div>
 </template>
 
+<script lang="ts">
+let pendingSortHeaderLabel: string | null = null
+</script>
+
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
@@ -208,11 +244,19 @@ import { isMapLatitude, type MapPoint } from './airfieldMapGeometry'
 import ResourceEditor from './ResourceEditor.vue'
 import { detailRouteNames, resourceLabels, type ResourceKind } from './resourceTypes'
 import { fetchAllPages } from './resourcePaging'
+import {
+  formatAverageDuration, formatDuration, formatIsoDate, formatPlainInteger, formatUsagePerPilot,
+} from '../statistics/flightStatistics'
 
 type Row = Record<string, unknown>
 type Column = { key: string; title: string; mono?: boolean }
 type ModelFilterKey = 'name' | 'type' | 'status' | 'minSizeMm' | 'maxSizeMm' | 'minWeightGrams' | 'maxWeightGrams'
 type ModelFilterValues = Partial<Record<ModelFilterKey, string>>
+type SortKey = 'flightCount' | 'totalDurationSeconds' | 'averageDurationSeconds' | 'lastFlightDate' | 'usagePerPilot'
+const pilotSortKeys = new Set<SortKey>(['flightCount', 'totalDurationSeconds', 'averageDurationSeconds',
+  'lastFlightDate'])
+const modelSortKeys = new Set<SortKey>(['flightCount', 'totalDurationSeconds', 'averageDurationSeconds',
+  'usagePerPilot'])
 
 const modelFilterKeys: ModelFilterKey[] = [
   'name', 'type', 'status', 'minSizeMm', 'maxSizeMm', 'minWeightGrams', 'maxWeightGrams',
@@ -259,8 +303,14 @@ const descriptions: Record<ResourceKind, string> = {
   batteries: 'Battery inventory, cycle counts and charge history.',
 }
 const columnMap: Record<ResourceKind, Column[]> = {
-  pilots: [{ key: 'name', title: 'PILOT' }, { key: 'registration', title: 'REGISTRATION', mono: true }, { key: 'managerIds', title: 'MANAGERS' }, { key: 'flightCount', title: 'FLIGHTS' }],
-  models: [{ key: 'name', title: 'MODEL' }, { key: 'type', title: 'TYPE' }, { key: 'pilots', title: 'PILOTS' }, { key: 'buildDate', title: 'BUILD DATE', mono: true }, { key: 'status', title: 'STATUS' }, { key: 'flightCount', title: 'FLIGHTS' }],
+  pilots: [{ key: 'name', title: 'PILOT' }, { key: 'registration', title: 'REGISTRATION', mono: true },
+    { key: 'managerIds', title: 'MANAGERS' }, { key: 'flightCount', title: 'FLIGHTS' },
+    { key: 'totalDurationSeconds', title: 'FLIGHT TIME' }, { key: 'averageDurationSeconds', title: 'AVG DURATION' },
+    { key: 'lastFlightDate', title: 'LAST FLIGHT' }],
+  models: [{ key: 'name', title: 'MODEL' }, { key: 'type', title: 'TYPE' }, { key: 'pilots', title: 'PILOTS' },
+    { key: 'buildDate', title: 'BUILD DATE', mono: true }, { key: 'status', title: 'STATUS' },
+    { key: 'flightCount', title: 'FLIGHTS' }, { key: 'totalDurationSeconds', title: 'FLIGHT TIME' },
+    { key: 'averageDurationSeconds', title: 'AVG DURATION' }, { key: 'usagePerPilot', title: 'USAGE PER PILOT' }],
   airfields: [{ key: 'name', title: 'AIRFIELD' }, { key: 'latitude', title: 'LATITUDE', mono: true },
     { key: 'longitude', title: 'LONGITUDE', mono: true }, { key: 'elevationMeters', title: 'ELEVATION' },
     { key: 'types', title: 'FLYING TYPES' }, { key: 'visibility', title: 'VISIBILITY' },
@@ -276,6 +326,9 @@ const kind = computed(() => (route.meta.resource ?? 'pilots') as ResourceKind)
 const batteryHealthView = ref(false)
 const batteryHealthMode = computed(() => kind.value === 'batteries' && batteryHealthView.value)
 const columns = computed(() => columnMap[kind.value])
+const isSortableRegister = computed(() => kind.value === 'pilots' || kind.value === 'models')
+const showToolbarNote = computed(() => kind.value !== 'flights'
+  && !(isSortableRegister.value && sortKey.value !== ''))
 const canCreate = computed(() => auth.hasRole('ADMIN', 'PILOT'))
 const rows = ref<Row[]>([])
 const pilots = ref<PilotResponse[]>([])
@@ -289,6 +342,7 @@ const busy = ref(true)
 const error = ref('')
 const editorOpen = ref(false)
 const addButton = ref<HTMLButtonElement | null>(null)
+const tableShell = ref<HTMLElement | null>(null)
 const airfieldMapView = ref(false)
 const overviewData = ref<AirfieldResponse[]>([])
 const overviewBusy = ref(false)
@@ -302,6 +356,8 @@ const modelFilters = reactive<Record<ModelFilterKey, string>>(emptyModelFilters(
 const activeModelFilters = ref<ModelFilterValues>({})
 const batterySearch = ref('')
 const batteryQuery = ref('')
+const sortKey = ref<'' | SortKey>('')
+const sortOrder = ref<'asc' | 'desc'>('desc')
 let listGeneration = 0
 let airfieldListGeneration = 0
 let overviewGeneration = 0
@@ -371,11 +427,23 @@ async function loadReferences(isCurrent: () => boolean = () => true): Promise<vo
   pilotNames.value = new Map(pilots.value.map((pilot) => [pilot.id ?? 0, pilot.name ?? `Pilot #${pilot.id}`]))
 }
 
+async function restorePendingSortFocus(): Promise<void> {
+  if (!pendingSortHeaderLabel || !viewActive) return
+  const label = pendingSortHeaderLabel
+  await nextTick()
+  if (!viewActive) return
+  pendingSortHeaderLabel = null
+  const controls = tableShell.value?.querySelectorAll<HTMLButtonElement>('button.sort-header-button') ?? []
+  const target = [...controls].find((control) => control.getAttribute('aria-label') === label)
+  target?.focus()
+}
+
 async function load(): Promise<void> {
   const listVisit = ++listGeneration
   const isListCurrent = () => viewActive && listVisit === listGeneration
   if (kind.value !== 'airfields') {
     await loadListForVisit(isListCurrent)
+    await restorePendingSortFocus()
     return
   }
   const generation = ++airfieldListGeneration
@@ -385,6 +453,7 @@ async function load(): Promise<void> {
     loadListForVisit(isCurrent),
     airfieldMapView.value ? loadOverview() : Promise.resolve(),
   ])
+  await restorePendingSortFocus()
 }
 
 async function loadOverview(): Promise<void> {
@@ -443,14 +512,15 @@ async function loadListForVisit(isCurrent: () => boolean): Promise<void> {
     if (!isCurrent()) return
     switch (kind.value) {
       case 'pilots': {
-        const result = await flightlogApi.pilots.list(page.value)
+        const result = await flightlogApi.pilots.list(page.value, 20, sortRouteQuery())
+        if (!isCurrent()) return
         rows.value = mapRows(result.content)
         setPageMeta(result)
         break
       }
       case 'models': {
         const result = await flightlogApi.models.list(page.value, 20, undefined, {
-          ...activeModelFilters.value,
+          ...activeModelFilters.value, ...sortRouteQuery(),
         })
         if (!isCurrent()) return
         rows.value = mapRows(result.content)
@@ -492,17 +562,18 @@ async function loadListForVisit(isCurrent: () => boolean): Promise<void> {
   }
 }
 
-function applyFilters(): void {
+async function applyFilters(): Promise<void> {
   page.value = 0
-  saveFilters()
-  load()
+  await saveFilters()
+  if (!viewActive) return
+  await load()
 }
 
 function clearModelFilters(): void {
   for (const key of modelFilterKeys) modelFilters[key] = ''
 }
 
-function applyModelFilters(): void {
+async function applyModelFilters(): Promise<void> {
   const active: ModelFilterValues = {}
   for (const key of modelFilterKeys) {
     const trimmed = modelFilters[key].trim()
@@ -515,8 +586,9 @@ function applyModelFilters(): void {
   if (Object.keys(active).length === 0) clearModelFilters()
   activeModelFilters.value = active
   page.value = 0
-  saveFilters()
-  load()
+  await saveFilters()
+  if (!viewActive) return
+  await load()
 }
 
 function restoreModelFilters(): void {
@@ -545,15 +617,16 @@ function modelFilterRouteQuery(): Record<string, string | undefined> {
   return query
 }
 
-function applyBatterySearch(): void {
+async function applyBatterySearch(): Promise<void> {
   batteryQuery.value = batterySearch.value.trim()
   batterySearch.value = batteryQuery.value
   page.value = 0
-  saveFilters()
-  load()
+  await saveFilters()
+  if (!viewActive) return
+  await load()
 }
 
-function saveFilters(): void {
+async function saveFilters(): Promise<void> {
   const query = kind.value === 'flights' ? {
     pilotId: filters.pilotId || undefined, modelId: filters.modelId || undefined,
     airfieldId: filters.airfieldId || undefined, batteryId: filters.batteryId || undefined,
@@ -562,14 +635,85 @@ function saveFilters(): void {
   } : { page: page.value || undefined,
     ...(kind.value === 'models' ? modelFilterRouteQuery() : {}),
     ...(kind.value === 'batteries' && batteryQuery.value ? { name: batteryQuery.value } : {}),
-    ...(kind.value === 'airfields' && airfieldMapView.value ? { view: 'map' } : {}) }
-  router.replace({ query })
+    ...(kind.value === 'airfields' && airfieldMapView.value ? { view: 'map' } : {}),
+    ...sortRouteQuery() }
+  await router.replace({ query })
+  await nextTick()
 }
 
-function changePage(nextPage: number): void {
+function sortRouteQuery(): Record<string, string | undefined> {
+  if (!isSortableRegister.value || sortKey.value === '') return {}
+  return { sort: sortKey.value, order: sortOrder.value }
+}
+
+function restoreSort(): void {
+  const keys = kind.value === 'pilots' ? pilotSortKeys : kind.value === 'models' ? modelSortKeys : null
+  if (!keys) {
+    sortKey.value = ''
+    sortOrder.value = 'desc'
+    return
+  }
+  const rawSort = route.query.sort
+  const rawOrder = route.query.order
+  const sortValue = typeof rawSort === 'string' ? rawSort.trim() : ''
+  if (sortValue !== '' && keys.has(sortValue as SortKey)) {
+    sortKey.value = sortValue as SortKey
+    const orderValue = typeof rawOrder === 'string' ? rawOrder.trim() : ''
+    sortOrder.value = orderValue === 'asc' ? 'asc' : 'desc'
+  } else {
+    sortKey.value = ''
+    sortOrder.value = 'desc'
+  }
+}
+
+function sortHeaderKey(columnKey: string): SortKey | null {
+  if (!isSortableRegister.value) return null
+  const keys = kind.value === 'pilots' ? pilotSortKeys : modelSortKeys
+  return keys.has(columnKey as SortKey) ? columnKey as SortKey : null
+}
+
+function ariaSort(columnKey: string): 'ascending' | 'descending' | 'none' | undefined {
+  const key = sortHeaderKey(columnKey)
+  if (key === null) return undefined
+  if (sortKey.value !== key) return 'none'
+  return sortOrder.value === 'desc' ? 'descending' : 'ascending'
+}
+
+async function applySortChange(): Promise<void> {
+  page.value = 0
+  await saveFilters()
+  if (!viewActive) return
+  await load()
+}
+
+function onSortByChange(): void {
+  if (sortKey.value === '') sortOrder.value = 'desc'
+  void applySortChange()
+}
+
+function onSortOrderChange(): void {
+  void applySortChange()
+}
+
+function toggleHeaderSort(columnKey: string): void {
+  const key = sortHeaderKey(columnKey)
+  if (key === null) return
+  if (sortKey.value === key) {
+    sortOrder.value = sortOrder.value === 'desc' ? 'asc' : 'desc'
+  } else {
+    sortKey.value = key
+    sortOrder.value = 'desc'
+  }
+  const title = columns.value.find((column) => column.key === columnKey)?.title
+  if (title) pendingSortHeaderLabel = `Sort by ${title}`
+  void applySortChange()
+}
+
+async function changePage(nextPage: number): Promise<void> {
   page.value = nextPage
-  saveFilters()
-  load()
+  await saveFilters()
+  if (!viewActive) return
+  await load()
 }
 
 function detailTarget(row: Row): RouteLocationRaw {
@@ -639,6 +783,15 @@ function batteryHealthTrendLabel(value: unknown): string {
 }
 
 function displayValue(row: Row, key: string): string {
+  if (key === 'flightCount') return formatPlainInteger(Number(row[key] ?? 0))
+  if (key === 'totalDurationSeconds') return formatDuration(Number(row[key] ?? 0))
+  if (key === 'averageDurationSeconds') {
+    return formatAverageDuration(Number(row.flightCount ?? 0), Number(row.totalDurationSeconds ?? 0))
+  }
+  if (key === 'lastFlightDate') return formatIsoDate(row.lastFlightDate as string | null | undefined)
+  if (key === 'usagePerPilot') {
+    return formatUsagePerPilot(Number(row.flightCount ?? 0), Array.isArray(row.pilots) ? row.pilots.length : 0)
+  }
   if (kind.value === 'batteries' && key === 'capacity') {
     return row.capacity == null || row.capacity === '' ? '—' : `${row.capacity} mAh`
   }
@@ -673,6 +826,7 @@ function statusClass(value: string): string {
 onMounted(() => {
   airfieldMapView.value = kind.value === 'airfields' && route.query.view === 'map'
   if (route.query.create === '1' && canCreate.value) editorOpen.value = true
+  restoreSort()
   if (kind.value === 'models') restoreModelFilters()
   if (kind.value === 'batteries' && typeof route.query.name === 'string' && route.query.name.trim() !== '') {
     const restoredName = route.query.name.trim()
@@ -735,4 +889,10 @@ watch(() => route.query.view, (view) => {
 .health-trend { display: inline-grid; width: 16px; height: 16px; place-items: center; color: #536158; }
 .health-unknown { grid-column: 1 / -1; }
 @media (max-width: 780px) { .filter-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } .filter-select, .filter-input { min-width: 0; } .battery-search { grid-template-columns: 1fr; } .model-filter-form { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.sort-controls { display: flex; flex-wrap: wrap; min-width: 0; align-items: center; gap: 8px 12px; }
+.sort-field { display: flex; min-width: 0; align-items: center; gap: 6px; }
+.sort-label { color: #405046; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.sort-select { min-height: 34px; padding: 6px 8px; font-size: 11px; }
+.sort-header-button { padding: 0; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; background: none; border: 0; cursor: pointer; }
+@media (max-width: 780px) { .sort-controls { width: 100%; } .sort-field { flex: 1 1 140px; } .sort-select { flex: 1; min-width: 0; } }
 </style>

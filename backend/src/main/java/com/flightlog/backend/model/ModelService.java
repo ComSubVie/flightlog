@@ -57,16 +57,18 @@ public class ModelService {
     public PageResponse<ModelResponse> list(int page, int size, ModelListFilterValues query) {
         PageParameters.pageable(page, size);
         ModelFilters filters = ModelFilters.parse(query);
+        var sortRequest = ModelListSort.parse(query.sort(), query.order());
         var matches = modelRepository.findAllOrderedWithPilots().stream()
                 .filter(filters::matches)
                 .toList();
-        int totalElements = matches.size();
-        int totalPages = (int) ((totalElements + (long) size - 1) / size);
-        long offset = (long) page * size;
-        int fromIndex = offset > totalElements ? totalElements : (int) offset;
-        long upper = offset + size;
-        int toIndex = upper > totalElements ? totalElements : (int) upper;
-        var pageModels = matches.subList(fromIndex, toIndex);
+        var slice = pageSlice(matches.size(), page, size);
+        if (sortRequest.active()) {
+            var sortedIds = matches.stream().map(AircraftModel::getId).toList();
+            var metrics = ModelListSort.metrics(sortedIds.isEmpty() ? null
+                    : flightRepository.summarizeFlightsByModelIds(sortedIds));
+            matches = ModelListSort.sort(matches, metrics, sortRequest);
+        }
+        var pageModels = matches.subList(slice.fromIndex(), slice.toIndex());
         var ids = pageModels.stream().map(AircraftModel::getId).toList();
         var totals = ids.isEmpty() ? null : flightRepository.summarizeFlightsByModelIds(ids);
         var content = pageModels.stream()
@@ -80,7 +82,19 @@ public class ModelService {
                                     ((Long) row[2]).longValue());
                 })
                 .toList();
-        return new PageResponse<>(content, page, size, totalElements, totalPages);
+        return new PageResponse<>(content, page, size, slice.totalElements(), slice.totalPages());
+    }
+
+    private static PageSlice pageSlice(int totalElements, int page, int size) {
+        int totalPages = (int) ((totalElements + (long) size - 1) / size);
+        long offset = (long) page * size;
+        int fromIndex = offset > totalElements ? totalElements : (int) offset;
+        long upper = offset + size;
+        int toIndex = upper > totalElements ? totalElements : (int) upper;
+        return new PageSlice(totalElements, totalPages, fromIndex, toIndex);
+    }
+
+    private record PageSlice(int totalElements, int totalPages, int fromIndex, int toIndex) {
     }
 
     @Transactional(readOnly = true)
@@ -168,8 +182,7 @@ public class ModelService {
         boolean canManage = model.getPilots().stream()
                 .anyMatch(pilot -> accessPolicy.canManagePilot(pilot.getId()));
         if (!canManage) {
-            throw new org.springframework.security.access.AccessDeniedException(
-                    "Management access to an associated pilot is required");
+            throw ModelListSort.accessDenied("Management access to an associated pilot is required");
         }
     }
 
@@ -192,7 +205,7 @@ public class ModelService {
     }
 
     public record ModelListFilterValues(Long pilotId, String name, String type, String status, String minSizeMm,
-            String maxSizeMm, String minWeightGrams, String maxWeightGrams) {
+            String maxSizeMm, String minWeightGrams, String maxWeightGrams, String sort, String order) {
     }
 
     private record ModelFilters(Long pilotId, String name, String type, String status,
