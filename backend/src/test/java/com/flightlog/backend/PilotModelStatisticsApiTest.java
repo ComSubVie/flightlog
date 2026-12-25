@@ -592,7 +592,7 @@ class PilotModelStatisticsApiTest {
         assertIntProperty(activity.path("latestStreakDays"), "int32", 0,
                 "Length of the consecutive-day run ending on the last recorded flight date for this pilot; 0 when "
                         + "the pilot has no recorded flights.");
-        assertNullableObjectProperty(activity.path("busiestDay"), "#/components/schemas/FlightStatisticsDayResponse",
+        assertNullableObjectProperty(schemas, activity.path("busiestDay"), "FlightStatisticsDayResponse",
                 "UTC date with the most recorded flights for this pilot, choosing the earliest date on a tie; null "
                         + "when the pilot has no recorded flights.");
 
@@ -602,12 +602,11 @@ class PilotModelStatisticsApiTest {
         assertLongProperty(footprint.path("distinctAirfieldCount"),
                 "Number of distinct readable airfields in this pilot's recorded flights, plus one combined hidden "
                         + "entry when any recorded flight uses an airfield the caller cannot read; 0 when none.");
-        assertNullableObjectProperty(footprint.path("mostUsedModel"),
-                "#/components/schemas/FlightStatisticsRankingResponse",
+        assertNullableObjectProperty(schemas, footprint.path("mostUsedModel"), "FlightStatisticsRankingResponse",
                 "Model with the most recorded flights for this pilot, ties broken by totalDurationSeconds "
                         + "descending and model ID ascending; null when the pilot has no recorded flights.");
-        assertNullableObjectProperty(footprint.path("mostUsedAirfield"),
-                "#/components/schemas/FlightStatisticsAirfieldRankingResponse",
+        assertNullableObjectProperty(schemas, footprint.path("mostUsedAirfield"),
+                "FlightStatisticsAirfieldRankingResponse",
                 "Most-used airfield for this pilot, with unreadable airfields combined into one hidden entry that "
                         + "has null airfieldId and name and sorts last on ties; ties broken by totalDurationSeconds "
                         + "descending and readable airfield ID ascending; null when the pilot has no recorded "
@@ -831,16 +830,22 @@ class PilotModelStatisticsApiTest {
         assertFalse(property.has("anyOf"), "nullable date must not use anyOf");
     }
 
-    private void assertNullableObjectProperty(JsonNode property, String reference, String description) {
+    private void assertNullableObjectProperty(JsonNode schemas, JsonNode property, String referencedSchema,
+            String description) {
         assertTrue(property.isObject(), "nullable object property must be an object schema");
+        assertEquals(List.of("object", "null"), textList(property.path("type"), "nullable object types"),
+                "nullable object types");
         assertFalse(property.has("$ref"), "nullable object property must not keep a sibling ref");
-        assertFalse(property.has("type"), "nullable object property must use nullable branches");
-        assertFalse(property.has("properties"), "nullable object property must not duplicate the referenced schema");
-        JsonNode branches = property.path("anyOf");
-        assertTrue(branches.isArray() && branches.size() == 2, "nullable object property anyOf");
-        assertEquals(reference, branches.path(0).path("$ref").asText(), "nullable object ref");
-        assertEquals("null", branches.path(1).path("type").asText(), "nullable object null branch");
+        assertFalse(property.has("oneOf"), "nullable object property must not use oneOf");
+        assertFalse(property.has("anyOf"), "nullable object property must not use anyOf");
         assertEquals(description, property.path("description").asText(), "nullable object description");
+        JsonNode referenced = schemas.path(referencedSchema);
+        assertTrue(referenced.isObject(), referencedSchema + " schema must exist");
+        assertEquals(textSet(referenced.path("required"), referencedSchema + " required"),
+                textSet(property.path("required"), "nullable object required"), "nullable object required");
+        assertEquals(fieldNames(referenced.path("properties")), fieldNames(property.path("properties")),
+                "nullable object inline properties");
+        assertEquals(referenced.path("properties"), property.path("properties"), "nullable object inline shape");
     }
 
     private void assertPilotFlights(JsonNode entry, long pilotId, String name, long flights, String label) {

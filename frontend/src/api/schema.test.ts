@@ -2295,11 +2295,6 @@ describe('generated response contract types', () => {
       ['PilotStatisticsResponse', 'footprint', '#/components/schemas/PilotStatisticsFootprintResponse'],
       ['PilotStatisticsActivityResponse', 'monthly', '#/components/schemas/FlightStatisticsMonthResponse'],
       ['PilotStatisticsActivityResponse', 'daily', '#/components/schemas/FlightStatisticsDayResponse'],
-      ['PilotStatisticsActivityResponse', 'busiestDay', '#/components/schemas/FlightStatisticsDayResponse'],
-      ['PilotStatisticsFootprintResponse', 'mostUsedModel',
-        '#/components/schemas/FlightStatisticsRankingResponse'],
-      ['PilotStatisticsFootprintResponse', 'mostUsedAirfield',
-        '#/components/schemas/FlightStatisticsAirfieldRankingResponse'],
       ['ModelStatisticsResponse', 'summary', '#/components/schemas/ModelStatisticsSummaryResponse'],
       ['ModelStatisticsResponse', 'activity', '#/components/schemas/ModelStatisticsActivityResponse'],
       ['ModelStatisticsResponse', 'footprint', '#/components/schemas/ModelStatisticsFootprintResponse'],
@@ -2314,12 +2309,26 @@ describe('generated response contract types', () => {
       expect(property, `${schemaName}.${field}`).not.toHaveProperty('properties')
       if (property.type === 'array') {
         expect((property.items as Record<string, unknown>).$ref, `${schemaName}.${field} items`).toBe(reference)
-      } else if (Array.isArray(property.anyOf)) {
-        expect((property.anyOf as Array<Record<string, unknown>>).some((branch) => branch.$ref === reference),
-          `${schemaName}.${field} anyOf ref`).toBe(true)
       } else {
         expect(property.$ref, `${schemaName}.${field} ref`).toBe(reference)
       }
+    }
+    const nullableObjectProperties: Array<[string, string, string]> = [
+      ['PilotStatisticsActivityResponse', 'busiestDay', 'FlightStatisticsDayResponse'],
+      ['PilotStatisticsFootprintResponse', 'mostUsedModel', 'FlightStatisticsRankingResponse'],
+      ['PilotStatisticsFootprintResponse', 'mostUsedAirfield', 'FlightStatisticsAirfieldRankingResponse'],
+    ]
+    for (const [schemaName, field, referencedName] of nullableObjectProperties) {
+      const property = schemas[schemaName].properties?.[field] as Record<string, unknown>
+      const referenced = schemas[referencedName]
+      expect(property, `${schemaName}.${field} nullable inline shape`).toMatchObject({
+        type: ['object', 'null'],
+        properties: referenced.properties,
+        required: referenced.required,
+      })
+      expect(property, `${schemaName}.${field} nullable inline shape`).not.toHaveProperty('$ref')
+      expect(property, `${schemaName}.${field} nullable inline shape`).not.toHaveProperty('anyOf')
+      expect(property, `${schemaName}.${field} nullable inline shape`).not.toHaveProperty('oneOf')
     }
 
     const month = { year: 2025, month: 1, flights: 1, totalDurationSeconds: 60 }

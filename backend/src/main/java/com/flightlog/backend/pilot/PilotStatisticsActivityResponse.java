@@ -23,7 +23,7 @@ public record PilotStatisticsActivityResponse(
                 description = "Length of the consecutive-day run ending on the last recorded flight date for this "
                         + "pilot; 0 when the pilot has no recorded flights.")
         Integer latestStreakDays,
-        @Schema(types = {"object", "null"},
+        @Schema(types = {"object", "null"}, schemaResolution = Schema.SchemaResolution.INLINE,
                 description = "UTC date with the most recorded flights for this pilot, choosing the earliest date on "
                         + "a tie; null when the pilot has no recorded flights.")
         FlightStatisticsDayResponse busiestDay) {

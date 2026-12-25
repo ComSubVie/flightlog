@@ -15,12 +15,12 @@ public record PilotStatisticsFootprintResponse(
                         + "combined hidden entry when any recorded flight uses an airfield the caller cannot read; "
                         + "0 when none.")
         Long distinctAirfieldCount,
-        @Schema(types = {"object", "null"},
+        @Schema(types = {"object", "null"}, schemaResolution = Schema.SchemaResolution.INLINE,
                 description = "Model with the most recorded flights for this pilot, ties broken by "
                         + "totalDurationSeconds descending and model ID ascending; null when the pilot has no "
                         + "recorded flights.")
         FlightStatisticsRankingResponse mostUsedModel,
-        @Schema(types = {"object", "null"},
+        @Schema(types = {"object", "null"}, schemaResolution = Schema.SchemaResolution.INLINE,
                 description = "Most-used airfield for this pilot, with unreadable airfields combined into one hidden "
                         + "entry that has null airfieldId and name and sorts last on ties; ties broken by "
                         + "totalDurationSeconds descending and readable airfield ID ascending; null when the pilot "
