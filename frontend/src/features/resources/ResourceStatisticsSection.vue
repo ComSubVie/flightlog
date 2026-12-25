@@ -315,8 +315,6 @@ onBeforeUnmount(() => {
 .detail-statistics-models h3 { margin: 7px 0 3px; }
 .detail-statistics-models .statistics-grid { margin-bottom: 8px; }
 .detail-statistics-models .statistics-cell { min-height: 50px; padding: 6px 12px; gap: 3px; }
-.detail-statistics-models .statistics-chart-grid { max-width: 560px; }
-.detail-statistics-models :deep(.statistics-chart) { padding: 10px; gap: 6px; }
 .detail-statistics-models .statistics-table-wrap { margin-bottom: 6px; }
 .detail-statistics-models .statistics-table-wrap th,
 .detail-statistics-models .statistics-table-wrap td { padding: 2px 8px; }

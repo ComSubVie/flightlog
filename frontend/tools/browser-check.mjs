@@ -12753,6 +12753,114 @@ function assertChartAccessibility(state, expectedRows, label) {
   }
 }
 
+const DETAIL_CHART_GEOMETRY_TITLES = ["Monthly flights", "Monthly flight hours"];
+const DETAIL_CHART_GEOMETRY_FIELDS = ["paddingLeft", "paddingTop", "rowGap", "columnGap"];
+const DETAIL_CHART_VIEWPORTS = [
+  { key: "1280x900", width: 1280, height: 900 },
+  { key: "390x844", width: 390, height: 844 },
+];
+
+async function settleDetailChartLayout(cdp) {
+  await browserEvaluate(
+    cdp,
+    "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+  );
+}
+
+async function readDetailChartGeometry(cdp, role, viewport, kind) {
+  const measurement = await browserEvaluate(
+    cdp,
+    `(() => {
+      const charts = {};
+      for (const title of ${JSON.stringify(DETAIL_CHART_GEOMETRY_TITLES)}) {
+        const figure = document.querySelector('figure[data-chart-title="' + title + '"]');
+        if (!figure) {
+          charts[title] = null;
+          continue;
+        }
+        const style = getComputedStyle(figure);
+        charts[title] = {
+          width: figure.getBoundingClientRect().width,
+          paddingLeft: Number.parseFloat(style.paddingLeft),
+          paddingTop: Number.parseFloat(style.paddingTop),
+          rowGap: Number.parseFloat(style.rowGap),
+          columnGap: Number.parseFloat(style.columnGap),
+        };
+      }
+      return {
+        scrollY: window.scrollY,
+        documentScrollWidth: document.documentElement.scrollWidth,
+        bodyScrollWidth: document.body.scrollWidth,
+        innerWidth,
+        charts,
+      };
+    })()`,
+  );
+  const pageState = {
+    documentScrollWidth: measurement.documentScrollWidth,
+    bodyScrollWidth: measurement.bodyScrollWidth,
+    innerWidth: measurement.innerWidth,
+  };
+  const charts = {};
+  for (const title of DETAIL_CHART_GEOMETRY_TITLES) {
+    const chart = measurement.charts[title];
+    if (!chart) {
+      throw new Error(`${role} ${viewport.width}x${viewport.height} ${kind} detail ${title} chart figure was missing: ${JSON.stringify({
+        figureWidth: null,
+        paddingLeft: null,
+        paddingTop: null,
+        rowGap: null,
+        columnGap: null,
+        pageOverflow: pageState,
+      })}.`);
+    }
+    const values = [chart.width, ...DETAIL_CHART_GEOMETRY_FIELDS.map((field) => chart[field])];
+    if (values.some((value) => !Number.isFinite(value) || value <= 0)) {
+      throw new Error(`${role} ${viewport.width}x${viewport.height} ${kind} detail ${title} chart geometry was invalid: ${JSON.stringify({
+        figureWidth: chart.width,
+        paddingLeft: chart.paddingLeft,
+        paddingTop: chart.paddingTop,
+        rowGap: chart.rowGap,
+        columnGap: chart.columnGap,
+        pageOverflow: pageState,
+      })}.`);
+    }
+    charts[title] = chart;
+  }
+  return { scrollY: measurement.scrollY, pageState, charts };
+}
+
+function assertDetailPageOverflow(role, viewport, kind, measurement) {
+  const { pageState } = measurement;
+  if (pageState.documentScrollWidth > pageState.innerWidth
+    || pageState.bodyScrollWidth > pageState.innerWidth) {
+    throw new Error(`${role} ${viewport.width}x${viewport.height} ${kind} detail had page-level horizontal overflow: ${JSON.stringify(pageState)}.`);
+  }
+}
+
+function assertModelChartGeometryMatchesPilot(role, viewport, pilot, model) {
+  for (const title of DETAIL_CHART_GEOMETRY_TITLES) {
+    const pilotChart = pilot.charts[title];
+    const modelChart = model.charts[title];
+    const details = {
+      pilot: { figureWidth: pilotChart.width, ...Object.fromEntries(
+        DETAIL_CHART_GEOMETRY_FIELDS.map((field) => [field, pilotChart[field]])),
+      pageOverflow: pilot.pageState },
+      model: { figureWidth: modelChart.width, ...Object.fromEntries(
+        DETAIL_CHART_GEOMETRY_FIELDS.map((field) => [field, modelChart[field]])),
+      pageOverflow: model.pageState },
+    };
+    if (Math.abs(modelChart.width - pilotChart.width) > 1) {
+      throw new Error(`${role} ${viewport.width}x${viewport.height} ${title} model chart figure width did not match pilot detail: ${JSON.stringify(details)}.`);
+    }
+    for (const field of DETAIL_CHART_GEOMETRY_FIELDS) {
+      if (Math.abs(modelChart[field] - pilotChart[field]) > 0.5) {
+        throw new Error(`${role} ${viewport.width}x${viewport.height} ${title} model chart ${field} did not match pilot detail: ${JSON.stringify(details)}.`);
+      }
+    }
+  }
+}
+
 async function verifyPilotModelStatisticsRole({
   cdp,
   browser,
@@ -12811,6 +12919,7 @@ async function verifyPilotModelStatisticsRole({
     { kind: "pilots", id: fixture.statsPilot.id, name: fixture.statsPilot.name, expectedCells: expectedPilotCells },
     { kind: "models", id: fixture.modelMain.id, name: fixture.modelMain.name, expectedCells: expectedModelCells },
   ];
+  const chartGeometries = { pilots: {}, models: {} };
   for (const target of statsPaths) {
     const start = browser.apiEventSequence;
     await visit(cdp, `${FRONTEND_URL}/${target.kind}/${target.id}`, signal);
@@ -12925,6 +13034,11 @@ async function verifyPilotModelStatisticsRole({
       );
       await captureTicketEvidence(cdp, evidenceDir, `${target.kind === "pilots" ? "pilot" : "model"}-detail-statistics`);
     }
+    await settleDetailChartLayout(cdp);
+    const wideViewport = { width: 1280, height: 900 };
+    const wideGeometry = await readDetailChartGeometry(cdp, role, wideViewport, target.kind);
+    assertDetailPageOverflow(role, wideViewport, target.kind, wideGeometry);
+    chartGeometries[target.kind][DETAIL_CHART_VIEWPORTS[0].key] = wideGeometry;
     await setBrowserViewport(cdp, 390, 844, signal);
     await waitForBrowser(
       cdp,
@@ -12945,7 +13059,24 @@ async function verifyPilotModelStatisticsRole({
       signal,
       `${role} ${target.kind} detail statistics had page-level horizontal overflow at 390x844.`,
     );
+    await settleDetailChartLayout(cdp);
+    const narrowViewport = { width: 390, height: 844 };
+    const narrowGeometry = await readDetailChartGeometry(cdp, role, narrowViewport, target.kind);
+    assertDetailPageOverflow(role, narrowViewport, target.kind, narrowGeometry);
+    chartGeometries[target.kind][DETAIL_CHART_VIEWPORTS[1].key] = narrowGeometry;
     await setBrowserViewport(cdp, 1280, 900, signal);
+    await browserEvaluate(
+      cdp,
+      `(() => { window.scrollTo(0, ${wideGeometry.scrollY}); return true; })()`,
+    );
+  }
+  for (const viewport of DETAIL_CHART_VIEWPORTS) {
+    assertModelChartGeometryMatchesPilot(
+      role,
+      viewport,
+      chartGeometries.pilots[viewport.key],
+      chartGeometries.models[viewport.key],
+    );
   }
 }
 
