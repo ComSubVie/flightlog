@@ -32,13 +32,18 @@ import type {
   ManagerAssignmentRequest,
   ModelListQuery,
   ModelPilotRequest,
+  ModelListSort,
   ModelRequest,
   ModelResponse,
+  ModelStatisticsResponse,
   ModelStatusRequest,
   ModelUpdateRequest,
   PageResponse,
+  ListSortOrder,
+  PilotListSort,
   PilotRequest,
   PilotResponse,
+  PilotStatisticsResponse,
   RegisterRequest,
   RoleChangeRequest,
   UserResponse,
@@ -80,11 +85,26 @@ const BATTERY_TRANSFER_MEDIA_TYPES: Record<BatteryTransferExportQuery['format'],
 const pageQuery = (page = 0, size = 20) => http.queryString({ page, size })
 
 const MODEL_LIST_FILTER_KEYS = [
-  'name', 'type', 'status', 'minSizeMm', 'maxSizeMm', 'minWeightGrams', 'maxWeightGrams',
+  'name', 'type', 'status', 'minSizeMm', 'maxSizeMm', 'minWeightGrams', 'maxWeightGrams', 'sort', 'order',
 ] as const
 type ModelListFilterKey = (typeof MODEL_LIST_FILTER_KEYS)[number]
+type ListSortFilterValues = {
+  sort?: PilotListSort | ModelListSort | string | undefined
+  order?: ListSortOrder | string | undefined
+}
 type ModelListFilterValues = {
   [K in ModelListFilterKey]?: ModelListQuery[K] | string | undefined
+}
+
+function listSortFilters(filters: ListSortFilterValues = {}): Record<string, string | undefined> {
+  const encoded: Record<string, string | undefined> = {}
+  for (const key of ['sort', 'order'] as const) {
+    const value = filters[key]
+    const trimmed = typeof value === 'string' ? value.trim() : value
+    if (trimmed === undefined || trimmed === '') continue
+    encoded[key] = trimmed
+  }
+  return encoded
 }
 
 function modelListFilters(filters: ModelListFilterValues = {}): Record<string, string | number | undefined> {
@@ -143,8 +163,12 @@ export const flightlogApi = {
   register: (data: RegisterRequest) => http.post<AuthResponse>('/api/auth/register', data),
 
   pilots: {
-    list: (page = 0) => http.get<PageResponse<PilotResponse>>(`/api/pilots${pageQuery(page)}`),
+    list: (page = 0, size = 20, filters: ListSortFilterValues = {}) =>
+      http.get<PageResponse<PilotResponse>>(
+        `/api/pilots${http.queryString({ page, size, ...listSortFilters(filters) })}`,
+      ),
     get: (id: number) => http.get<PilotResponse>(`/api/pilots/${id}`),
+    statistics: (id: number) => http.get<PilotStatisticsResponse>(`/api/pilots/${id}/statistics`),
     create: (data: PilotRequest) => http.post<PilotResponse>('/api/pilots', data),
     update: (id: number, data: PilotRequest) => http.put<PilotResponse>(`/api/pilots/${id}`, data),
     addManager: (id: number, data: ManagerAssignmentRequest) =>
@@ -166,6 +190,7 @@ export const flightlogApi = {
         `/api/models${http.queryString({ page, size, pilotId, ...modelListFilters(filters) })}`,
       ),
     get: (id: number) => http.get<ModelResponse>(`/api/models/${id}`),
+    statistics: (id: number) => http.get<ModelStatisticsResponse>(`/api/models/${id}/statistics`),
     create: (data: ModelRequest) => http.post<ModelResponse>('/api/models', data),
     update: (id: number, data: ModelUpdateRequest) => http.put<ModelResponse>(`/api/models/${id}`, data),
     addPilot: (id: number, data: ModelPilotRequest) =>

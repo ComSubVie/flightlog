@@ -225,7 +225,7 @@ class ModelFilterApiTest {
         Map<String, Map<String, Object>> byName = new java.util.LinkedHashMap<>();
         parameters.forEach(parameter -> byName.put((String) parameter.get("name"), parameter));
         assertEquals(Set.of("page", "size", "pilotId", "name", "type", "status", "minSizeMm", "maxSizeMm",
-                "minWeightGrams", "maxWeightGrams"), byName.keySet());
+                "minWeightGrams", "maxWeightGrams", "sort", "order"), byName.keySet());
         for (Map<String, Object> parameter : parameters) {
             assertEquals("query", parameter.get("in"), parameter.get("name") + " location");
             assertEquals(Boolean.FALSE, parameter.get("required"), parameter.get("name") + " required");
@@ -275,6 +275,24 @@ class ModelFilterApiTest {
             assertEquals(0, ((Number) weightBound.get("exclusiveMinimum")).intValue(), weightParameter);
             assertEquals(0, ((Number) weightBound.get("minimum")).intValue(), weightParameter);
         }
+
+        String sortDescription = "Optional model sort key. Missing, empty, or whitespace-only applies the existing "
+                + "order; surrounding whitespace is trimmed; the value must be flightCount, totalDurationSeconds, "
+                + "averageDurationSeconds, or usagePerPilot and any other value returns 400.";
+        String orderDescription = "Optional sort direction, asc or desc. Missing, empty, or whitespace-only "
+                + "defaults to desc when sort is present; surrounding whitespace is trimmed; an order without sort "
+                + "or any other value returns 400.";
+        assertEquals(sortDescription, byName.get("sort").get("description"), "sort parameter description");
+        assertEquals(orderDescription, byName.get("order").get("description"), "order parameter description");
+        Map<?, ?> sortSchema = schema(byName.get("sort"));
+        assertEquals("string", sortSchema.get("type"));
+        assertFalse(sortSchema.containsKey("format"));
+        assertEquals(List.of("flightCount", "totalDurationSeconds", "averageDurationSeconds", "usagePerPilot"),
+                sortSchema.get("enum"));
+        Map<?, ?> orderSchema = schema(byName.get("order"));
+        assertEquals("string", orderSchema.get("type"));
+        assertFalse(orderSchema.containsKey("format"));
+        assertEquals(List.of("asc", "desc"), orderSchema.get("enum"));
 
         assertEquals("#/components/schemas/PageResponseModelResponse", JsonPath.read(document,
                 "$.paths['/api/models'].get.responses['200'].content['application/json'].schema['$ref']"));

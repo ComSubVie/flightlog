@@ -2,7 +2,8 @@ import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import type { components, operations, paths } from '../api/schema'
 import type {
   BatteryImportCommitQuery, BatteryImportQuery, BatteryListQuery, BatteryTransferExportQuery, FlightFilters,
-  FlightStatisticsQuery, FlightStatisticsResponse, FlightTransferExportQuery, ModelListQuery,
+  FlightStatisticsQuery, FlightStatisticsResponse, FlightTransferExportQuery, ModelListQuery, ModelStatisticsResponse,
+  PilotListQuery, PilotStatisticsResponse,
 } from '../api/types'
 import { flightlogApi } from './flightlogApi'
 
@@ -569,7 +570,7 @@ describe('model list query contract', () => {
 
   const emptyPage = { content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 }
 
-  it('uses the generated model list query type for the seven model filters', () => {
+  it('uses the generated model list query type for the seven model filters and sort keys', () => {
     expectTypeOf<ModelListQuery>()
       .toEqualTypeOf<NonNullable<paths['/api/models']['get']['parameters']['query']>>()
     expectTypeOf<Pick<ModelListQuery,
@@ -579,6 +580,14 @@ describe('model list query contract', () => {
       status?: 'BUILDING' | 'READY' | 'MAINTENANCE_NEEDED' | 'CRASHED' | 'RETIRED';
       minSizeMm?: number; maxSizeMm?: number; minWeightGrams?: number; maxWeightGrams?: number;
     }>()
+    expectTypeOf<ModelListQuery['sort']>()
+      .toEqualTypeOf<'flightCount' | 'totalDurationSeconds' | 'averageDurationSeconds' | 'usagePerPilot' | undefined>()
+    expectTypeOf<ModelListQuery['order']>().toEqualTypeOf<'asc' | 'desc' | undefined>()
+    expectTypeOf<PilotListQuery>()
+      .toEqualTypeOf<NonNullable<paths['/api/pilots']['get']['parameters']['query']>>()
+    expectTypeOf<PilotListQuery['sort']>()
+      .toEqualTypeOf<'flightCount' | 'totalDurationSeconds' | 'averageDurationSeconds' | 'lastFlightDate' | undefined>()
+    expectTypeOf<PilotListQuery['order']>().toEqualTypeOf<'asc' | 'desc' | undefined>()
   })
 
   it('keeps existing positional callers and encodes only nonblank model filters', async () => {
@@ -611,6 +620,27 @@ describe('model list query contract', () => {
     })
     expect(fetchMock.mock.calls[4][0]).toBe('/api/models?page=0&size=20')
     expect(fetchMock.mock.calls.every((call) => (call[1].method ?? 'GET') === 'GET')).toBe(true)
+  })
+
+  it('encodes trimmed model sort and order with existing filters and omits blank values', async () => {
+    const fetchMock = vi.fn().mockImplementation(() =>
+      Promise.resolve(new Response(JSON.stringify(emptyPage), { status: 200 })))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await flightlogApi.models.list(0, 20, 7, {
+      name: '  Alpha  ', status: 'READY', sort: ' usagePerPilot ', order: ' asc ',
+    })
+    await flightlogApi.models.list(1, 10, undefined, { sort: '   ', order: '' })
+    await flightlogApi.models.list(0, 20, undefined, { sort: 'flightCount', order: undefined })
+
+    const sorted = new URL(fetchMock.mock.calls[0][0] as string, 'http://localhost')
+    expect(sorted.pathname).toBe('/api/models')
+    expect(Object.fromEntries(sorted.searchParams)).toEqual({
+      page: '0', size: '20', pilotId: '7', name: 'Alpha', status: 'READY',
+      sort: 'usagePerPilot', order: 'asc',
+    })
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/models?page=1&size=10')
+    expect(fetchMock.mock.calls[2][0]).toBe('/api/models?page=0&size=20&sort=flightCount')
   })
 
   it('forwards invalid numeric model filter text without local numeric validation', async () => {
@@ -717,5 +747,87 @@ describe('statistics client', () => {
       .toEqualTypeOf<FlightStatisticsResponse>()
     expectTypeOf<Parameters<typeof flightlogApi.statistics.get>[0]>()
       .toEqualTypeOf<FlightStatisticsQuery | undefined>()
+  })
+})
+
+
+describe('pilot list query contract', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  const emptyPage = { content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 }
+
+  it('keeps existing pilot list callers and encodes only nonblank sort and order values', async () => {
+    const fetchMock = vi.fn().mockImplementation(() =>
+      Promise.resolve(new Response(JSON.stringify(emptyPage), { status: 200 })))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await flightlogApi.pilots.list()
+    await flightlogApi.pilots.list(1)
+    await flightlogApi.pilots.list(2, 50)
+    await flightlogApi.pilots.list(1, 20, { sort: ' lastFlightDate ', order: ' asc ' })
+    await flightlogApi.pilots.list(0, 20, { sort: '   ', order: '' })
+    await flightlogApi.pilots.list(0, 20, { sort: 'flightCount', order: undefined })
+
+    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
+      '/api/pilots?page=0&size=20',
+      '/api/pilots?page=1&size=20',
+      '/api/pilots?page=2&size=50',
+      '/api/pilots?page=1&size=20&sort=lastFlightDate&order=asc',
+      '/api/pilots?page=0&size=20',
+      '/api/pilots?page=0&size=20&sort=flightCount',
+    ])
+    expect(fetchMock.mock.calls.every((call) => (call[1].method ?? 'GET') === 'GET')).toBe(true)
+  })
+})
+
+describe('pilot and model statistics client', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  const pilotStatistics = {
+    summary: {
+      averageDurationSeconds: 60, firstFlightDate: '2025-01-01', lastFlightDate: '2025-01-01',
+      currentYear: 2026, currentYearFlightCount: 0,
+    },
+    activity: {
+      monthly: [{ year: 2025, month: 1, flights: 1, totalDurationSeconds: 60 }],
+      daily: [{ date: '2025-01-01', flights: 1 }], longestStreakDays: 1, latestStreakDays: 1,
+      busiestDay: { date: '2025-01-01', flights: 1 },
+    },
+    footprint: {
+      distinctModelCount: 1, distinctAirfieldCount: 1,
+      mostUsedModel: { id: 2, name: 'Synthetic model', flights: 1, totalDurationSeconds: 60 },
+      mostUsedAirfield: { airfieldId: 3, name: 'Synthetic field', flights: 1, totalDurationSeconds: 60 },
+      totalTakeoffs: 1, totalLandings: 1,
+    },
+  }
+  const modelStatistics = {
+    summary: {
+      averageDurationSeconds: 60, firstFlightDate: '2025-01-01', lastFlightDate: '2025-01-01',
+      pilotFlights: [{ pilotId: 1, name: 'Synthetic pilot', flights: 1 }],
+    },
+    activity: { monthly: [], lastMaintenanceDate: null, flightsSinceLastMaintenance: 1 },
+    footprint: {
+      airfields: [], averageBatteryPacksPerFlight: 1.25, averageTakeoffsPerFlight: 1,
+      averageLandingsPerFlight: 1,
+    },
+  }
+
+  it('requests pilot and model statistics by ID and returns typed responses', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify(pilotStatistics), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(modelStatistics), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const pilotResult = await flightlogApi.pilots.statistics(7)
+    const modelResult = await flightlogApi.models.statistics(8)
+
+    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
+      '/api/pilots/7/statistics', '/api/models/8/statistics',
+    ])
+    expect(fetchMock.mock.calls.every((call) => (call[1].method ?? 'GET') === 'GET')).toBe(true)
+    expectTypeOf(pilotResult).toEqualTypeOf<PilotStatisticsResponse>()
+    expectTypeOf(modelResult).toEqualTypeOf<ModelStatisticsResponse>()
+    expect(pilotResult.footprint.mostUsedModel?.id).toBe(2)
+    expect(modelResult.summary.pilotFlights[0].name).toBe('Synthetic pilot')
   })
 })

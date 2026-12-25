@@ -8,6 +8,8 @@ config.global.stubs.Teleport = true
 const mocks = vi.hoisted(() => ({
   createModel: vi.fn(),
   getModel: vi.fn(),
+  modelStatistics: vi.fn(),
+  pilotStatistics: vi.fn(),
   updateModel: vi.fn(),
   listModels: vi.fn(),
   uploadImage: vi.fn(),
@@ -44,6 +46,7 @@ vi.mock('../../services/flightlogApi', () => ({
     models: {
       create: mocks.createModel,
       get: mocks.getModel,
+      statistics: mocks.modelStatistics,
       update: mocks.updateModel,
       list: mocks.listModels,
       uploadImage: mocks.uploadImage,
@@ -51,8 +54,8 @@ vi.mock('../../services/flightlogApi', () => ({
       image: mocks.image,
       maintenance: mocks.maintenance,
     },
-    pilots: { list: mocks.listPilots, image: mocks.pilotImage, uploadImage: mocks.pilotUploadImage,
-      removeImage: mocks.pilotRemoveImage },
+    pilots: { list: mocks.listPilots, statistics: mocks.pilotStatistics, image: mocks.pilotImage,
+      uploadImage: mocks.pilotUploadImage, removeImage: mocks.pilotRemoveImage },
     airfields: { list: mocks.listAirfields },
     batteries: { list: mocks.listBatteries, create: mocks.createBattery, update: mocks.updateBattery,
       get: mocks.getBattery, charges: mocks.charges, charge: mocks.charge },
@@ -113,7 +116,26 @@ const model = { id: 7, pilots: [{ id: 3, name: 'Sam Pilot' }, { id: 4, name: 'Al
 const modelMetadata = { wingspanMm: 2400, lengthMm: 1180, weightGrams: 1234.5, manufacturer: 'Glider Works',
   sourceUrl: 'https://example.com/glider?ref=1', notes: 'Line one\nLine two' }
 const modelWithMetadata = { ...model, ...modelMetadata }
-const pilot = { id: 3, name: 'Sam Pilot', managerIds: [1], imageUrl: '/api/pilots/3/image' }
+const pilot = { id: 3, name: 'Sam Pilot', managerIds: [1], imageUrl: '/api/pilots/3/image',
+  flightCount: 0, totalDurationSeconds: 0, lastFlightDate: null }
+const modelStatistics = {
+  summary: {
+    averageDurationSeconds: 0, firstFlightDate: null, lastFlightDate: null,
+    pilotFlights: [{ pilotId: 3, name: 'Sam Pilot', flights: 0 }],
+  },
+  activity: { monthly: [], lastMaintenanceDate: null, flightsSinceLastMaintenance: 0 },
+  footprint: { airfields: [], averageBatteryPacksPerFlight: 0, averageTakeoffsPerFlight: 0,
+    averageLandingsPerFlight: 0 },
+}
+const pilotStatistics = {
+  summary: {
+    averageDurationSeconds: 0, firstFlightDate: null, lastFlightDate: null,
+    currentYear: 2026, currentYearFlightCount: 0,
+  },
+  activity: { monthly: [], daily: [], longestStreakDays: 0, latestStreakDays: 0, busiestDay: null },
+  footprint: { distinctModelCount: 0, distinctAirfieldCount: 0, mostUsedModel: null, mostUsedAirfield: null,
+    totalTakeoffs: 0, totalLandings: 0 },
+}
 const battery: BatteryResponse = { id: 12, pilots: [{ id: 3, name: 'Sam Pilot' }], name: 'Active pack', cellCount: 3, capacity: 2200,
   cRating: 45, chargeCRating: null, maxDischargeCRating: null, manufacturer: null, batteryType: null,
   cycles: 4, purchaseDate: '2025-01-01', status: 'ACTIVE', weightGrams: null,
@@ -144,6 +166,8 @@ beforeEach(() => {
   URL.revokeObjectURL = vi.fn()
   mocks.createModel.mockResolvedValue(model)
   mocks.getModel.mockResolvedValue(model)
+  mocks.modelStatistics.mockReset().mockResolvedValue(modelStatistics)
+  mocks.pilotStatistics.mockReset().mockResolvedValue(pilotStatistics)
   mocks.updateModel.mockResolvedValue(model)
   mocks.uploadImage.mockResolvedValue(model)
   mocks.removeImage.mockResolvedValue(model)
@@ -1751,5 +1775,34 @@ describe('model and flight lists', () => {
     await flushPromises()
 
     expect(dashboard.text()).toContain('5 takeoffs and 5 landings')
+  })
+
+
+  it('renders model detail statistics and keeps detail content when statistics fail', async () => {
+    mocks.route.meta.resource = 'models'
+    mocks.route.params.id = '7'
+    const detail = mount(ResourceDetailView, { global: { stubs: { RouterLink: linkStub } } })
+    await flushPromises()
+    const grid = detail.get('.detail-grid')
+    expect(grid.element.nextElementSibling?.classList.contains('detail-statistics')).toBe(true)
+    expect(detail.get('.detail-statistics h2').text()).toBe('Flight statistics')
+    expect(detail.text()).toContain('Pilot')
+    expect(detail.text()).toContain('Sam Pilot')
+    expect(detail.text()).toContain('Recorded flights')
+    expect(detail.text()).toContain('Maintenance history')
+    expect(detail.findAll('.detail-grid .detail-cell')
+      .some((cell) => cell.text().includes('Flight statistics'))).toBe(false)
+    expect(mocks.modelStatistics).toHaveBeenCalledTimes(1)
+    expect(mocks.modelStatistics).toHaveBeenCalledWith(7)
+
+    mocks.modelStatistics.mockRejectedValueOnce(new ApiError(500, 'Model statistics unavailable'))
+    const failed = mount(ResourceDetailView, { global: { stubs: { RouterLink: linkStub } } })
+    await flushPromises()
+    expect(failed.get('[role="alert"]').text()).toContain('Model statistics unavailable')
+    expect(failed.text()).toContain('Ridge Glider')
+    expect(failed.text()).toContain('Recorded flights')
+    expect(failed.text()).toContain('Retry statistics')
+    expect(failed.findAll('.detail-grid .detail-cell')
+      .some((cell) => cell.text().includes('Flight statistics'))).toBe(false)
   })
 })

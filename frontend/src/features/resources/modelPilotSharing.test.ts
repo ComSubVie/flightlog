@@ -15,6 +15,8 @@ const mocks = vi.hoisted(() => ({
   retire: vi.fn(),
   createModel: vi.fn(),
   getModel: vi.fn(),
+  modelStatistics: vi.fn(),
+  pilotStatistics: vi.fn(),
   listModels: vi.fn(),
   listPilots: vi.fn(),
   getPilot: vi.fn(),
@@ -45,6 +47,7 @@ vi.mock('../../services/flightlogApi', () => ({
       removePilot: mocks.removePilot,
       create: mocks.createModel,
       get: mocks.getModel,
+      statistics: mocks.modelStatistics,
       list: mocks.listModels,
       update: vi.fn(),
       setStatus: vi.fn(),
@@ -54,8 +57,8 @@ vi.mock('../../services/flightlogApi', () => ({
       maintenance: mocks.maintenance,
       addMaintenance: mocks.addMaintenance,
     },
-    pilots: { list: mocks.listPilots, get: mocks.getPilot, image: mocks.pilotImage,
-      uploadImage: mocks.pilotUploadImage, removeImage: mocks.pilotRemoveImage },
+    pilots: { list: mocks.listPilots, get: mocks.getPilot, statistics: mocks.pilotStatistics,
+      image: mocks.pilotImage, uploadImage: mocks.pilotUploadImage, removeImage: mocks.pilotRemoveImage },
     airfields: { list: mocks.listAirfields },
     batteries: {
       list: mocks.listBatteries,
@@ -93,9 +96,30 @@ const pageOf = <T,>(content: T[], totalPages = 1, totalElements = content.length
   ...emptyPage, content, number, totalElements, totalPages, empty: content.length === 0,
   first: number === 0, last: number === totalPages - 1, numberOfElements: content.length,
 })
-const pilotA = { id: 1, name: 'Pilot A', managerIds: [20], imageUrl: '/api/pilots/1/image' }
-const pilotB = { id: 2, name: 'Pilot B', managerIds: [20], imageUrl: '/api/pilots/2/image' }
-const pilotC = { id: 3, name: 'Pilot C', managerIds: [], imageUrl: '/api/pilots/3/image' }
+const pilotA = { id: 1, name: 'Pilot A', managerIds: [20], imageUrl: '/api/pilots/1/image',
+  flightCount: 0, totalDurationSeconds: 0, lastFlightDate: null }
+const pilotB = { id: 2, name: 'Pilot B', managerIds: [20], imageUrl: '/api/pilots/2/image',
+  flightCount: 0, totalDurationSeconds: 0, lastFlightDate: null }
+const pilotC = { id: 3, name: 'Pilot C', managerIds: [], imageUrl: '/api/pilots/3/image',
+  flightCount: 0, totalDurationSeconds: 0, lastFlightDate: null }
+const emptyPilotStatistics = {
+  summary: {
+    averageDurationSeconds: 0, firstFlightDate: null, lastFlightDate: null,
+    currentYear: 2026, currentYearFlightCount: 0,
+  },
+  activity: { monthly: [], daily: [], longestStreakDays: 0, latestStreakDays: 0, busiestDay: null },
+  footprint: { distinctModelCount: 0, distinctAirfieldCount: 0, mostUsedModel: null, mostUsedAirfield: null,
+    totalTakeoffs: 0, totalLandings: 0 },
+}
+const emptyModelStatistics = {
+  summary: {
+    averageDurationSeconds: 0, firstFlightDate: null, lastFlightDate: null,
+    pilotFlights: [{ pilotId: 1, name: 'Pilot A', flights: 0 }],
+  },
+  activity: { monthly: [], lastMaintenanceDate: null, flightsSinceLastMaintenance: 0 },
+  footprint: { airfields: [], averageBatteryPacksPerFlight: 0, averageTakeoffsPerFlight: 0,
+    averageLandingsPerFlight: 0 },
+}
 const modelA = { id: 7, pilots: [{ id: 1, name: 'Pilot A' }], name: 'Shared Glider', buildDate: null,
   status: 'READY', type: 'PLANE', imageUrl: '/api/models/7/image' }
 const modelShared = { ...modelA, pilots: [modelA.pilots[0], { id: 2, name: 'Pilot B' }] }
@@ -143,6 +167,8 @@ beforeEach(() => {
   mocks.createModel.mockReset().mockResolvedValue(modelA)
   mocks.getModel.mockReset().mockImplementation(async (id: number) => id === 8
     ? { ...modelA, id: 8, name: 'Other model' } : modelA)
+  mocks.modelStatistics.mockReset().mockResolvedValue(emptyModelStatistics)
+  mocks.pilotStatistics.mockReset().mockResolvedValue(emptyPilotStatistics)
   mocks.listModels.mockReset().mockImplementation(async (page = 0, _size = 20, pilotId?: number) => {
     if (pilotId === 1 || pilotId === 2) return pageOf(page === 0 ? [modelShared] : [], 1)
     return pageOf(page === 0 ? [modelA] : [], 1)
@@ -1074,5 +1100,39 @@ describe('shared battery selection and pilot detail lists', () => {
     expect(wrapper.text()).not.toContain('Foreign pilot battery')
     expect(wrapper.findAll('.related-row').map((row) => row.attributes('data-record-id')))
       .toEqual(['31', '32'])
+  })
+})
+
+describe('pilot and model detail read-only flight statistics', () => {
+  it('shows Flight statistics immediately after the detail grid for pilot and model detail', async () => {
+    mocks.role = 'VIEWER'
+    route.meta.resource = 'pilots'
+    route.params.id = '1'
+    const pilotWrapper = trackedMount(ResourceDetailView, { global: { stubs: { RouterLink: linkStub } } })
+    await flushPromises()
+    expect(pilotWrapper.get('.detail-grid').element.nextElementSibling?.classList
+      .contains('detail-statistics')).toBe(true)
+    expect(pilotWrapper.get('.detail-statistics h2').text()).toBe('Flight statistics')
+    expect(pilotWrapper.text()).toContain('Recorded flights')
+    expect(pilotWrapper.text()).toContain('Comments')
+    expect(pilotWrapper.text()).toContain('Audit history')
+    expect(pilotWrapper.findAll('.detail-grid .detail-cell')
+      .some((cell) => cell.text().includes('Flight statistics'))).toBe(false)
+    expect(mocks.pilotStatistics).toHaveBeenCalledWith(1)
+    pilotWrapper.unmount()
+
+    route.meta.resource = 'models'
+    route.params.id = '7'
+    const modelWrapper = trackedMount(ResourceDetailView, { global: { stubs: { RouterLink: linkStub } } })
+    await flushPromises()
+    expect(modelWrapper.get('.detail-grid').element.nextElementSibling?.classList
+      .contains('detail-statistics')).toBe(true)
+    expect(modelWrapper.text()).toContain('Flight summary')
+    expect(modelWrapper.text()).toContain('PilotFlights')
+    expect(modelWrapper.text()).toContain('Pilot A')
+    expect(modelWrapper.text()).toContain('Recorded flights')
+    expect(modelWrapper.findAll('.detail-grid .detail-cell')
+      .some((cell) => cell.text().includes('Flight statistics'))).toBe(false)
+    expect(mocks.modelStatistics).toHaveBeenCalledWith(7)
   })
 })

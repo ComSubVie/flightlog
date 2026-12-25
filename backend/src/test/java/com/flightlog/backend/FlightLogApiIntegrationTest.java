@@ -750,6 +750,7 @@ class FlightLogApiIntegrationTest {
                 "POST /api/batteries/{id}/retire",
                 "GET /api/battery-health",
                 "GET /api/flight-statistics",
+                "GET /api/pilots/{id}/statistics", "GET /api/models/{id}/statistics",
                 "GET /api/flights", "POST /api/flights", "GET /api/flights/{id}", "PUT /api/flights/{id}",
                 "GET /api/airfields", "POST /api/airfields", "GET /api/airfields/{id}", "PUT /api/airfields/{id}",
                 "GET /api/airfields/{id}/shares", "POST /api/airfields/{id}/shares",
@@ -880,7 +881,7 @@ class FlightLogApiIntegrationTest {
         assertFalse(flightResponseBatteryIds.containsKey("minItems"));
         Map<String, List<String>> nullableFields = Map.ofEntries(
                 Map.entry("PilotRequest", List.of("description", "registration")),
-                Map.entry("PilotResponse", List.of("description", "registration")),
+                Map.entry("PilotResponse", List.of("description", "registration", "lastFlightDate")),
                 Map.entry("ModelRequest", List.of("buildDate", "batteryCompatibility", "wingspanMm",
                         "lengthMm", "weightGrams", "manufacturer", "sourceUrl", "notes")),
                 Map.entry("ModelUpdateRequest", List.of("buildDate", "batteryCompatibility", "wingspanMm",

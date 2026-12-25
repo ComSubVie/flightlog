@@ -8,6 +8,8 @@ config.global.stubs.Teleport = true
 const mocks = vi.hoisted(() => ({
   createPilot: vi.fn(),
   getPilot: vi.fn(),
+  pilotStatistics: vi.fn(),
+  modelStatistics: vi.fn(),
   updatePilot: vi.fn(),
   listPilots: vi.fn(),
   uploadPilotImage: vi.fn(),
@@ -41,6 +43,7 @@ vi.mock('../../services/flightlogApi', () => ({
     pilots: {
       create: mocks.createPilot,
       get: mocks.getPilot,
+      statistics: mocks.pilotStatistics,
       update: mocks.updatePilot,
       list: mocks.listPilots,
       uploadImage: mocks.uploadPilotImage,
@@ -51,6 +54,7 @@ vi.mock('../../services/flightlogApi', () => ({
     },
     models: {
       get: mocks.getModel,
+      statistics: mocks.modelStatistics,
       update: mocks.updateModel,
       list: mocks.listModels,
       setStatus: vi.fn(),
@@ -99,10 +103,42 @@ const pageOf = <T,>(content: T[]) => ({
 const pilot = {
   id: 3, name: 'Sam Pilot', description: 'Synthetic pilot', registration: 'REG-3',
   managerIds: [1], imageUrl: '/api/pilots/3/image',
+  flightCount: 2, totalDurationSeconds: 180, lastFlightDate: '2025-02-03',
 }
 const secondPilot = {
   id: 4, name: 'Alex Pilot', description: null, registration: null, managerIds: [],
-  imageUrl: '/api/pilots/4/image',
+  imageUrl: '/api/pilots/4/image', flightCount: 0, totalDurationSeconds: 0, lastFlightDate: null,
+}
+const pilotStatistics = {
+  summary: {
+    averageDurationSeconds: 90, firstFlightDate: '2025-02-01', lastFlightDate: '2025-02-03',
+    currentYear: 2026, currentYearFlightCount: 0,
+  },
+  activity: {
+    monthly: [{ year: 2025, month: 2, flights: 2, totalDurationSeconds: 180 }],
+    daily: [{ date: '2025-02-01', flights: 1 }, { date: '2025-02-03', flights: 1 }],
+    longestStreakDays: 1, latestStreakDays: 1, busiestDay: { date: '2025-02-01', flights: 1 },
+  },
+  footprint: {
+    distinctModelCount: 1, distinctAirfieldCount: 1,
+    mostUsedModel: { id: 7, name: 'Ridge Glider', flights: 2, totalDurationSeconds: 180 },
+    mostUsedAirfield: { airfieldId: 9, name: 'Synthetic Field', flights: 2, totalDurationSeconds: 180 },
+    totalTakeoffs: 2, totalLandings: 2,
+  },
+}
+const modelStatistics = {
+  summary: {
+    averageDurationSeconds: 90, firstFlightDate: '2025-02-01', lastFlightDate: '2025-02-03',
+    pilotFlights: [{ pilotId: 3, name: 'Sam Pilot', flights: 2 }],
+  },
+  activity: {
+    monthly: [{ year: 2025, month: 2, flights: 2, totalDurationSeconds: 180 }],
+    lastMaintenanceDate: null, flightsSinceLastMaintenance: 2,
+  },
+  footprint: {
+    airfields: [{ airfieldId: 9, name: 'Synthetic Field', flights: 2, totalDurationSeconds: 180 }],
+    averageBatteryPacksPerFlight: 1, averageTakeoffsPerFlight: 1, averageLandingsPerFlight: 1,
+  },
 }
 const model = {
   id: 7, pilots: [{ id: 3, name: 'Sam Pilot' }], name: 'Ridge Glider', buildDate: '2024-05-01',
@@ -144,6 +180,8 @@ beforeEach(() => {
   URL.revokeObjectURL = vi.fn()
   mocks.createPilot.mockReset().mockResolvedValue(pilot)
   mocks.getPilot.mockReset().mockResolvedValue(pilot)
+  mocks.pilotStatistics.mockReset().mockResolvedValue(pilotStatistics)
+  mocks.modelStatistics.mockReset().mockResolvedValue(modelStatistics)
   mocks.updatePilot.mockReset().mockResolvedValue(pilot)
   mocks.listPilots.mockReset().mockResolvedValue(pageOf([pilot, secondPilot]))
   mocks.uploadPilotImage.mockReset().mockResolvedValue(pilot)
@@ -387,5 +425,45 @@ describe('pilot and model image presentation baselines', () => {
     const modelImage = modelRegister.get('img[alt="Ridge Glider image"]')
     expect(modelImage.attributes('src')).toBe('blob:mock-image')
     expect(modelImage.element.closest('.model-image')?.classList.contains('model-image-sm')).toBe(true)
+  })
+
+
+  it('renders pilot and model detail statistics immediately after the detail grid', async () => {
+    route.meta.resource = 'pilots'
+    route.params.id = '3'
+    const pilotDetail = mount(ResourceDetailView, {
+      attachTo: document.body,
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+    })
+    mounted.push(pilotDetail)
+    await flushPromises()
+    const pilotGrid = pilotDetail.get('.detail-grid')
+    expect(pilotGrid.element.nextElementSibling?.classList.contains('detail-statistics')).toBe(true)
+    expect(pilotDetail.get('.detail-statistics h2').text()).toBe('Flight statistics')
+    expect(pilotDetail.get('.detail-statistics-link').text()).toBe('Open in Statistics')
+    expect(pilotDetail.text()).toContain('Recorded flights')
+    expect(pilotDetail.findAll('.detail-grid .detail-cell')
+      .some((cell) => cell.text().includes('Flight statistics'))).toBe(false)
+    expect(mocks.pilotStatistics).toHaveBeenCalledTimes(1)
+    expect(mocks.pilotStatistics).toHaveBeenCalledWith(3)
+    pilotDetail.unmount()
+
+    route.meta.resource = 'models'
+    route.params.id = '7'
+    const modelDetail = mount(ResourceDetailView, {
+      attachTo: document.body,
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+    })
+    mounted.push(modelDetail)
+    await flushPromises()
+    const modelGrid = modelDetail.get('.detail-grid')
+    expect(modelGrid.element.nextElementSibling?.classList.contains('detail-statistics')).toBe(true)
+    expect(modelDetail.text()).toContain('Flight summary')
+    expect(modelDetail.text()).toContain('Monthly flights')
+    expect(modelDetail.findAll('.detail-grid .detail-cell')
+      .some((cell) => cell.text().includes('Flight statistics'))).toBe(false)
+    expect(mocks.modelStatistics).toHaveBeenCalledTimes(1)
+    expect(mocks.modelStatistics).toHaveBeenCalledWith(7)
+    modelDetail.unmount()
   })
 })

@@ -95,12 +95,24 @@ class PilotModelFlightSummaryApiTest {
             assertSummary(findRow(pilotsList, pilotB, role + " pilot list B"), 2, 175, role + " pilot list B");
             assertSummary(findRow(pilotsList, emptyPilot, role + " pilot list empty"), 0, 0,
                     role + " pilot list empty");
+            assertLastFlightDate(findRow(pilotsList, pilotA, role + " pilot list A"), "2035-03-03",
+                    role + " pilot list A");
+            assertLastFlightDate(findRow(pilotsList, pilotB, role + " pilot list B"), "2027-01-02",
+                    role + " pilot list B");
+            assertLastFlightDate(findRow(pilotsList, emptyPilot, role + " pilot list empty"), null,
+                    role + " pilot list empty");
             assertSummary(detail("/api/pilots/{id}", pilotA, token, role + " pilot detail A"), 4, 225,
                     role + " pilot detail A");
             assertSummary(detail("/api/pilots/{id}", pilotB, token, role + " pilot detail B"), 2, 175,
                     role + " pilot detail B");
             assertSummary(detail("/api/pilots/{id}", emptyPilot, token, role + " pilot detail empty"), 0, 0,
                     role + " pilot detail empty");
+            assertLastFlightDate(detail("/api/pilots/{id}", pilotA, token, role + " pilot detail A"),
+                    "2035-03-03", role + " pilot detail A");
+            assertLastFlightDate(detail("/api/pilots/{id}", pilotB, token, role + " pilot detail B"),
+                    "2027-01-02", role + " pilot detail B");
+            assertLastFlightDate(detail("/api/pilots/{id}", emptyPilot, token, role + " pilot detail empty"),
+                    null, role + " pilot detail empty");
 
             String modelsList = mockMvc.perform(json(get("/api/models").param("size", "100"), token))
                     .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
@@ -138,8 +150,10 @@ class PilotModelFlightSummaryApiTest {
         String pilotCreated = createPilotJson(admin, "Lifecycle pilot");
         long pilotId = id(pilotCreated);
         assertSummary(tree(pilotCreated), 0, 0, "pilot create");
+        assertLastFlightDate(tree(pilotCreated), null, "pilot create");
         String modelCreated = createModelJson(admin, pilotId, "Lifecycle model");
         long modelId = id(modelCreated);
+        assertFalse(tree(modelCreated).has("lastFlightDate"), "modelCreated must not contain lastFlightDate");
         assertSummary(tree(modelCreated), 0, 0, "model create");
 
         long publicField = createAirfield(admin, "Lifecycle field", null, "PUBLIC");
@@ -151,16 +165,19 @@ class PilotModelFlightSummaryApiTest {
                                 "description", "Synthetic update"))))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertSummary(tree(pilotUpdated), 2, 160, "pilot update");
+        assertLastFlightDate(tree(pilotUpdated), "2026-04-02", "pilot update");
 
         String managerAdded = mockMvc.perform(json(post("/api/pilots/{id}/managers", pilotId), admin)
                         .content(MAPPER.writeValueAsString(Map.of("userId", managerAccount.userId()))))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertSummary(tree(managerAdded), 2, 160, "pilot manager add");
+        assertLastFlightDate(tree(managerAdded), "2026-04-02", "pilot manager add");
 
         String managerRemoved = mockMvc.perform(json(delete("/api/pilots/{id}/managers/{userId}", pilotId,
                         managerAccount.userId()), admin))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertSummary(tree(managerRemoved), 2, 160, "pilot manager remove");
+        assertLastFlightDate(tree(managerRemoved), "2026-04-02", "pilot manager remove");
 
         byte[] png = pngImage();
         String pilotImageUploaded = mockMvc.perform(multipart(HttpMethod.PUT, "/api/pilots/{id}/image", pilotId)
@@ -168,11 +185,13 @@ class PilotModelFlightSummaryApiTest {
                         .header("Authorization", "Bearer " + admin))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertSummary(tree(pilotImageUploaded), 2, 160, "pilot image upload");
+        assertLastFlightDate(tree(pilotImageUploaded), "2026-04-02", "pilot image upload");
         assertImageContentType("/api/pilots/{id}/image", pilotId, admin, MediaType.IMAGE_PNG);
         String pilotImageDeleted = mockMvc.perform(delete("/api/pilots/{id}/image", pilotId)
                         .header("Authorization", "Bearer " + admin))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertSummary(tree(pilotImageDeleted), 2, 160, "pilot image delete");
+        assertLastFlightDate(tree(pilotImageDeleted), "2026-04-02", "pilot image delete");
         assertImageContentType("/api/pilots/{id}/image", pilotId, admin,
                 MediaType.valueOf("image/svg+xml"));
 
@@ -180,22 +199,26 @@ class PilotModelFlightSummaryApiTest {
                         .content(MAPPER.writeValueAsString(Map.of("name", "Lifecycle model updated",
                                 "buildDate", "2024-01-01", "status", "READY", "type", "PLANE"))))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertFalse(tree(modelUpdated).has("lastFlightDate"), "modelUpdated must not contain lastFlightDate");
         assertSummary(tree(modelUpdated), 2, 160, "model update");
 
         String statusChanged = mockMvc.perform(json(patch("/api/models/{id}/status", modelId), admin)
                         .content(MAPPER.writeValueAsString(Map.of("status", "MAINTENANCE_NEEDED"))))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertFalse(tree(statusChanged).has("lastFlightDate"), "statusChanged must not contain lastFlightDate");
         assertSummary(tree(statusChanged), 2, 160, "model status change");
 
         String modelImageUploaded = mockMvc.perform(multipart(HttpMethod.PUT, "/api/models/{id}/image", modelId)
                         .file(new MockMultipartFile("file", "model.png", "image/png", png))
                         .header("Authorization", "Bearer " + admin))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertFalse(tree(modelImageUploaded).has("lastFlightDate"), "modelImageUploaded must not contain lastFlightDate");
         assertSummary(tree(modelImageUploaded), 2, 160, "model image upload");
         assertImageContentType("/api/models/{id}/image", modelId, admin, MediaType.IMAGE_PNG);
         String modelImageDeleted = mockMvc.perform(delete("/api/models/{id}/image", modelId)
                         .header("Authorization", "Bearer " + admin))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertFalse(tree(modelImageDeleted).has("lastFlightDate"), "modelImageDeleted must not contain lastFlightDate");
         assertSummary(tree(modelImageDeleted), 2, 160, "model image delete");
         assertImageContentType("/api/models/{id}/image", modelId, admin,
                 MediaType.valueOf("image/svg+xml"));
@@ -203,6 +226,7 @@ class PilotModelFlightSummaryApiTest {
         String associationAdded = mockMvc.perform(json(post("/api/models/{id}/pilots", modelId), admin)
                         .content(MAPPER.writeValueAsString(Map.of("pilotId", secondPilot))))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertFalse(tree(associationAdded).has("lastFlightDate"), "associationAdded must not contain lastFlightDate");
         assertSummary(tree(associationAdded), 2, 160, "model pilot association add");
     }
 
@@ -212,14 +236,15 @@ class PilotModelFlightSummaryApiTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         JsonNode schemas = document.path("components").path("schemas");
         Set<String> pilotProperties = Set.of("id", "name", "description", "registration", "managerIds",
-                "imageUrl", "flightCount", "totalDurationSeconds");
+                "imageUrl", "flightCount", "totalDurationSeconds", "lastFlightDate");
         Set<String> modelProperties = Set.of("id", "pilots", "name", "buildDate", "status", "type",
                 "imageUrl", "batteryCompatibility", "wingspanMm", "lengthMm", "weightGrams", "manufacturer",
                 "sourceUrl", "notes", "flightCount", "totalDurationSeconds");
         assertFlightSummarySchema(schemas, "PilotResponse", pilotProperties,
-                Set.of("description", "registration"),
+                Set.of("description", "registration", "lastFlightDate"),
                 "Total number of recorded flights for this pilot; 0 when none exist.",
                 "Sum of durationSeconds across all recorded flights for this pilot; 0 when none exist.");
+        assertLastFlightDateProperty(schemas.path("PilotResponse").path("properties").path("lastFlightDate"));
         assertFlightSummarySchema(schemas, "ModelResponse", modelProperties,
                 Set.of("buildDate", "batteryCompatibility", "wingspanMm", "lengthMm", "weightGrams",
                         "manufacturer", "sourceUrl", "notes"),
@@ -227,10 +252,15 @@ class PilotModelFlightSummaryApiTest {
                 "Sum of durationSeconds across all recorded flights for this model; 0 when none exist.");
         schemas.fields().forEachRemaining(entry -> {
             String schemaName = entry.getKey();
+            JsonNode properties = entry.getValue().path("properties");
+            if (properties.isObject() && !Set.of("PilotResponse", "PilotStatisticsSummaryResponse",
+                    "ModelStatisticsSummaryResponse").contains(schemaName)) {
+                assertFalse(properties.has("lastFlightDate"),
+                        schemaName + " must not expose lastFlightDate");
+            }
             if (FLIGHT_SUMMARY_SCHEMAS.contains(schemaName)) {
                 return;
             }
-            JsonNode properties = entry.getValue().path("properties");
             if (properties.isObject()) {
                 assertFalse(properties.has("flightCount"), schemaName + " must not expose flightCount");
                 assertFalse(properties.has("totalDurationSeconds"),
@@ -255,6 +285,8 @@ class PilotModelFlightSummaryApiTest {
                         "delete", Set.of("204", "400", "401", "403", "404", "409"))),
                 Map.entry("/api/models/{id}/status", Map.of(
                         "patch", Set.of("200", "400", "401", "403", "404"))),
+                Map.entry("/api/models/{id}/statistics", Map.of(
+                        "get", Set.of("200", "400", "401", "404"))),
                 Map.entry("/api/models/{modelId}/maintenance", Map.of(
                         "get", Set.of("200", "400", "401", "404"),
                         "post", Set.of("201", "400", "401", "403", "404"))),
@@ -271,7 +303,9 @@ class PilotModelFlightSummaryApiTest {
                 Map.entry("/api/pilots/{id}/managers", Map.of(
                         "post", Set.of("200", "400", "401", "403", "404", "409"))),
                 Map.entry("/api/pilots/{id}/managers/{userId}", Map.of(
-                        "delete", Set.of("200", "400", "401", "403", "404"))));
+                        "delete", Set.of("200", "400", "401", "403", "404"))),
+                Map.entry("/api/pilots/{id}/statistics", Map.of(
+                        "get", Set.of("200", "400", "401", "404"))));
         JsonNode paths = document.path("paths");
         Set<String> discoveredPaths = new HashSet<>();
         paths.fieldNames().forEachRemaining(path -> {
@@ -295,10 +329,11 @@ class PilotModelFlightSummaryApiTest {
 
         Map<String, Set<String>> expectedParameters = Map.ofEntries(
                 Map.entry("GET /api/models", Set.of("page", "size", "pilotId", "name", "type", "status",
-                        "minSizeMm", "maxSizeMm", "minWeightGrams", "maxWeightGrams")),
+                        "minSizeMm", "maxSizeMm", "minWeightGrams", "maxWeightGrams", "sort", "order")),
                 Map.entry("POST /api/models", Set.of()),
                 Map.entry("GET /api/models/{id}", Set.of("id")),
                 Map.entry("PUT /api/models/{id}", Set.of("id")),
+                Map.entry("GET /api/models/{id}/statistics", Set.of("id")),
                 Map.entry("GET /api/models/{id}/image", Set.of("id")),
                 Map.entry("PUT /api/models/{id}/image", Set.of("id")),
                 Map.entry("DELETE /api/models/{id}/image", Set.of("id")),
@@ -307,10 +342,11 @@ class PilotModelFlightSummaryApiTest {
                 Map.entry("PATCH /api/models/{id}/status", Set.of("id")),
                 Map.entry("GET /api/models/{modelId}/maintenance", Set.of("modelId", "page", "size")),
                 Map.entry("POST /api/models/{modelId}/maintenance", Set.of("modelId")),
-                Map.entry("GET /api/pilots", Set.of("page", "size")),
+                Map.entry("GET /api/pilots", Set.of("page", "size", "sort", "order")),
                 Map.entry("POST /api/pilots", Set.of()),
                 Map.entry("GET /api/pilots/{id}", Set.of("id")),
                 Map.entry("PUT /api/pilots/{id}", Set.of("id")),
+                Map.entry("GET /api/pilots/{id}/statistics", Set.of("id")),
                 Map.entry("GET /api/pilots/{id}/image", Set.of("id")),
                 Map.entry("PUT /api/pilots/{id}/image", Set.of("id")),
                 Map.entry("DELETE /api/pilots/{id}/image", Set.of("id")),
@@ -407,6 +443,41 @@ class PilotModelFlightSummaryApiTest {
         assertFalse(property.has("anyOf"), label + " must not use anyOf");
         assertFalse(property.has("oneOf"), label + " must not use oneOf");
         assertEquals(description, property.path("description").asText(), label + " description");
+    }
+
+    private void assertLastFlightDateProperty(JsonNode property) {
+        assertTrue(property.isObject(), "PilotResponse.lastFlightDate must be an object schema");
+        assertEquals(java.util.List.of("string", "null"), textList(property.path("type")),
+                "PilotResponse.lastFlightDate type");
+        assertEquals("date", property.path("format").asText(), "PilotResponse.lastFlightDate format");
+        assertEquals("UTC date of the latest recorded flight for this pilot, or null when the pilot has no "
+                + "recorded flights.", property.path("description").asText(),
+                "PilotResponse.lastFlightDate description");
+        assertFalse(property.has("nullable"), "lastFlightDate must not set nullable");
+        assertFalse(property.has("anyOf"), "lastFlightDate must not use anyOf");
+        assertFalse(property.has("oneOf"), "lastFlightDate must not use oneOf");
+    }
+
+    private java.util.List<String> textList(JsonNode node) {
+        assertTrue(node.isArray(), "Expected a JSON array");
+        java.util.List<String> values = new java.util.ArrayList<>();
+        node.forEach(value -> {
+            assertTrue(value.isTextual(), "Array entries must be strings");
+            values.add(value.textValue());
+        });
+        return values;
+    }
+
+    private void assertLastFlightDate(JsonNode node, String expected, String label) {
+        assertTrue(node.isObject(), label + " response must be an object");
+        assertTrue(node.has("lastFlightDate"), label + " must contain lastFlightDate");
+        JsonNode value = node.get("lastFlightDate");
+        if (expected == null) {
+            assertTrue(value.isNull(), label + " lastFlightDate must be null but was " + value);
+        } else {
+            assertTrue(value.isTextual(), label + " lastFlightDate must be a string");
+            assertEquals(expected, value.textValue(), label + " lastFlightDate");
+        }
     }
 
     private void assertSummary(JsonNode node, long expectedCount, long expectedDuration, String label) {

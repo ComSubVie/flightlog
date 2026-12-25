@@ -129,6 +129,8 @@
             <strong v-else>{{ item.value }}</strong>
           </div>
         </div>
+        <ResourceStatisticsSection v-if="kind === 'pilots' || kind === 'models'"
+          :kind="kind === 'pilots' ? 'pilots' : 'models'" :record-id="id" />
         <section v-if="kind === 'batteries'" class="detail-section battery-detail-health"
           aria-labelledby="battery-detail-health-title">
           <div class="section-band"><div><span>READ-ONLY HEALTH CHARTS</span><h2 id="battery-detail-health-title">Battery health</h2></div></div>
@@ -636,6 +638,7 @@ import {
 } from '../batteries/batteryHealth'
 import MaintenanceHistoryItem from '../maintenance/MaintenanceHistoryItem.vue'
 import ModelImageField from './ModelImageField.vue'
+import ResourceStatisticsSection from './ResourceStatisticsSection.vue'
 import { modelSizeLabel } from './modelSizeLabel'
 import { resourceLabels, type ResourceKind } from './resourceTypes'
 

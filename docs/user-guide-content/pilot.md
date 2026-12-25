@@ -10,7 +10,7 @@ The browser walkthrough recreates the same public examples as the bundled develo
 
 ## Edit a managed pilot profile
 
-Open **Pilots**, find the profile an administrator assigned to you, and open its record. Select the **Edit details** icon in the pilot header to open the **Edit pilot** dialog. Change a permitted field and optionally select a JPEG or PNG image up to 5 MiB. Check the preview, then select **Save changes**. To remove a custom image and restore the shared placeholder, select **Remove custom image**. If an image upload fails, the dialog stays open with the saved details and an error. After a successful save and refresh, the dialog closes, focus returns to the **Edit details** icon, and the record displays the updated registration and its image or placeholder.
+Open **Pilots**, find the profile an administrator assigned to you, and open its record. Select the **Edit details** icon in the pilot header to open the **Edit pilot** dialog. Change a permitted field and optionally select a JPEG or PNG image up to 5 MiB. Check the preview, then select **Save changes**. To remove a custom image and restore the shared placeholder, select **Remove custom image**. If an image upload fails, the dialog stays open with the saved details and an error. After a successful save and refresh, the dialog closes, focus returns to the **Edit details** icon, and the record displays the updated registration and its image or placeholder. The **Pilots** register shows the new flight metric columns and sorting controls, and the pilot record shows the read-only **Flight statistics** section with an **Open in Statistics** link.
 
 {{capture:pilot-profile-edit-form|PILOT managed pilot profile workspace with the Edit pilot dialog, synthetic registration, and image control before submission.}}
 
@@ -22,7 +22,7 @@ Open **Models** and select **Add Model**. Choose a pilot you manage, enter the m
 
 {{capture:pilot-model-create-form|PILOT Models workspace with the real create form, managed pilot, model name, and type before submission.}}
 
-The saved model appears in **Models**. Open it and select the **Edit details** icon to open the **Edit model** dialog. Update permitted fields, select **Save changes**, and confirm the dialog closes and the refreshed record shows the change. Use the visible status control to choose a model status; every status transition is allowed. A PILOT cannot change the model's pilot associations.
+The saved model appears in **Models**. Open it and select the **Edit details** icon to open the **Edit model** dialog. Update permitted fields, select **Save changes**, and confirm the dialog closes and the refreshed record shows the change. Use the visible status control to choose a model status; every status transition is allowed. A PILOT cannot change the model's pilot associations. The **Models** register shows the new flight metric columns and sorting controls, and the model record shows the read-only **Flight statistics** section with an **Open in Statistics** link.
 
 {{capture:pilot-model-edit-form|PILOT model detail workspace with the Edit model dialog and synthetic model values before saving.}}
 

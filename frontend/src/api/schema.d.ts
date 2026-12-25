@@ -631,6 +631,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/pilots/{id}/statistics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get flight statistics for a pilot
+         * @description Returns all-time flight summary, activity, and footprint statistics for one pilot. All authenticated roles can read it; unreadable airfields are grouped as one hidden entry. The response is a single aggregate object and is not paginated.
+         */
+        get: operations["getPilotStatistics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/models/{id}/statistics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get flight statistics for a model
+         * @description Returns all-time flight summary, activity, and footprint statistics for one model, including flight counts since the latest maintenance entry. All authenticated roles can read it; unreadable airfields are grouped as one hidden entry. The response is a single aggregate object and is not paginated.
+         */
+        get: operations["getModelStatistics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/flight-transfers/references": {
         parameters: {
             query?: never;
@@ -875,6 +915,11 @@ export interface components {
              * @description Sum of durationSeconds across all recorded flights for this pilot; 0 when none exist.
              */
             totalDurationSeconds: number;
+            /**
+             * Format: date
+             * @description UTC date of the latest recorded flight for this pilot, or null when the pilot has no recorded flights.
+             */
+            lastFlightDate: string | null;
         };
         /** @description Optional inclusive battery-combination guide; it is advisory, never overrides resource eligibility or authorization, and an unknown selected weight makes the full weight check unknown. For each of cells, capacity, and combined weight, when both minimum and maximum are supplied, the minimum must not exceed the maximum. */
         BatteryCompatibilityRequest: {
@@ -1499,6 +1544,157 @@ export interface components {
             /** Format: int32 */
             totalPages: number;
         };
+        FlightStatisticsAirfieldRankingResponse: {
+            /**
+             * Format: int64
+             * @description Readable airfield ID; null only for the combined hidden-airfield entry.
+             */
+            airfieldId: number | null;
+            /** @description Readable airfield name; null only for the combined hidden-airfield entry. */
+            name: string | null;
+            /**
+             * Format: int64
+             * @description Number of matching flights at this airfield, or at every unreadable airfield for the hidden entry; at least 1.
+             */
+            flights: number;
+            /**
+             * Format: int64
+             * @description Sum of durationSeconds in seconds for matching flights at this airfield, or at every unreadable airfield for the hidden entry.
+             */
+            totalDurationSeconds: number;
+        };
+        FlightStatisticsDayResponse: {
+            /**
+             * Format: date
+             * @description UTC calendar date in YYYY-MM-DD format for this timeline bucket.
+             */
+            date: string;
+            /**
+             * Format: int64
+             * @description Number of matching flights taking off on this UTC date; 0 for days without flights.
+             */
+            flights: number;
+        };
+        FlightStatisticsMonthResponse: {
+            /**
+             * Format: int32
+             * @description UTC calendar year of the month; at least 1.
+             */
+            year: number;
+            /**
+             * Format: int32
+             * @description UTC calendar month from 1 through 12.
+             */
+            month: number;
+            /**
+             * Format: int64
+             * @description Number of matching flights taking off in this UTC month; 0 for months without flights.
+             */
+            flights: number;
+            /**
+             * Format: int64
+             * @description Sum of durationSeconds in seconds for matching flights in this UTC month; 0 for months without flights.
+             */
+            totalDurationSeconds: number;
+        };
+        FlightStatisticsRankingResponse: {
+            /**
+             * Format: int64
+             * @description Pilot or model record ID.
+             */
+            id: number;
+            /** @description Pilot or model name. */
+            name: string;
+            /**
+             * Format: int64
+             * @description Number of matching flights for this pilot or model; at least 1.
+             */
+            flights: number;
+            /**
+             * Format: int64
+             * @description Sum of durationSeconds in seconds for this pilot or model's matching flights; 0 when all matching flights have 0 duration.
+             */
+            totalDurationSeconds: number;
+        };
+        PilotStatisticsActivityResponse: {
+            /** @description One entry for every UTC calendar month from the earliest to the latest recorded flight month for this pilot inclusive, sorted by year and month ascending, with zero-flight months included; empty when the pilot has no recorded flights. */
+            monthly: components["schemas"]["FlightStatisticsMonthResponse"][];
+            /** @description One entry for every UTC calendar date from the earliest to the latest recorded flight date for this pilot inclusive, sorted by date ascending, with zero-flight days included; empty when the pilot has no recorded flights. */
+            daily: components["schemas"]["FlightStatisticsDayResponse"][];
+            /**
+             * Format: int32
+             * @description Longest run of consecutive UTC calendar dates with at least one recorded flight for this pilot; 0 when the pilot has no recorded flights.
+             */
+            longestStreakDays: number;
+            /**
+             * Format: int32
+             * @description Length of the consecutive-day run ending on the last recorded flight date for this pilot; 0 when the pilot has no recorded flights.
+             */
+            latestStreakDays: number;
+            /** @description UTC date with the most recorded flights for this pilot, choosing the earliest date on a tie; null when the pilot has no recorded flights. */
+            busiestDay: components["schemas"]["FlightStatisticsDayResponse"] | null;
+        };
+        PilotStatisticsFootprintResponse: {
+            /**
+             * Format: int64
+             * @description Number of distinct aircraft models in this pilot's recorded flights; 0 when none.
+             */
+            distinctModelCount: number;
+            /**
+             * Format: int64
+             * @description Number of distinct readable airfields in this pilot's recorded flights, plus one combined hidden entry when any recorded flight uses an airfield the caller cannot read; 0 when none.
+             */
+            distinctAirfieldCount: number;
+            /** @description Model with the most recorded flights for this pilot, ties broken by totalDurationSeconds descending and model ID ascending; null when the pilot has no recorded flights. */
+            mostUsedModel: components["schemas"]["FlightStatisticsRankingResponse"] | null;
+            /** @description Most-used airfield for this pilot, with unreadable airfields combined into one hidden entry that has null airfieldId and name and sorts last on ties; ties broken by totalDurationSeconds descending and readable airfield ID ascending; null when the pilot has no recorded flights. */
+            mostUsedAirfield: components["schemas"]["FlightStatisticsAirfieldRankingResponse"] | null;
+            /**
+             * Format: int64
+             * @description Sum of takeoffLandingCount over this pilot's recorded flights; 0 when none.
+             */
+            totalTakeoffs: number;
+            /**
+             * Format: int64
+             * @description Sum of takeoffLandingCount over this pilot's recorded flights because each flight has one shared takeoff and landing count; 0 when none.
+             */
+            totalLandings: number;
+        };
+        PilotStatisticsResponse: {
+            /** @description All-time flight summary for this pilot, calculated from UTC takeoff dates. */
+            summary: components["schemas"]["PilotStatisticsSummaryResponse"];
+            /** @description All-time UTC flight activity timeline, streaks, and busiest day for this pilot. */
+            activity: components["schemas"]["PilotStatisticsActivityResponse"];
+            /** @description All-time flight footprint for this pilot, with unreadable airfields grouped as one hidden entry. */
+            footprint: components["schemas"]["PilotStatisticsFootprintResponse"];
+        };
+        PilotStatisticsSummaryResponse: {
+            /**
+             * Format: int64
+             * @description Mean durationSeconds per recorded flight for this pilot, rounded half up to the nearest whole second; 0 when the pilot has no recorded flights.
+             */
+            averageDurationSeconds: number;
+            /**
+             * Format: date
+             * @description UTC date of the earliest recorded flight for this pilot, or null when the pilot has no recorded flights.
+             */
+            firstFlightDate: string | null;
+            /**
+             * Format: date
+             * @description UTC date of the latest recorded flight for this pilot, or null when the pilot has no recorded flights.
+             */
+            lastFlightDate: string | null;
+            /**
+             * Format: int32
+             * @description UTC calendar year of the server clock when the statistics were calculated.
+             */
+            currentYear: number;
+            /**
+             * Format: int64
+             * @description Number of recorded flights for this pilot whose takeoffAt UTC date is in currentYear; 0 when none.
+             */
+            currentYearFlightCount: number;
+        };
         PageResponseModelResponse: {
             content: components["schemas"]["ModelResponse"][];
             /** Format: int32 */
@@ -1520,6 +1716,71 @@ export interface components {
             totalElements: number;
             /** Format: int32 */
             totalPages: number;
+        };
+        ModelStatisticsActivityResponse: {
+            /** @description One entry for every UTC calendar month from the earliest to the latest recorded flight month for this model inclusive, sorted by year and month ascending, with zero-flight months included; empty when the model has no recorded flights. */
+            monthly: components["schemas"]["FlightStatisticsMonthResponse"][];
+            /**
+             * Format: date
+             * @description Date of the latest maintenance entry for this model, including test entries, choosing the greatest date then the greatest entry ID on a tie; null when the model has no maintenance entries.
+             */
+            lastMaintenanceDate: string | null;
+            /**
+             * Format: int64
+             * @description Number of recorded flights for this model whose takeoffAt UTC date is strictly after lastMaintenanceDate; equal to the model's total recorded flight count when the model has no maintenance entries; 0 when there are no flights.
+             */
+            flightsSinceLastMaintenance: number;
+        };
+        ModelStatisticsFootprintResponse: {
+            /** @description Readable airfields used by this model's recorded flights, plus one combined hidden entry with null airfieldId and name when any recorded flight uses an airfield the caller cannot read, sorted by flights descending, totalDurationSeconds descending, and readable airfield ID ascending with the hidden entry last on ties; empty when the model has no recorded flights. */
+            airfields: components["schemas"]["FlightStatisticsAirfieldRankingResponse"][];
+            /** @description Mean number of distinct batteries per recorded flight for this model, rounded half up to two decimal places; 0 when the model has no recorded flights. */
+            averageBatteryPacksPerFlight: number;
+            /** @description Mean takeoffLandingCount per recorded flight for this model, rounded half up to two decimal places; 0 when the model has no recorded flights. */
+            averageTakeoffsPerFlight: number;
+            /** @description Mean landing count per recorded flight for this model, equal to averageTakeoffsPerFlight, rounded half up to two decimal places; 0 when the model has no recorded flights. */
+            averageLandingsPerFlight: number;
+        };
+        ModelStatisticsPilotFlightsResponse: {
+            /**
+             * Format: int64
+             * @description Pilot ID.
+             */
+            pilotId: number;
+            /** @description Pilot name. */
+            name: string;
+            /**
+             * Format: int64
+             * @description Number of recorded flights for this pilot on this model; 0 when the pilot is currently associated and has no recorded flight.
+             */
+            flights: number;
+        };
+        ModelStatisticsResponse: {
+            /** @description All-time flight summary for this model, calculated from UTC takeoff dates. */
+            summary: components["schemas"]["ModelStatisticsSummaryResponse"];
+            /** @description All-time UTC flight activity and maintenance data for this model. */
+            activity: components["schemas"]["ModelStatisticsActivityResponse"];
+            /** @description All-time flight footprint for this model, with unreadable airfields grouped as one hidden entry. */
+            footprint: components["schemas"]["ModelStatisticsFootprintResponse"];
+        };
+        ModelStatisticsSummaryResponse: {
+            /**
+             * Format: int64
+             * @description Mean durationSeconds per recorded flight for this model, rounded half up to the nearest whole second; 0 when the model has no recorded flights.
+             */
+            averageDurationSeconds: number;
+            /**
+             * Format: date
+             * @description UTC date of the earliest recorded flight for this model, or null when the model has no recorded flights.
+             */
+            firstFlightDate: string | null;
+            /**
+             * Format: date
+             * @description UTC date of the latest recorded flight for this model, or null when the model has no recorded flights.
+             */
+            lastFlightDate: string | null;
+            /** @description One entry for every pilot who is currently associated with this model or has at least one recorded flight on this model, sorted by flights descending and pilot ID ascending; current associated pilots with no recorded flights appear with flights 0. */
+            pilotFlights: components["schemas"]["ModelStatisticsPilotFlightsResponse"][];
         };
         PageResponseFlightResponse: {
             content: components["schemas"]["FlightResponse"][];
@@ -1548,25 +1809,6 @@ export interface components {
             totalElements: number;
             /** Format: int32 */
             totalPages: number;
-        };
-        FlightStatisticsAirfieldRankingResponse: {
-            /**
-             * Format: int64
-             * @description Readable airfield ID; null only for the combined hidden-airfield entry.
-             */
-            airfieldId: number | null;
-            /** @description Readable airfield name; null only for the combined hidden-airfield entry. */
-            name: string | null;
-            /**
-             * Format: int64
-             * @description Number of matching flights at this airfield, or at every unreadable airfield for the hidden entry; at least 1.
-             */
-            flights: number;
-            /**
-             * Format: int64
-             * @description Sum of durationSeconds in seconds for matching flights at this airfield, or at every unreadable airfield for the hidden entry.
-             */
-            totalDurationSeconds: number;
         };
         FlightStatisticsBatteryResponse: {
             /**
@@ -1597,18 +1839,6 @@ export interface components {
             averageBatteryPacksPerFlight: number;
             /** @description One entry per battery used by at least one matching flight, including retired batteries, sorted by flights descending, time descending, then battery ID ascending; empty when no flight matches or no matching flight uses a battery. */
             batteries: components["schemas"]["FlightStatisticsBatteryResponse"][];
-        };
-        FlightStatisticsDayResponse: {
-            /**
-             * Format: date
-             * @description UTC calendar date in YYYY-MM-DD format for this timeline bucket.
-             */
-            date: string;
-            /**
-             * Format: int64
-             * @description Number of matching flights taking off on this UTC date; 0 for days without flights.
-             */
-            flights: number;
         };
         FlightStatisticsDurationBucketResponse: {
             /** @description Human-readable duration bucket label. */
@@ -1668,28 +1898,6 @@ export interface components {
              */
             p90Seconds: number;
         };
-        FlightStatisticsMonthResponse: {
-            /**
-             * Format: int32
-             * @description UTC calendar year of the month; at least 1.
-             */
-            year: number;
-            /**
-             * Format: int32
-             * @description UTC calendar month from 1 through 12.
-             */
-            month: number;
-            /**
-             * Format: int64
-             * @description Number of matching flights taking off in this UTC month; 0 for months without flights.
-             */
-            flights: number;
-            /**
-             * Format: int64
-             * @description Sum of durationSeconds in seconds for matching flights in this UTC month; 0 for months without flights.
-             */
-            totalDurationSeconds: number;
-        };
         FlightStatisticsPeriodResponse: {
             /** @description Group key: the weekday name, the UTC hour number from 0 through 23, or the UTC month number from 1 through 12. */
             key: string;
@@ -1701,25 +1909,6 @@ export interface components {
             /**
              * Format: int64
              * @description Sum of durationSeconds in seconds for matching flights in this group; 0 when none fall in the group.
-             */
-            totalDurationSeconds: number;
-        };
-        FlightStatisticsRankingResponse: {
-            /**
-             * Format: int64
-             * @description Pilot or model record ID.
-             */
-            id: number;
-            /** @description Pilot or model name. */
-            name: string;
-            /**
-             * Format: int64
-             * @description Number of matching flights for this pilot or model; at least 1.
-             */
-            flights: number;
-            /**
-             * Format: int64
-             * @description Sum of durationSeconds in seconds for this pilot or model's matching flights; 0 when all matching flights have 0 duration.
              */
             totalDurationSeconds: number;
         };
@@ -3413,6 +3602,10 @@ export interface operations {
             query?: {
                 page?: number;
                 size?: number;
+                /** @description Optional pilot sort key. Missing, empty, or whitespace-only applies the default order; surrounding whitespace is trimmed; the value must be flightCount, totalDurationSeconds, averageDurationSeconds, or lastFlightDate and any other value returns 400. */
+                sort?: "flightCount" | "totalDurationSeconds" | "averageDurationSeconds" | "lastFlightDate";
+                /** @description Optional sort direction, asc or desc. Missing, empty, or whitespace-only defaults to desc when sort is present; surrounding whitespace is trimmed; an order without sort or any other value returns 400. */
+                order?: "asc" | "desc";
             };
             header?: never;
             path?: never;
@@ -3603,6 +3796,10 @@ export interface operations {
                 minWeightGrams?: number;
                 /** @description Optional inclusive maximum weight in grams, as a strictly positive decimal with no maximum or fixed scale. Surrounding whitespace is trimmed and a blank value applies no filter. Bounds compare by decimal numeric value, and models with a null weightGrams are excluded when this bound or minWeightGrams is present; invalid values return 400. */
                 maxWeightGrams?: number;
+                /** @description Optional model sort key. Missing, empty, or whitespace-only applies the existing order; surrounding whitespace is trimmed; the value must be flightCount, totalDurationSeconds, averageDurationSeconds, or usagePerPilot and any other value returns 400. */
+                sort?: "flightCount" | "totalDurationSeconds" | "averageDurationSeconds" | "usagePerPilot";
+                /** @description Optional sort direction, asc or desc. Missing, empty, or whitespace-only defaults to desc when sort is present; surrounding whitespace is trimmed; an order without sort or any other value returns 400. */
+                order?: "asc" | "desc";
             };
             header?: never;
             path?: never;
@@ -5290,6 +5487,104 @@ export interface operations {
             };
             /** @description Insufficient authorization */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    getPilotStatistics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PilotStatisticsResponse"];
+                };
+            };
+            /** @description Invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    getModelStatistics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelStatisticsResponse"];
+                };
+            };
+            /** @description Invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

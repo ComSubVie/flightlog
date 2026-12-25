@@ -85,11 +85,18 @@ class OpenApiResponseRequirednessTest {
     @Test
     void nullablePilotResponseFieldsAreRequiredButRemainNullable() {
         assertRequired("PilotResponse", "id", "name", "description", "registration", "managerIds", "imageUrl",
-                "flightCount", "totalDurationSeconds");
+                "flightCount", "totalDurationSeconds", "lastFlightDate");
         assertEquals(List.of("string", "null"), JsonPath.read(openApi,
                 "$.components.schemas.PilotResponse.properties.description.type"));
         assertEquals(List.of("string", "null"), JsonPath.read(openApi,
                 "$.components.schemas.PilotResponse.properties.registration.type"));
+        assertEquals(List.of("string", "null"), JsonPath.read(openApi,
+                "$.components.schemas.PilotResponse.properties.lastFlightDate.type"));
+        assertEquals("date", JsonPath.read(openApi,
+                "$.components.schemas.PilotResponse.properties.lastFlightDate.format"));
+        assertEquals("UTC date of the latest recorded flight for this pilot, or null when the pilot has no "
+                + "recorded flights.", JsonPath.read(openApi,
+                "$.components.schemas.PilotResponse.properties.lastFlightDate.description"));
         assertEquals("string", JsonPath.read(openApi, "$.components.schemas.PilotResponse.properties.name.type"));
         assertEquals("string", JsonPath.read(openApi, "$.components.schemas.PilotResponse.properties.imageUrl.type"));
     }
@@ -98,12 +105,12 @@ class OpenApiResponseRequirednessTest {
     void pilotAndModelResponseFlightSummarySchemasAreExactAndRequired() {
         JsonNode schemas = readTree().path("components").path("schemas");
         Set<String> pilotProperties = Set.of("id", "name", "description", "registration", "managerIds",
-                "imageUrl", "flightCount", "totalDurationSeconds");
+                "imageUrl", "flightCount", "totalDurationSeconds", "lastFlightDate");
         Set<String> modelProperties = Set.of("id", "pilots", "name", "buildDate", "status", "type",
                 "imageUrl", "batteryCompatibility", "wingspanMm", "lengthMm", "weightGrams", "manufacturer",
                 "sourceUrl", "notes", "flightCount", "totalDurationSeconds");
         assertFlightSummarySchema(schemas, "PilotResponse", pilotProperties,
-                Set.of("description", "registration"),
+                Set.of("description", "registration", "lastFlightDate"),
                 "Total number of recorded flights for this pilot; 0 when none exist.",
                 "Sum of durationSeconds across all recorded flights for this pilot; 0 when none exist.");
         assertFlightSummarySchema(schemas, "ModelResponse", modelProperties,
@@ -121,10 +128,15 @@ class OpenApiResponseRequirednessTest {
         }
         schemas.fields().forEachRemaining(entry -> {
             String schemaName = entry.getKey();
+            JsonNode properties = entry.getValue().path("properties");
+            if (properties.isObject() && !Set.of("PilotResponse", "PilotStatisticsSummaryResponse",
+                    "ModelStatisticsSummaryResponse").contains(schemaName)) {
+                assertFalse(properties.has("lastFlightDate"),
+                        schemaName + " must not expose lastFlightDate");
+            }
             if (FLIGHT_SUMMARY_SCHEMAS.contains(schemaName)) {
                 return;
             }
-            JsonNode properties = entry.getValue().path("properties");
             if (properties.isObject()) {
                 assertFalse(properties.has("flightCount"), schemaName + " must not expose flightCount");
                 assertFalse(properties.has("totalDurationSeconds"),

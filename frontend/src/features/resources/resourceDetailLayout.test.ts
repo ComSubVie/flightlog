@@ -7,6 +7,8 @@ config.global.stubs.Teleport = true
 
 const mocks = vi.hoisted(() => ({
   getPilot: vi.fn(),
+  pilotStatistics: vi.fn(),
+  modelStatistics: vi.fn(),
   updatePilot: vi.fn(),
   addManager: vi.fn(),
   removeManager: vi.fn(),
@@ -59,14 +61,14 @@ vi.mock('vue-router', async (importOriginal) => {
 vi.mock('../../services/flightlogApi', () => ({
   flightlogApi: {
     pilots: {
-      get: mocks.getPilot, update: mocks.updatePilot, addManager: mocks.addManager,
-      removeManager: mocks.removeManager, list: mocks.listPilots, image: mocks.pilotImage,
-      uploadImage: mocks.pilotUploadImage, removeImage: mocks.pilotRemoveImage,
+      get: mocks.getPilot, statistics: mocks.pilotStatistics, update: mocks.updatePilot,
+      addManager: mocks.addManager, removeManager: mocks.removeManager, list: mocks.listPilots,
+      image: mocks.pilotImage, uploadImage: mocks.pilotUploadImage, removeImage: mocks.pilotRemoveImage,
     },
     models: {
-      get: mocks.getModel, update: mocks.updateModel, setStatus: mocks.setStatus,
-      uploadImage: mocks.uploadImage, removeImage: mocks.removeImage, image: mocks.image,
-      maintenance: mocks.maintenance, addMaintenance: mocks.addMaintenance,
+      get: mocks.getModel, statistics: mocks.modelStatistics, update: mocks.updateModel,
+      setStatus: mocks.setStatus, uploadImage: mocks.uploadImage, removeImage: mocks.removeImage,
+      image: mocks.image, maintenance: mocks.maintenance, addMaintenance: mocks.addMaintenance,
       correctMaintenance: mocks.correctMaintenance, addPilot: mocks.addPilot,
       removePilot: mocks.removePilot, list: mocks.listModels,
     },
@@ -104,7 +106,7 @@ const route = reactive(mocks.route)
 const pilot = {
   id: 101, name: 'Mara Feldner', registration: 'REG-101',
   description: 'Fictional pilot profile', managerIds: [20], imageUrl: '/api/pilots/101/image',
-  flightCount: 3, totalDurationSeconds: 3725,
+  flightCount: 3, totalDurationSeconds: 3725, lastFlightDate: '2026-01-02',
 }
 const model = {
   id: 102, name: 'Ridge Glider', pilots: [{ id: 101, name: 'Mara Feldner' }],
@@ -126,6 +128,33 @@ const batteryOther = { ...battery, id: 203, name: 'Other Battery' }
 const airfield = {
   id: 105, name: 'Guide Airfield', latitude: 48.10422, longitude: 14.82294,
   elevationMeters: null, types: ['CONVENTIONAL'], visibility: 'PUBLIC',
+}
+const pilotStatistics = {
+  summary: {
+    averageDurationSeconds: 1242, firstFlightDate: '2026-01-02', lastFlightDate: '2026-01-02',
+    currentYear: 2026, currentYearFlightCount: 3,
+  },
+  activity: {
+    monthly: [{ year: 2026, month: 1, flights: 3, totalDurationSeconds: 3725 }],
+    daily: [{ date: '2026-01-02', flights: 3 }], longestStreakDays: 1, latestStreakDays: 1,
+    busiestDay: { date: '2026-01-02', flights: 3 },
+  },
+  footprint: {
+    distinctModelCount: 1, distinctAirfieldCount: 1,
+    mostUsedModel: { id: 102, name: 'Ridge Glider', flights: 3, totalDurationSeconds: 3725 },
+    mostUsedAirfield: { airfieldId: 105, name: 'Guide Airfield', flights: 3, totalDurationSeconds: 3725 },
+    totalTakeoffs: 12, totalLandings: 12,
+  },
+}
+const modelStatistics = {
+  summary: {
+    averageDurationSeconds: 1242, firstFlightDate: '2026-01-02', lastFlightDate: '2026-01-02',
+    pilotFlights: [{ pilotId: 101, name: 'Mara Feldner', flights: 3 }],
+  },
+  activity: { monthly: [{ year: 2026, month: 1, flights: 3, totalDurationSeconds: 3725 }],
+    lastMaintenanceDate: null, flightsSinceLastMaintenance: 3 },
+  footprint: { airfields: [{ airfieldId: 105, name: 'Guide Airfield', flights: 3, totalDurationSeconds: 3725 }],
+    averageBatteryPacksPerFlight: 1, averageTakeoffsPerFlight: 4, averageLandingsPerFlight: 4 },
 }
 const flight = {
   id: 104, pilotId: 101, modelId: 102, airfieldId: 105, batteryIds: [103],
@@ -180,6 +209,8 @@ beforeEach(() => {
   mocks.route.query = {}
   mocks.role = 'ADMIN'
   mocks.getPilot.mockReset().mockResolvedValue(pilot)
+  mocks.pilotStatistics.mockReset().mockResolvedValue(pilotStatistics)
+  mocks.modelStatistics.mockReset().mockResolvedValue(modelStatistics)
   mocks.updatePilot.mockReset()
   mocks.addManager.mockReset()
   mocks.removeManager.mockReset()
@@ -310,6 +341,46 @@ describe('resource-detail-no-internal-ids', () => {
     const relatedWrapper = await renderDetail('pilots', 101)
     expect(relatedWrapper.findAll('.related-row').some((row) => row.text().includes('Unnamed model'))).toBe(true)
     expect(relatedWrapper.text()).not.toContain('Model #')
+  })
+
+  it('inserts Flight statistics immediately after the detail grid only for pilots and models', async () => {
+    for (const [kind, id, expectedLabel, expectedValue] of [
+      ['pilots', 101, 'Average duration', '20m 42s'],
+      ['models', 102, 'Average duration', '20m 42s'],
+    ] as const) {
+      const wrapper = await renderDetail(kind, id)
+      const grid = wrapper.get('.detail-grid')
+      const next = grid.element.nextElementSibling as HTMLElement | null
+      expect(next?.classList.contains('detail-statistics')).toBe(true)
+      expect(next?.querySelector('h2')?.textContent).toBe('Flight statistics')
+      expect(next?.querySelector('.detail-statistics-link')?.textContent).toBe('Open in Statistics')
+      expect(wrapper.text()).toContain('Recorded flights')
+      expect(wrapper.text()).toContain('Comments')
+      expect(wrapper.text()).toContain('Audit history')
+      expect(editButton(wrapper).exists()).toBe(true)
+      const statsCells = wrapper.findAll('.detail-statistics .statistics-cell')
+      expect(statsCells.length).toBeGreaterThan(0)
+      expect(statsCells.find((cell) => cell.get('span').text() === expectedLabel)?.get('strong').text())
+        .toBe(expectedValue)
+      expect(wrapper.findAll('.detail-grid .detail-cell')
+        .some((cell) => cell.text().includes('Flight statistics'))).toBe(false)
+      expect(wrapper.findAll('.detail-grid .statistics-cell')).toHaveLength(0)
+      expect(wrapper.text()).toContain(kind === 'pilots' ? 'Flight calendar heatmap' : 'Monthly flights')
+      expect(wrapper.text()).toContain('Monthly flight hours')
+      wrapper.unmount()
+    }
+    expect(mocks.pilotStatistics).toHaveBeenCalledWith(101)
+    expect(mocks.modelStatistics).toHaveBeenCalledWith(102)
+
+    for (const [kind, id] of [['airfields', 105], ['flights', 104], ['batteries', 103]] as const) {
+      const wrapper = await renderDetail(kind, id)
+      expect(wrapper.find('.detail-statistics').exists(), kind).toBe(false)
+      expect(wrapper.find('.detail-statistics-loading').exists(), kind).toBe(false)
+      expect(wrapper.text(), kind).not.toContain('Flight statistics')
+      wrapper.unmount()
+    }
+    expect(mocks.pilotStatistics).toHaveBeenCalledTimes(1)
+    expect(mocks.modelStatistics).toHaveBeenCalledTimes(1)
   })
 })
 

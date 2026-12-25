@@ -1,3 +1,7 @@
+springdoc:
+  model-converters:
+    java-nullable-property-customizer:
+      enabled: true
 spring:
   application:
     name: flightlog-backend

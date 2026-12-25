@@ -1,10 +1,11 @@
 package com.flightlog.backend.pilot;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import java.time.LocalDate;
 import java.util.List;
 
 @Schema(requiredProperties = {"id", "name", "description", "registration", "managerIds", "imageUrl",
-        "flightCount", "totalDurationSeconds"})
+        "flightCount", "totalDurationSeconds", "lastFlightDate"})
 public record PilotResponse(Long id, String name, @Schema(types = {"string", "null"}) String description,
         @Schema(types = {"string", "null"}) String registration, List<Long> managerIds, String imageUrl,
         @Schema(format = "int64", minimum = "0",
@@ -12,11 +13,16 @@ public record PilotResponse(Long id, String name, @Schema(types = {"string", "nu
         Long flightCount,
         @Schema(format = "int64", minimum = "0",
                 description = "Sum of durationSeconds across all recorded flights for this pilot; 0 when none exist.")
-        Long totalDurationSeconds) {
-    public static PilotResponse from(Pilot pilot, long flightCount, long totalDurationSeconds) {
+        Long totalDurationSeconds,
+        @Schema(types = {"string", "null"}, format = "date",
+                description = "UTC date of the latest recorded flight for this pilot, or null when the pilot has no "
+                        + "recorded flights.")
+        LocalDate lastFlightDate) {
+    public static PilotResponse from(Pilot pilot, long flightCount, long totalDurationSeconds,
+            LocalDate lastFlightDate) {
         List<Long> managerIds = pilot.getManagers().stream().map(manager -> manager.getId()).sorted().toList();
         return new PilotResponse(pilot.getId(), pilot.getName(), pilot.getDescription(), pilot.getRegistration(),
-                managerIds, imageUrl(pilot.getId()), flightCount, totalDurationSeconds);
+                managerIds, imageUrl(pilot.getId()), flightCount, totalDurationSeconds, lastFlightDate);
     }
 
     public static String imageUrl(Long pilotId) {

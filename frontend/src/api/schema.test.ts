@@ -444,6 +444,7 @@ describe('generated response contract types', () => {
         ['name', 'query', false], ['type', 'query', false], ['status', 'query', false],
         ['minSizeMm', 'query', false], ['maxSizeMm', 'query', false],
         ['minWeightGrams', 'query', false], ['maxWeightGrams', 'query', false],
+        ['sort', 'query', false], ['order', 'query', false],
       ])
     const parameters = new Map((operation?.parameters ?? []).map((parameter) => [parameter.name, parameter]))
     for (const name of parameters.keys()) {
@@ -488,6 +489,8 @@ describe('generated response contract types', () => {
       type?: 'PLANE' | 'HELICOPTER' | 'DRONE' | 'OTHER';
       status?: 'BUILDING' | 'READY' | 'MAINTENANCE_NEEDED' | 'CRASHED' | 'RETIRED';
       minSizeMm?: number; maxSizeMm?: number; minWeightGrams?: number; maxWeightGrams?: number;
+      sort?: 'flightCount' | 'totalDurationSeconds' | 'averageDurationSeconds' | 'usagePerPilot';
+      order?: 'asc' | 'desc';
     }>()
     expectTypeOf<ModelListQuery['name']>().toEqualTypeOf<string | undefined>()
     expectTypeOf<ModelListQuery['minWeightGrams']>().toEqualTypeOf<number | undefined>()
@@ -754,7 +757,12 @@ describe('generated response contract types', () => {
     expectTypeOf<PilotListOperation['responses']['200']['content']['application/json']>()
       .toEqualTypeOf<Schemas['PageResponsePilotResponse']>()
     expectTypeOf<NonNullable<PilotListOperation['parameters']['query']>>()
-      .toEqualTypeOf<{ page?: number; size?: number }>()
+      .toEqualTypeOf<{
+        page?: number
+        size?: number
+        sort?: 'flightCount' | 'totalDurationSeconds' | 'averageDurationSeconds' | 'lastFlightDate'
+        order?: 'asc' | 'desc'
+      }>()
 
     expectTypeOf<PilotCreateOperation['responses']['403']['content']['application/json']>()
       .toEqualTypeOf<Schemas['ApiErrorResponse']>()
@@ -777,6 +785,7 @@ describe('generated response contract types', () => {
     expectTypeOf<Schemas['PilotResponse']['imageUrl']>().toEqualTypeOf<string>()
     expectTypeOf<Schemas['PilotResponse']['flightCount']>().toEqualTypeOf<number>()
     expectTypeOf<Schemas['PilotResponse']['totalDurationSeconds']>().toEqualTypeOf<number>()
+    expectTypeOf<Schemas['PilotResponse']['lastFlightDate']>().toEqualTypeOf<string | null>()
   })
 
   it('marks paginated response fields as non-optional', () => {
@@ -1522,9 +1531,22 @@ describe('generated response contract types', () => {
     const validatePilot = validateComponent('PilotResponse')
     const pilot = {
       id: 1, name: 'Test pilot', description: null, registration: null, managerIds: [7],
-      imageUrl: '/api/pilots/1/image', flightCount: 0, totalDurationSeconds: 3725,
+      imageUrl: '/api/pilots/1/image', flightCount: 0, totalDurationSeconds: 3725, lastFlightDate: null,
     }
     expect(validatePilot(pilot)).toBe(true)
+    expect(validatePilot({ ...pilot, lastFlightDate: '2025-02-28' })).toBe(true)
+    expect(validatePilot({ ...pilot, lastFlightDate: '2025-02-30' })).toBe(false)
+    expect(validatePilot({ ...pilot, lastFlightDate: 20250228 })).toBe(false)
+    const { lastFlightDate: _omittedLastFlight, ...withoutLastFlight } = pilot
+    expect(validatePilot(withoutLastFlight)).toBe(false)
+    expect(Object.keys(openApi.components.schemas.PilotResponse.properties ?? {})).toEqual([
+      'id', 'name', 'description', 'registration', 'managerIds', 'imageUrl', 'flightCount',
+      'totalDurationSeconds', 'lastFlightDate',
+    ])
+    expect(openApi.components.schemas.PilotResponse.properties?.lastFlightDate).toMatchObject({
+      type: ['string', 'null'], format: 'date',
+      description: 'UTC date of the latest recorded flight for this pilot, or null when the pilot has no recorded flights.',
+    })
     const { imageUrl: _omitted, ...withoutImageUrl } = pilot
     expect(validatePilot(withoutImageUrl)).toBe(false)
     expect(validatePilot({ ...pilot, imageUrl: null })).toBe(false)
@@ -2147,6 +2169,321 @@ describe('generated response contract types', () => {
     expect(declaredTypes).toContain('export type FlightStatisticsResponse')
     expect(declaredTypes).toContain('export type FlightStatisticsQuery')
     const temporaryDirectory = mkdtempSync(path.join(os.tmpdir(), 'flightlog-statistics-schema-repeat-'))
+    try {
+      const output = path.join(temporaryDirectory, 'schema.d.ts')
+      execFileSync(process.execPath, [
+        'node_modules/openapi-typescript/bin/cli.js',
+        '../contracts/openapi.yaml',
+        '--default-non-nullable', 'false',
+        '-o', output,
+      ], { cwd: process.cwd(), stdio: 'pipe' })
+      expect(readFileSync(output, 'utf8')).toBe(tracked)
+    } finally {
+      rmSync(temporaryDirectory, { recursive: true, force: true })
+    }
+  })
+
+
+  it('validates pilot and model statistics schemas and tracked declarations', () => {
+    type PilotStats = Schemas['PilotStatisticsResponse']
+    type ModelStats = Schemas['ModelStatisticsResponse']
+    expectTypeOf<PilotStats['summary']['firstFlightDate']>().toEqualTypeOf<string | null>()
+    expectTypeOf<PilotStats['activity']['busiestDay']>()
+      .toEqualTypeOf<Schemas['FlightStatisticsDayResponse'] | null>()
+    expectTypeOf<PilotStats['footprint']['mostUsedModel']>()
+      .toEqualTypeOf<Schemas['FlightStatisticsRankingResponse'] | null>()
+    expectTypeOf<PilotStats['footprint']['mostUsedAirfield']>()
+      .toEqualTypeOf<Schemas['FlightStatisticsAirfieldRankingResponse'] | null>()
+    expectTypeOf<ModelStats['summary']['pilotFlights'][number]['name']>().toEqualTypeOf<string>()
+    expectTypeOf<ModelStats['activity']['lastMaintenanceDate']>().toEqualTypeOf<string | null>()
+    expectTypeOf<paths['/api/pilots/{id}/statistics']['get']['responses'][200]['content']['application/json']>()
+      .toEqualTypeOf<Schemas['PilotStatisticsResponse']>()
+    expectTypeOf<paths['/api/models/{id}/statistics']['get']['responses'][200]['content']['application/json']>()
+      .toEqualTypeOf<Schemas['ModelStatisticsResponse']>()
+    expectTypeOf<NonNullable<paths['/api/models']['get']['parameters']['query']>['sort']>()
+      .toEqualTypeOf<'flightCount' | 'totalDurationSeconds' | 'averageDurationSeconds' | 'usagePerPilot' | undefined>()
+    expectTypeOf<NonNullable<paths['/api/models']['get']['parameters']['query']>['order']>()
+      .toEqualTypeOf<'asc' | 'desc' | undefined>()
+
+    const schemas = openApi.components.schemas
+    const expectedProperties: Record<string, string[]> = {
+      PilotStatisticsResponse: ['summary', 'activity', 'footprint'],
+      PilotStatisticsSummaryResponse: ['averageDurationSeconds', 'firstFlightDate', 'lastFlightDate',
+        'currentYear', 'currentYearFlightCount'],
+      PilotStatisticsActivityResponse: ['monthly', 'daily', 'longestStreakDays', 'latestStreakDays', 'busiestDay'],
+      PilotStatisticsFootprintResponse: ['distinctModelCount', 'distinctAirfieldCount', 'mostUsedModel',
+        'mostUsedAirfield', 'totalTakeoffs', 'totalLandings'],
+      ModelStatisticsResponse: ['summary', 'activity', 'footprint'],
+      ModelStatisticsSummaryResponse: ['averageDurationSeconds', 'firstFlightDate', 'lastFlightDate',
+        'pilotFlights'],
+      ModelStatisticsActivityResponse: ['monthly', 'lastMaintenanceDate', 'flightsSinceLastMaintenance'],
+      ModelStatisticsFootprintResponse: ['airfields', 'averageBatteryPacksPerFlight', 'averageTakeoffsPerFlight',
+        'averageLandingsPerFlight'],
+      ModelStatisticsPilotFlightsResponse: ['pilotId', 'name', 'flights'],
+    }
+    const expectedNullable: Record<string, string[]> = {
+      PilotStatisticsSummaryResponse: ['firstFlightDate', 'lastFlightDate'],
+      PilotStatisticsActivityResponse: ['busiestDay'],
+      PilotStatisticsFootprintResponse: ['mostUsedModel', 'mostUsedAirfield'],
+      ModelStatisticsSummaryResponse: ['firstFlightDate', 'lastFlightDate'],
+      ModelStatisticsActivityResponse: ['lastMaintenanceDate'],
+      FlightStatisticsAirfieldRankingResponse: ['airfieldId', 'name'],
+    }
+    const nullableOf = (schema: Record<string, unknown>) => Object.entries(
+      (schema.properties ?? {}) as Record<string, Record<string, unknown>>,
+    ).filter(([, property]) => {
+      const typeNullable = Array.isArray(property.type) && property.type.includes('null')
+      const branchNullable = ['anyOf', 'oneOf'].some((key) => Array.isArray(property[key])
+        && (property[key] as Array<Record<string, unknown>>).some((branch) => branch.type === 'null'))
+      return typeNullable || branchNullable
+    }).map(([field]) => field).sort()
+    for (const [name, properties] of Object.entries(expectedProperties)) {
+      const schema = schemas[name]
+      expect(schema, name).toBeDefined()
+      expect(Object.keys(schema.properties ?? {}).sort(), name + ' properties')
+        .toEqual([...properties].sort())
+      expect([...(schema.required ?? [])].sort(), name + ' required').toEqual([...properties].sort())
+      expect(nullableOf(schema), name + ' nullable').toEqual([...(expectedNullable[name] ?? [])].sort())
+    }
+
+    const expectedIntegerFields: Array<[string, string, 'int32' | 'int64', number]> = [
+      ['PilotStatisticsSummaryResponse', 'averageDurationSeconds', 'int64', 0],
+      ['PilotStatisticsSummaryResponse', 'currentYear', 'int32', 1],
+      ['PilotStatisticsSummaryResponse', 'currentYearFlightCount', 'int64', 0],
+      ['PilotStatisticsActivityResponse', 'longestStreakDays', 'int32', 0],
+      ['PilotStatisticsActivityResponse', 'latestStreakDays', 'int32', 0],
+      ['PilotStatisticsFootprintResponse', 'distinctModelCount', 'int64', 0],
+      ['PilotStatisticsFootprintResponse', 'distinctAirfieldCount', 'int64', 0],
+      ['PilotStatisticsFootprintResponse', 'totalTakeoffs', 'int64', 0],
+      ['PilotStatisticsFootprintResponse', 'totalLandings', 'int64', 0],
+      ['ModelStatisticsSummaryResponse', 'averageDurationSeconds', 'int64', 0],
+      ['ModelStatisticsActivityResponse', 'flightsSinceLastMaintenance', 'int64', 0],
+      ['ModelStatisticsPilotFlightsResponse', 'flights', 'int64', 0],
+    ]
+    for (const [schemaName, field, format, minimum] of expectedIntegerFields) {
+      const property = schemas[schemaName].properties?.[field] as Record<string, unknown>
+      expect(property, `${schemaName}.${field}`).toMatchObject({ type: 'integer', format, minimum })
+      expect(property, `${schemaName}.${field}`).not.toHaveProperty('maximum')
+      expect(property, `${schemaName}.${field}`).not.toHaveProperty('nullable')
+    }
+    const pilotIdProperty = schemas.ModelStatisticsPilotFlightsResponse.properties?.pilotId as Record<string, unknown>
+    expect(pilotIdProperty).toMatchObject({ type: 'integer', format: 'int64' })
+    expect(pilotIdProperty).not.toHaveProperty('minimum')
+    expect(pilotIdProperty).not.toHaveProperty('maximum')
+    for (const field of ['averageBatteryPacksPerFlight', 'averageTakeoffsPerFlight', 'averageLandingsPerFlight']) {
+      const property = schemas.ModelStatisticsFootprintResponse.properties?.[field] as Record<string, unknown>
+      expect(property).toMatchObject({ type: 'number', minimum: 0 })
+      expect(property).not.toHaveProperty('format')
+      expect(property).not.toHaveProperty('maximum')
+      expect(property).not.toHaveProperty('nullable')
+    }
+    for (const field of ['firstFlightDate', 'lastFlightDate']) {
+      expect(schemas.PilotStatisticsSummaryResponse.properties?.[field]).toMatchObject({
+        type: ['string', 'null'], format: 'date',
+      })
+      expect(schemas.ModelStatisticsSummaryResponse.properties?.[field]).toMatchObject({
+        type: ['string', 'null'], format: 'date',
+      })
+    }
+    expect(schemas.ModelStatisticsActivityResponse.properties?.lastMaintenanceDate).toMatchObject({
+      type: ['string', 'null'], format: 'date',
+    })
+
+    const refs: Array<[string, string, string]> = [
+      ['PilotStatisticsResponse', 'summary', '#/components/schemas/PilotStatisticsSummaryResponse'],
+      ['PilotStatisticsResponse', 'activity', '#/components/schemas/PilotStatisticsActivityResponse'],
+      ['PilotStatisticsResponse', 'footprint', '#/components/schemas/PilotStatisticsFootprintResponse'],
+      ['PilotStatisticsActivityResponse', 'monthly', '#/components/schemas/FlightStatisticsMonthResponse'],
+      ['PilotStatisticsActivityResponse', 'daily', '#/components/schemas/FlightStatisticsDayResponse'],
+      ['ModelStatisticsResponse', 'summary', '#/components/schemas/ModelStatisticsSummaryResponse'],
+      ['ModelStatisticsResponse', 'activity', '#/components/schemas/ModelStatisticsActivityResponse'],
+      ['ModelStatisticsResponse', 'footprint', '#/components/schemas/ModelStatisticsFootprintResponse'],
+      ['ModelStatisticsSummaryResponse', 'pilotFlights',
+        '#/components/schemas/ModelStatisticsPilotFlightsResponse'],
+      ['ModelStatisticsActivityResponse', 'monthly', '#/components/schemas/FlightStatisticsMonthResponse'],
+      ['ModelStatisticsFootprintResponse', 'airfields',
+        '#/components/schemas/FlightStatisticsAirfieldRankingResponse'],
+    ]
+    for (const [schemaName, field, reference] of refs) {
+      const property = schemas[schemaName].properties?.[field] as Record<string, unknown>
+      expect(property, `${schemaName}.${field}`).not.toHaveProperty('properties')
+      if (property.type === 'array') {
+        expect((property.items as Record<string, unknown>).$ref, `${schemaName}.${field} items`).toBe(reference)
+      } else {
+        expect(property.$ref, `${schemaName}.${field} ref`).toBe(reference)
+      }
+    }
+    const nullableObjectProperties: Array<[string, string, string]> = [
+      ['PilotStatisticsActivityResponse', 'busiestDay', '#/components/schemas/FlightStatisticsDayResponse'],
+      ['PilotStatisticsFootprintResponse', 'mostUsedModel', '#/components/schemas/FlightStatisticsRankingResponse'],
+      ['PilotStatisticsFootprintResponse', 'mostUsedAirfield',
+        '#/components/schemas/FlightStatisticsAirfieldRankingResponse'],
+    ]
+    for (const [schemaName, field, reference] of nullableObjectProperties) {
+      const property = schemas[schemaName].properties?.[field] as Record<string, unknown>
+      const branches = property.oneOf as Array<Record<string, unknown>> | undefined
+      expect(Object.keys(property).sort(), `${schemaName}.${field} nullable oneOf keys`)
+        .toEqual(['description', 'oneOf'])
+      expect(Array.isArray(branches) && branches.length, `${schemaName}.${field} nullable oneOf`).toBe(2)
+      expect(branches?.[0], `${schemaName}.${field} nullable ref branch`).toEqual({ $ref: reference })
+      expect(branches?.[1], `${schemaName}.${field} nullable null branch`).toEqual({ type: 'null' })
+      expect(property, `${schemaName}.${field} nullable oneOf shape`).not.toHaveProperty('$ref')
+      expect(property, `${schemaName}.${field} nullable oneOf shape`).not.toHaveProperty('type')
+      expect(property, `${schemaName}.${field} nullable oneOf shape`).not.toHaveProperty('properties')
+      expect(property, `${schemaName}.${field} nullable oneOf shape`).not.toHaveProperty('required')
+      expect(property, `${schemaName}.${field} nullable oneOf shape`).not.toHaveProperty('anyOf')
+    }
+
+    const month = { year: 2025, month: 1, flights: 1, totalDurationSeconds: 60 }
+    const day = { date: '2025-01-01', flights: 1 }
+    const period = { key: 'monday', flights: 1, totalDurationSeconds: 60 }
+    const ranking = { id: 2, name: 'Model', flights: 1, totalDurationSeconds: 60 }
+    const airfield = { airfieldId: 3, name: 'Field', flights: 1, totalDurationSeconds: 60 }
+    const hiddenAirfield = { airfieldId: null, name: null, flights: 1, totalDurationSeconds: 60 }
+    const pilotFlight = { pilotId: 1, name: 'Pilot', flights: 1 }
+    const baseInstances: Record<string, Record<string, unknown>> = {
+      PilotStatisticsResponse: {
+        summary: { averageDurationSeconds: 60, firstFlightDate: '2025-01-01', lastFlightDate: '2025-01-01',
+          currentYear: 2026, currentYearFlightCount: 0 },
+        activity: { monthly: [month], daily: [day], longestStreakDays: 1, latestStreakDays: 1, busiestDay: day },
+        footprint: { distinctModelCount: 1, distinctAirfieldCount: 1, mostUsedModel: ranking,
+          mostUsedAirfield: airfield, totalTakeoffs: 1, totalLandings: 1 },
+      },
+      PilotStatisticsSummaryResponse: {
+        averageDurationSeconds: 60, firstFlightDate: '2025-01-01', lastFlightDate: '2025-01-01',
+        currentYear: 2026, currentYearFlightCount: 0,
+      },
+      PilotStatisticsActivityResponse: {
+        monthly: [month], daily: [day], longestStreakDays: 1, latestStreakDays: 1, busiestDay: day,
+      },
+      PilotStatisticsFootprintResponse: {
+        distinctModelCount: 1, distinctAirfieldCount: 1, mostUsedModel: ranking, mostUsedAirfield: airfield,
+        totalTakeoffs: 1, totalLandings: 1,
+      },
+      ModelStatisticsResponse: {
+        summary: { averageDurationSeconds: 60, firstFlightDate: '2025-01-01', lastFlightDate: '2025-01-01',
+          pilotFlights: [pilotFlight] },
+        activity: { monthly: [month], lastMaintenanceDate: '2025-01-01', flightsSinceLastMaintenance: 1 },
+        footprint: { airfields: [airfield, hiddenAirfield], averageBatteryPacksPerFlight: 1.25,
+          averageTakeoffsPerFlight: 1, averageLandingsPerFlight: 1 },
+      },
+      ModelStatisticsSummaryResponse: {
+        averageDurationSeconds: 60, firstFlightDate: '2025-01-01', lastFlightDate: '2025-01-01',
+        pilotFlights: [pilotFlight],
+      },
+      ModelStatisticsActivityResponse: {
+        monthly: [month], lastMaintenanceDate: '2025-01-01', flightsSinceLastMaintenance: 1,
+      },
+      ModelStatisticsFootprintResponse: {
+        airfields: [airfield, hiddenAirfield], averageBatteryPacksPerFlight: 1.25,
+        averageTakeoffsPerFlight: 1, averageLandingsPerFlight: 1,
+      },
+      ModelStatisticsPilotFlightsResponse: pilotFlight,
+      FlightStatisticsMonthResponse: month,
+      FlightStatisticsDayResponse: day,
+      FlightStatisticsRankingResponse: ranking,
+      FlightStatisticsAirfieldRankingResponse: airfield,
+      FlightStatisticsPeriodResponse: period,
+    }
+    for (const [name, base] of Object.entries(baseInstances)) {
+      const validate = validateComponent(name)
+      expect(validate(base), `${name} valid`).toBe(true)
+      for (const field of expectedProperties[name] ?? Object.keys(base)) {
+        const missing = { ...base }
+        delete missing[field]
+        expect(validate(missing), `${name} missing ${field}`).toBe(false)
+        const nulled = { ...base, [field]: null }
+        const nullable = (expectedNullable[name] ?? []).includes(field)
+        expect(validate(nulled), `${name} null ${field}`).toBe(nullable)
+      }
+    }
+    const validatePilotStats = validateComponent('PilotStatisticsResponse')
+    const validateModelStats = validateComponent('ModelStatisticsResponse')
+    const zeroPilot = {
+      summary: { averageDurationSeconds: 0, firstFlightDate: null, lastFlightDate: null,
+        currentYear: 2026, currentYearFlightCount: 0 },
+      activity: { monthly: [], daily: [], longestStreakDays: 0, latestStreakDays: 0, busiestDay: null },
+      footprint: { distinctModelCount: 0, distinctAirfieldCount: 0, mostUsedModel: null, mostUsedAirfield: null,
+        totalTakeoffs: 0, totalLandings: 0 },
+    }
+    expect(validatePilotStats(zeroPilot), 'zero pilot statistics').toBe(true)
+    const zeroModel = {
+      summary: { averageDurationSeconds: 0, firstFlightDate: null, lastFlightDate: null,
+        pilotFlights: [{ pilotId: 1, name: 'Pilot', flights: 0 }] },
+      activity: { monthly: [], lastMaintenanceDate: null, flightsSinceLastMaintenance: 0 },
+      footprint: { airfields: [], averageBatteryPacksPerFlight: 0, averageTakeoffsPerFlight: 0,
+        averageLandingsPerFlight: 0 },
+    }
+    expect(validateModelStats(zeroModel), 'zero model statistics').toBe(true)
+    expect(validateModelStats({ ...zeroModel, footprint: { ...zeroModel.footprint, airfields: [hiddenAirfield] } }),
+      'hidden airfield statistics').toBe(true)
+
+    const pilotInvalid: Array<[string, unknown]> = [
+      ['negative average duration', { ...baseInstances.PilotStatisticsResponse,
+        summary: { ...baseInstances.PilotStatisticsSummaryResponse, averageDurationSeconds: -1 } }],
+      ['fractional average duration', { ...baseInstances.PilotStatisticsResponse,
+        summary: { ...baseInstances.PilotStatisticsSummaryResponse, averageDurationSeconds: 1.5 } }],
+      ['invalid first date', { ...baseInstances.PilotStatisticsResponse,
+        summary: { ...baseInstances.PilotStatisticsSummaryResponse, firstFlightDate: '2025-02-30' } }],
+      ['wrong date format', { ...baseInstances.PilotStatisticsResponse,
+        summary: { ...baseInstances.PilotStatisticsSummaryResponse, firstFlightDate: '01/01/2025' } }],
+      ['zero currentYear', { ...baseInstances.PilotStatisticsResponse,
+        summary: { ...baseInstances.PilotStatisticsSummaryResponse, currentYear: 0 } }],
+      ['fractional currentYear', { ...baseInstances.PilotStatisticsResponse,
+        summary: { ...baseInstances.PilotStatisticsSummaryResponse, currentYear: 2026.5 } }],
+      ['missing summary', { ...baseInstances.PilotStatisticsResponse, summary: undefined }],
+      ['negative streak', { ...baseInstances.PilotStatisticsResponse,
+        activity: { ...baseInstances.PilotStatisticsActivityResponse, longestStreakDays: -1 } }],
+      ['negative distinct models', { ...baseInstances.PilotStatisticsResponse,
+        footprint: { ...baseInstances.PilotStatisticsFootprintResponse, distinctModelCount: -1 } }],
+      ['negative total takeoffs', { ...baseInstances.PilotStatisticsResponse,
+        footprint: { ...baseInstances.PilotStatisticsFootprintResponse, totalTakeoffs: -1 } }],
+      ['invalid busiest day', { ...baseInstances.PilotStatisticsResponse,
+        activity: { ...baseInstances.PilotStatisticsActivityResponse,
+          busiestDay: { date: '2025-13-01', flights: 1 } } }],
+    ]
+    for (const [label, candidate] of pilotInvalid) {
+      expect(validatePilotStats(candidate), label).toBe(false)
+    }
+    const modelInvalid: Array<[string, unknown]> = [
+      ['negative flights since maintenance', { ...baseInstances.ModelStatisticsResponse,
+        activity: { ...baseInstances.ModelStatisticsActivityResponse, flightsSinceLastMaintenance: -1 } }],
+      ['invalid maintenance date', { ...baseInstances.ModelStatisticsResponse,
+        activity: { ...baseInstances.ModelStatisticsActivityResponse, lastMaintenanceDate: 'not-a-date' } }],
+      ['negative battery ratio', { ...baseInstances.ModelStatisticsResponse,
+        footprint: { ...baseInstances.ModelStatisticsFootprintResponse, averageBatteryPacksPerFlight: -0.01 } }],
+      ['string takeoff ratio', { ...baseInstances.ModelStatisticsResponse,
+        footprint: { ...baseInstances.ModelStatisticsFootprintResponse, averageTakeoffsPerFlight: '1' } }],
+      ['negative pilot flights', { ...baseInstances.ModelStatisticsResponse,
+        summary: { ...baseInstances.ModelStatisticsSummaryResponse,
+          pilotFlights: [{ ...pilotFlight, flights: -1 }] } }],
+      ['null pilot flight name', { ...baseInstances.ModelStatisticsResponse,
+        summary: { ...baseInstances.ModelStatisticsSummaryResponse,
+          pilotFlights: [{ ...pilotFlight, name: null }] } }],
+      ['wrong airfield shape', { ...baseInstances.ModelStatisticsResponse,
+        footprint: { ...baseInstances.ModelStatisticsFootprintResponse,
+          airfields: [{ airfieldId: '3', name: 'Field', flights: 1, totalDurationSeconds: 60 }] } }],
+      ['missing footprint', { ...baseInstances.ModelStatisticsResponse, footprint: undefined }],
+    ]
+    for (const [label, candidate] of modelInvalid) {
+      expect(validateModelStats(candidate), label).toBe(false)
+    }
+
+    const tracked = readFileSync(path.resolve(process.cwd(), 'src/api/schema.d.ts'), 'utf8')
+    for (const name of [...Object.keys(expectedProperties), 'FlightStatisticsMonthResponse',
+      'FlightStatisticsDayResponse', 'FlightStatisticsRankingResponse',
+      'FlightStatisticsAirfieldRankingResponse']) {
+      expect(tracked, name).toContain(`${name}: {`)
+    }
+    expect(tracked).toContain('"/api/pilots/{id}/statistics"')
+    expect(tracked).toContain('"/api/models/{id}/statistics"')
+    expect(tracked).toContain('getPilotStatistics:')
+    expect(tracked).toContain('getModelStatistics:')
+    expect(tracked).toContain('lastFlightDate: string | null;')
+    expect(tracked).toContain('sort?: "flightCount" | "totalDurationSeconds" | "averageDurationSeconds" | "lastFlightDate";')
+    expect(tracked).toContain('sort?: "flightCount" | "totalDurationSeconds" | "averageDurationSeconds" | "usagePerPilot";')
+    expect(tracked).toContain('order?: "asc" | "desc";')
+    const temporaryDirectory = mkdtempSync(path.join(os.tmpdir(), 'flightlog-pilot-model-statistics-schema-repeat-'))
     try {
       const output = path.join(temporaryDirectory, 'schema.d.ts')
       execFileSync(process.execPath, [
