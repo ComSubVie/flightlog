@@ -4894,12 +4894,12 @@ function check(runArg) {
     );
     if (nonMarkdown.some((p) => p.startsWith("backend/"))) {
       commands.push(
-        { name: "backend-test", cwd: "backend", argv: ["./gradlew", "test"] },
         {
           name: "backend-checkstyle",
           cwd: "backend",
           argv: ["./gradlew", "checkstyleMain"],
         },
+        { name: "backend-test", cwd: "backend", argv: ["./gradlew", "test"] },
       );
     }
     if (nonMarkdown.some((p) => p.startsWith("frontend/"))) {

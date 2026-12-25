@@ -95,7 +95,7 @@ node harness/scripts/run-ticket.mjs check harness/runs/<ticket-id>-<timestamp>
 node harness/scripts/run-ticket.mjs commit harness/runs/<ticket-id>-<timestamp> "Correct the README command"
 ```
 
-Run `check` after implementation and before `commit`. The command runs scope checks, declared profile checks in their listed order before the automatic module checks, Markdown formatting, and whitespace checks. Backend changes require tests and Checkstyle. Frontend changes require typechecking, tests, and a production build. Documentation-only and harness-only changes do not require unrelated application builds.
+Run `check` after implementation and before `commit`. The command runs scope checks, declared profile checks in their listed order before the automatic module checks, Markdown formatting, and whitespace checks. Backend changes require Checkstyle before the tests. Frontend changes require typechecking, tests, and a production build. Documentation-only and harness-only changes do not require unrelated application builds.
 
 The tool retains command arguments, working directories, exit statuses, and output in the run folder. A failed command returns a nonzero status. A new check attempt cannot reuse an earlier success after failure or changed repository inputs. These freshness rules do not implement cross-run result caching. They do not prove that arbitrary external services or ignored inputs remain unchanged. For full-lane artifacts, cite this retained output as described in [Canonical command evidence](#canonical-command-evidence).
 

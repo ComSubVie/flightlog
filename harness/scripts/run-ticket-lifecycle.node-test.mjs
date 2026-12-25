@@ -494,10 +494,10 @@ test("scope spill, untracked files and staged changes fail check; deletions are 
   const logs = fs
     .readdirSync(path.join(fx, run, `check-${state(fx, run).check.attempt}`))
     .sort();
-  assert.ok(
-    logs.some((l) => l.includes("backend-test")) &&
-      logs.some((l) => l.includes("backend-checkstyle")),
-  );
+  const checkstyleLog = logs.find((l) => l.includes("backend-checkstyle"));
+  const testLog = logs.find((l) => l.includes("backend-test"));
+  assert.ok(checkstyleLog && testLog);
+  assert.ok(checkstyleLog < testLog);
   assert.ok(logs.some((l) => l.includes("format-markdown")));
   ok(cli(fx, "commit", run, "Remove Old and edit README"));
   assert.notEqual(

@@ -53,7 +53,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Bug-T25](tickets/done/Bug-T25.md) | done | Include model and pilot names in flight-import association errors | 2026-12-24 | 6968184 |
 | [Bug-T26](tickets/done/Bug-T26.md) | done | Name the battery and actual pilot in flight-import battery errors | 2026-12-24 | 7093073 |
 | [Bug-T27](tickets/done/Bug-T27.md) | done | Report all flight-import association mismatches in one response | 2026-12-24 | 12124211 |
-| [Bug-T28](tickets/done/Bug-T28.md) | done | Deduplicate and group flight-import association mismatches in the combined message | 2026-12-24 |  |
+| [Bug-T28](tickets/done/Bug-T28.md) | done | Deduplicate and group flight-import association mismatches in the combined message | 2026-12-24 | 9932899 |
 
 ### Development
 
@@ -154,9 +154,9 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Feature-T41](tickets/done/Feature-T41.md) | done | Add a retired model status | 2026-12-23 | 24919137 |
 | [Feature-T42](tickets/done/Feature-T42.md) | done | Search and filter the models register | 2026-12-23 | 82104260 |
 | [Feature-T43](tickets/done/Feature-T43.md) | done | Show model summary badges in the detail header | 2026-12-23 | 28543847 |
-| [Feature-T44](tickets/done/Feature-T44.md) | done | Show flight counts and total flight time for pilots and models | 2026-12-24 |  |
-| [Feature-T45](tickets/done/Feature-T45.md) | done | Add the flight statistics page, API, filters, and dashboard statistics | 2026-12-24 |  |
-| [Feature-T46](tickets/done/Feature-T46.md) | done | Show pilot and model flight statistics and sort pilot and model registers | 2026-12-25 |  |
+| [Feature-T44](tickets/done/Feature-T44.md) | done | Show flight counts and total flight time for pilots and models | 2026-12-24 | 36300422 |
+| [Feature-T45](tickets/done/Feature-T45.md) | done | Add the flight statistics page, API, filters, and dashboard statistics | 2026-12-24 | 69919651 |
+| [Feature-T46](tickets/done/Feature-T46.md) | done | Show pilot and model flight statistics and sort pilot and model registers | 2026-12-25 | 219063270 |
 
 ### Optimizations
 
@@ -249,9 +249,9 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 
 | Group         | Recorded tickets | Tokens     |
 | ------------- | ---------------- | ---------- |
-| Bugs          | 11               | 165093737  |
+| Bugs          | 12               | 175026636  |
 | Development   | 18               | 315310589  |
-| Features      | 16               | 1130354502 |
+| Features      | 19               | 1455637845 |
 | Optimizations | 3                | 52345683   |
 | Agents        | 31               | 491240229  |
-| Total         | 79               | 2154344740 |
+| Total         | 83               | 2489560982 |

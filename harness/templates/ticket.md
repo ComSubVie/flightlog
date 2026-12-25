@@ -98,6 +98,9 @@ Durable automated tests:
 - For API contract work that changes parameter shapes, durable assertions verify each parameter's name, location, explicit `required` boolean, and format.
 - For operation-specific error-documentation work, inventory concrete per-operation error sources, including shared exception mappings and persistence constraints, and assert each operation with a distinct error path. Do not require induced race tests or blanket standard statuses.
 - For API compatibility work involving persisted legacy data, test reading a persisted legacy record through the public API and distinguish that from rejecting an invalid new request.
+- When `Scope and contract` says one failure condition wins over another, name a durable test that submits input failing both conditions and asserts the winning message and status. Keep it to precedence rules the ticket states; do not require a matrix over every condition pair or new tooling.
+- When a message named in the contract must use a resolved record field instead of a request input column, name a durable test that sets the input column to different text and then asserts the resolved value, once for each message the ticket ties to resolved values. Limit this to messages the contract already says use resolved values; it requires no fixture change for other tests.
+- When a contract groups repeated values into one entry and requires a unique list of source locations, and the input can produce the same exact grouped value twice in one source row, name a durable fixture that does that and an assertion proving the grouped value appears once and the source row appears once in its list. Keep this limited to contracts that already require deduplication and unique source lists; do not add cases where one row cannot produce the same exact value twice, and do not prescribe a new test framework.
 
 Standard project checks (retain only those that apply):
 
