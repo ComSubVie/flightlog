@@ -2233,8 +2233,8 @@ describe('generated response contract types', () => {
       (schema.properties ?? {}) as Record<string, Record<string, unknown>>,
     ).filter(([, property]) => {
       const typeNullable = Array.isArray(property.type) && property.type.includes('null')
-      const branchNullable = Array.isArray(property.anyOf)
-        && (property.anyOf as Array<Record<string, unknown>>).some((branch) => branch.type === 'null')
+      const branchNullable = ['anyOf', 'oneOf'].some((key) => Array.isArray(property[key])
+        && (property[key] as Array<Record<string, unknown>>).some((branch) => branch.type === 'null'))
       return typeNullable || branchNullable
     }).map(([field]) => field).sort()
     for (const [name, properties] of Object.entries(expectedProperties)) {
@@ -2314,21 +2314,24 @@ describe('generated response contract types', () => {
       }
     }
     const nullableObjectProperties: Array<[string, string, string]> = [
-      ['PilotStatisticsActivityResponse', 'busiestDay', 'FlightStatisticsDayResponse'],
-      ['PilotStatisticsFootprintResponse', 'mostUsedModel', 'FlightStatisticsRankingResponse'],
-      ['PilotStatisticsFootprintResponse', 'mostUsedAirfield', 'FlightStatisticsAirfieldRankingResponse'],
+      ['PilotStatisticsActivityResponse', 'busiestDay', '#/components/schemas/FlightStatisticsDayResponse'],
+      ['PilotStatisticsFootprintResponse', 'mostUsedModel', '#/components/schemas/FlightStatisticsRankingResponse'],
+      ['PilotStatisticsFootprintResponse', 'mostUsedAirfield',
+        '#/components/schemas/FlightStatisticsAirfieldRankingResponse'],
     ]
-    for (const [schemaName, field, referencedName] of nullableObjectProperties) {
+    for (const [schemaName, field, reference] of nullableObjectProperties) {
       const property = schemas[schemaName].properties?.[field] as Record<string, unknown>
-      const referenced = schemas[referencedName]
-      expect(property, `${schemaName}.${field} nullable inline shape`).toMatchObject({
-        type: ['object', 'null'],
-        properties: referenced.properties,
-        required: referenced.required,
-      })
-      expect(property, `${schemaName}.${field} nullable inline shape`).not.toHaveProperty('$ref')
-      expect(property, `${schemaName}.${field} nullable inline shape`).not.toHaveProperty('anyOf')
-      expect(property, `${schemaName}.${field} nullable inline shape`).not.toHaveProperty('oneOf')
+      const branches = property.oneOf as Array<Record<string, unknown>> | undefined
+      expect(Object.keys(property).sort(), `${schemaName}.${field} nullable oneOf keys`)
+        .toEqual(['description', 'oneOf'])
+      expect(Array.isArray(branches) && branches.length, `${schemaName}.${field} nullable oneOf`).toBe(2)
+      expect(branches?.[0], `${schemaName}.${field} nullable ref branch`).toEqual({ $ref: reference })
+      expect(branches?.[1], `${schemaName}.${field} nullable null branch`).toEqual({ type: 'null' })
+      expect(property, `${schemaName}.${field} nullable oneOf shape`).not.toHaveProperty('$ref')
+      expect(property, `${schemaName}.${field} nullable oneOf shape`).not.toHaveProperty('type')
+      expect(property, `${schemaName}.${field} nullable oneOf shape`).not.toHaveProperty('properties')
+      expect(property, `${schemaName}.${field} nullable oneOf shape`).not.toHaveProperty('required')
+      expect(property, `${schemaName}.${field} nullable oneOf shape`).not.toHaveProperty('anyOf')
     }
 
     const month = { year: 2025, month: 1, flights: 1, totalDurationSeconds: 60 }

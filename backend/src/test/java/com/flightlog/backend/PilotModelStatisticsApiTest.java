@@ -833,19 +833,23 @@ class PilotModelStatisticsApiTest {
     private void assertNullableObjectProperty(JsonNode schemas, JsonNode property, String referencedSchema,
             String description) {
         assertTrue(property.isObject(), "nullable object property must be an object schema");
-        assertEquals(List.of("object", "null"), textList(property.path("type"), "nullable object types"),
-                "nullable object types");
+        assertEquals(Set.of("description", "oneOf"), fieldNames(property), "nullable object property keys");
         assertFalse(property.has("$ref"), "nullable object property must not keep a sibling ref");
-        assertFalse(property.has("oneOf"), "nullable object property must not use oneOf");
+        assertFalse(property.has("type"), "nullable object property must not set a type sibling");
+        assertFalse(property.has("properties"), "nullable object property must not inline properties");
+        assertFalse(property.has("required"), "nullable object property must not inline required properties");
         assertFalse(property.has("anyOf"), "nullable object property must not use anyOf");
         assertEquals(description, property.path("description").asText(), "nullable object description");
-        JsonNode referenced = schemas.path(referencedSchema);
-        assertTrue(referenced.isObject(), referencedSchema + " schema must exist");
-        assertEquals(textSet(referenced.path("required"), referencedSchema + " required"),
-                textSet(property.path("required"), "nullable object required"), "nullable object required");
-        assertEquals(fieldNames(referenced.path("properties")), fieldNames(property.path("properties")),
-                "nullable object inline properties");
-        assertEquals(referenced.path("properties"), property.path("properties"), "nullable object inline shape");
+        JsonNode branches = property.path("oneOf");
+        assertTrue(branches.isArray() && branches.size() == 2, "nullable object property oneOf");
+        assertTrue(branches.path(0).isObject(), "nullable object ref branch must be an object schema");
+        assertEquals(Set.of("$ref"), fieldNames(branches.path(0)), "nullable object ref branch keys");
+        assertEquals("#/components/schemas/" + referencedSchema,
+                branches.path(0).path("$ref").asText(), "nullable object ref");
+        assertTrue(branches.path(1).isObject(), "nullable object null branch must be an object schema");
+        assertEquals(Set.of("type"), fieldNames(branches.path(1)), "nullable object null branch keys");
+        assertEquals("null", branches.path(1).path("type").asText(), "nullable object null branch type");
+        assertTrue(schemas.path(referencedSchema).isObject(), referencedSchema + " schema must exist");
     }
 
     private void assertPilotFlights(JsonNode entry, long pilotId, String name, long flights, String label) {

@@ -1632,18 +1632,7 @@ export interface components {
              */
             latestStreakDays: number;
             /** @description UTC date with the most recorded flights for this pilot, choosing the earliest date on a tie; null when the pilot has no recorded flights. */
-            busiestDay: {
-                /**
-                 * Format: date
-                 * @description UTC calendar date in YYYY-MM-DD format for this timeline bucket.
-                 */
-                date: string;
-                /**
-                 * Format: int64
-                 * @description Number of matching flights taking off on this UTC date; 0 for days without flights.
-                 */
-                flights: number;
-            } | null;
+            busiestDay: components["schemas"]["FlightStatisticsDayResponse"] | null;
         };
         PilotStatisticsFootprintResponse: {
             /**
@@ -1657,45 +1646,9 @@ export interface components {
              */
             distinctAirfieldCount: number;
             /** @description Model with the most recorded flights for this pilot, ties broken by totalDurationSeconds descending and model ID ascending; null when the pilot has no recorded flights. */
-            mostUsedModel: {
-                /**
-                 * Format: int64
-                 * @description Pilot or model record ID.
-                 */
-                id: number;
-                /** @description Pilot or model name. */
-                name: string;
-                /**
-                 * Format: int64
-                 * @description Number of matching flights for this pilot or model; at least 1.
-                 */
-                flights: number;
-                /**
-                 * Format: int64
-                 * @description Sum of durationSeconds in seconds for this pilot or model's matching flights; 0 when all matching flights have 0 duration.
-                 */
-                totalDurationSeconds: number;
-            } | null;
+            mostUsedModel: components["schemas"]["FlightStatisticsRankingResponse"] | null;
             /** @description Most-used airfield for this pilot, with unreadable airfields combined into one hidden entry that has null airfieldId and name and sorts last on ties; ties broken by totalDurationSeconds descending and readable airfield ID ascending; null when the pilot has no recorded flights. */
-            mostUsedAirfield: {
-                /**
-                 * Format: int64
-                 * @description Readable airfield ID; null only for the combined hidden-airfield entry.
-                 */
-                airfieldId: number | null;
-                /** @description Readable airfield name; null only for the combined hidden-airfield entry. */
-                name: string | null;
-                /**
-                 * Format: int64
-                 * @description Number of matching flights at this airfield, or at every unreadable airfield for the hidden entry; at least 1.
-                 */
-                flights: number;
-                /**
-                 * Format: int64
-                 * @description Sum of durationSeconds in seconds for matching flights at this airfield, or at every unreadable airfield for the hidden entry.
-                 */
-                totalDurationSeconds: number;
-            } | null;
+            mostUsedAirfield: components["schemas"]["FlightStatisticsAirfieldRankingResponse"] | null;
             /**
              * Format: int64
              * @description Sum of takeoffLandingCount over this pilot's recorded flights; 0 when none.

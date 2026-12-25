@@ -3,6 +3,7 @@ package com.flightlog.backend.pilot;
 import com.flightlog.backend.flight.FlightStatisticsAirfieldRankingResponse;
 import com.flightlog.backend.flight.FlightStatisticsRankingResponse;
 import io.swagger.v3.oas.annotations.media.Schema;
+import org.jspecify.annotations.Nullable;
 
 @Schema(requiredProperties = {"distinctModelCount", "distinctAirfieldCount", "mostUsedModel",
         "mostUsedAirfield", "totalTakeoffs", "totalLandings"})
@@ -15,16 +16,18 @@ public record PilotStatisticsFootprintResponse(
                         + "combined hidden entry when any recorded flight uses an airfield the caller cannot read; "
                         + "0 when none.")
         Long distinctAirfieldCount,
-        @Schema(types = {"object", "null"}, schemaResolution = Schema.SchemaResolution.INLINE,
+        @Schema(types = {"object", "null"},
                 description = "Model with the most recorded flights for this pilot, ties broken by "
                         + "totalDurationSeconds descending and model ID ascending; null when the pilot has no "
                         + "recorded flights.")
+        @Nullable
         FlightStatisticsRankingResponse mostUsedModel,
-        @Schema(types = {"object", "null"}, schemaResolution = Schema.SchemaResolution.INLINE,
+        @Schema(types = {"object", "null"},
                 description = "Most-used airfield for this pilot, with unreadable airfields combined into one hidden "
                         + "entry that has null airfieldId and name and sorts last on ties; ties broken by "
                         + "totalDurationSeconds descending and readable airfield ID ascending; null when the pilot "
                         + "has no recorded flights.")
+        @Nullable
         FlightStatisticsAirfieldRankingResponse mostUsedAirfield,
         @Schema(format = "int64", minimum = "0",
                 description = "Sum of takeoffLandingCount over this pilot's recorded flights; 0 when none.")

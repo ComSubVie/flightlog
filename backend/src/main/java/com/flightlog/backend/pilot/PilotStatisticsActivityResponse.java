@@ -4,6 +4,7 @@ import com.flightlog.backend.flight.FlightStatisticsDayResponse;
 import com.flightlog.backend.flight.FlightStatisticsMonthResponse;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 @Schema(requiredProperties = {"monthly", "daily", "longestStreakDays", "latestStreakDays", "busiestDay"})
 public record PilotStatisticsActivityResponse(
@@ -23,8 +24,9 @@ public record PilotStatisticsActivityResponse(
                 description = "Length of the consecutive-day run ending on the last recorded flight date for this "
                         + "pilot; 0 when the pilot has no recorded flights.")
         Integer latestStreakDays,
-        @Schema(types = {"object", "null"}, schemaResolution = Schema.SchemaResolution.INLINE,
+        @Schema(types = {"object", "null"},
                 description = "UTC date with the most recorded flights for this pilot, choosing the earliest date on "
                         + "a tie; null when the pilot has no recorded flights.")
+        @Nullable
         FlightStatisticsDayResponse busiestDay) {
 }
