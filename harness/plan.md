@@ -156,7 +156,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Feature-T43](tickets/done/Feature-T43.md) | done | Show model summary badges in the detail header | 2026-12-23 | 28543847 |
 | [Feature-T44](tickets/done/Feature-T44.md) | done | Show flight counts and total flight time for pilots and models | 2026-12-24 |  |
 | [Feature-T45](tickets/done/Feature-T45.md) | done | Add the flight statistics page, API, filters, and dashboard statistics | 2026-12-24 |  |
-| [Feature-T46](tickets/Feature-T46.md) | to-do | Show pilot and model flight statistics and sort pilot and model registers |  |  |
+| [Feature-T46](tickets/Feature-T46.md) | awaiting-human | Show pilot and model flight statistics and sort pilot and model registers |  |  |
 
 ### Optimizations
 
