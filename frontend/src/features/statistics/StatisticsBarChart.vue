@@ -11,7 +11,9 @@
 
     <div class="chart-canvas">
       <svg
+        ref="svgElement"
         class="chart-svg"
+        :style="chartLabelStyle"
         :viewBox="`0 0 ${LAYOUT.width} ${LAYOUT.height}`"
         role="img"
         :aria-labelledby="`${titleId} ${descriptionId}`"
@@ -68,8 +70,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, useId } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue'
 import { STATISTICS_CHART_LAYOUT as LAYOUT, barChartGeometry } from './flightStatistics'
+
+const LABEL_RENDERED_CSS_PIXELS = 12
 
 const props = withDefaults(defineProps<{
   title: string
@@ -96,6 +100,40 @@ const plotRight = LAYOUT.width - LAYOUT.right
 const empty = computed(() => props.bars.length === 0
   || props.bars.every((bar) => !Number.isFinite(bar.value) || bar.value <= 0))
 const geometry = computed(() => barChartGeometry(props.bars.map((bar) => bar.value)))
+
+const svgElement = ref<SVGSVGElement | null>(null)
+const svgScale = ref<number | null>(null)
+let svgResizeObserver: ResizeObserver | null = null
+
+const labelFontSize = computed(() => {
+  const scale = svgScale.value
+  return scale !== null && Number.isFinite(scale) && scale > 0
+    ? LABEL_RENDERED_CSS_PIXELS / scale
+    : LABEL_RENDERED_CSS_PIXELS
+})
+const chartLabelStyle = computed(() => ({ '--chart-label-size': `${labelFontSize.value}px` }))
+
+function updateSvgScale(width: number) {
+  const scale = width / LAYOUT.width
+  svgScale.value = Number.isFinite(scale) && scale > 0 ? scale : null
+}
+
+onMounted(() => {
+  const svg = svgElement.value
+  if (!svg) return
+  updateSvgScale(svg.getBoundingClientRect().width)
+  if (typeof ResizeObserver === 'undefined') return
+  svgResizeObserver = new ResizeObserver((entries) => {
+    const entry = entries[entries.length - 1]
+    if (entry) updateSvgScale(entry.contentRect.width)
+  })
+  svgResizeObserver.observe(svg)
+})
+
+onBeforeUnmount(() => {
+  svgResizeObserver?.disconnect()
+  svgResizeObserver = null
+})
 </script>
 
 <style scoped>
@@ -165,7 +203,7 @@ const geometry = computed(() => barChartGeometry(props.bars.map((bar) => bar.val
 .chart-axis-label {
   fill: #637168;
   font-family: 'DM Mono', monospace;
-  font-size: 9px;
+  font-size: var(--chart-label-size, 12px);
 }
 .chart-empty {
   margin: 10px 0 0;

@@ -11,7 +11,9 @@
 
     <div class="chart-canvas">
       <svg
+        ref="svgElement"
         class="chart-svg"
+        :style="chartLabelStyle"
         :viewBox="`0 0 ${LAYOUT.width} ${LAYOUT.height}`"
         role="img"
         :aria-labelledby="`${titleId} ${descriptionId}`"
@@ -159,7 +161,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, useId } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue'
 import {
   BATTERY_HEALTH_BOX_PATTERN_COUNT,
   BATTERY_HEALTH_CHART_LAYOUT as LAYOUT,
@@ -201,6 +203,8 @@ const props = withDefaults(defineProps<{
   yInteger: false,
   useBatteryIdentity: false,
 })
+
+const LABEL_RENDERED_CSS_PIXELS = 12
 
 const uid = useId()
 const titleId = `battery-chart-title-${uid}`
@@ -393,6 +397,40 @@ const boxRows = computed(() => props.boxes.map((box, index) => ({
   q3: formatChartNumber(box.stats.q3),
   max: props.yInteger ? String(Math.round(box.stats.max)) : formatChartNumber(box.stats.max),
 })))
+
+const svgElement = ref<SVGSVGElement | null>(null)
+const svgScale = ref<number | null>(null)
+let svgResizeObserver: ResizeObserver | null = null
+
+const labelFontSize = computed(() => {
+  const scale = svgScale.value
+  return scale !== null && Number.isFinite(scale) && scale > 0
+    ? LABEL_RENDERED_CSS_PIXELS / scale
+    : LABEL_RENDERED_CSS_PIXELS
+})
+const chartLabelStyle = computed(() => ({ '--chart-label-size': `${labelFontSize.value}px` }))
+
+function updateSvgScale(width: number) {
+  const scale = width / LAYOUT.width
+  svgScale.value = Number.isFinite(scale) && scale > 0 ? scale : null
+}
+
+onMounted(() => {
+  const svg = svgElement.value
+  if (!svg) return
+  updateSvgScale(svg.getBoundingClientRect().width)
+  if (typeof ResizeObserver === 'undefined') return
+  svgResizeObserver = new ResizeObserver((entries) => {
+    const entry = entries[entries.length - 1]
+    if (entry) updateSvgScale(entry.contentRect.width)
+  })
+  svgResizeObserver.observe(svg)
+})
+
+onBeforeUnmount(() => {
+  svgResizeObserver?.disconnect()
+  svgResizeObserver = null
+})
 </script>
 
 <style scoped>
@@ -486,7 +524,7 @@ const boxRows = computed(() => props.boxes.map((box, index) => ({
 .chart-axis-label {
   fill: #637168;
   font-family: 'DM Mono', monospace;
-  font-size: 9px;
+  font-size: var(--chart-label-size, 12px);
 }
 .chart-empty {
   margin: 10px 0 0;

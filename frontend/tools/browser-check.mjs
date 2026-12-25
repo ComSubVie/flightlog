@@ -12179,6 +12179,10 @@ async function verifyStatisticsRole({
   }
   if (state.tables["Batteries"] != null) fail(`${role} zero-flight response kept a Batteries table.`);
 
+  if (role === "ADMIN") {
+    await measureStatisticsZeroFlightTypography(cdp, signal);
+  }
+
   await clickText(cdp, "Reset filters", {
     selector: 'form[aria-label="Filter statistics"] button',
     exact: true,
@@ -12274,6 +12278,7 @@ async function verifyStatisticsRole({
     "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
   );
   await captureTicketEvidence(cdp, evidenceDir, "statistics-page-mobile");
+  await measureStatisticsChartTypography(cdp, signal, evidenceDir);
   await setBrowserViewport(cdp, 1280, 900, signal);
 }
 
@@ -12453,6 +12458,7 @@ async function verifyStatisticsDashboard({
     );
     await captureTicketEvidence(cdp, evidenceDir, "statistics-dashboard-rankings");
     await browserEvaluate(cdp, "window.scrollTo(0, 0); true");
+    await measureDashboardChartTypography(cdp, signal);
   }
 
   await clickText(cdp, "Open statistics", { selector: "a", exact: false });
@@ -13069,6 +13075,31 @@ async function verifyPilotModelStatisticsRole({
       cdp,
       `(() => { window.scrollTo(0, ${wideGeometry.scrollY}); return true; })()`,
     );
+    if (role === "ADMIN") {
+      const expectedChartTitles = target.kind === "pilots"
+        ? CHART_TYPOGRAPHY_DASHBOARD_TITLES
+        : ["Monthly flights", "Monthly flight hours"];
+      const records = {};
+      for (const viewport of CHART_TYPOGRAPHY_VIEWPORTS) {
+        const label = `${role} ${target.kind} detail chart typography at ${viewport.key}`;
+        const measurement = await measureChartTypographyFigures(cdp, signal, {
+          surface: `ADMIN ${target.kind} detail`,
+          viewport,
+          label,
+          rootSelector: ".detail-statistics",
+          figureSelector: "figure.statistics-chart",
+          expectedTitles: expectedChartTitles,
+        });
+        recordChartTypographyMeasurements(records, viewport.key, measurement, (figure) => figure.title);
+      }
+      assertChartTypographyInvariance(`ADMIN ${target.kind} detail`, records);
+      await setBrowserViewport(cdp, 1280, 900, signal);
+      await browserEvaluate(
+        cdp,
+        `(() => { window.scrollTo(0, ${wideGeometry.scrollY}); return true; })()`,
+      );
+      await settleDetailChartLayout(cdp);
+    }
   }
   for (const viewport of DETAIL_CHART_VIEWPORTS) {
     assertModelChartGeometryMatchesPilot(
@@ -16233,6 +16264,7 @@ async function verifyBatteryHealthRole({
   }
 
   if (role === "ADMIN") {
+    await measureBatteryHealthChartTypography(cdp, signal, evidenceDir);
     await activateBatteryHealthTabIndex(cdp, signal, 0);
     const scatterChart = await readBatteryHealthActiveChart(cdp);
     assertBatteryHealthActiveChartState(scatterChart, {
@@ -16480,7 +16512,620 @@ async function verifyBatteryHealthRole({
     await waitForPageEntryAnimation(cdp, signal, "ADMIN battery detail health mobile evidence");
     await captureTicketEvidence(cdp, evidenceDir, "battery-detail-health-mobile");
   }
+  if (role === "ADMIN") {
+    await measureBatteryDetailChartTypography(cdp, signal);
+  }
   await setBrowserViewport(cdp, 1280, 900, signal);
+}
+
+// chart-typography-browser: rendered chart text measurements shared by the
+// statistics, dashboard, pilot and model detail, all-battery Health, and
+// battery detail chart surfaces.
+const CHART_TYPOGRAPHY_VIEWPORTS = [
+  { key: "390x844", width: 390, height: 844 },
+  { key: "1280x900", width: 1280, height: 900 },
+  { key: "1600x1000", width: 1600, height: 1000 },
+];
+const CHART_TYPOGRAPHY_CAPTION_RANGE = { min: 20, max: 24 };
+const CHART_TYPOGRAPHY_TEXT_RANGE = { min: 10, max: 13 };
+const CHART_TYPOGRAPHY_LABEL_VARIANCE_LIMIT = 0.5;
+const CHART_TYPOGRAPHY_MIN_SVG_WIDTH_DELTA = 40;
+const CHART_TYPOGRAPHY_UNLABELED_TITLES = new Set(["Flight calendar heatmap"]);
+const CHART_TYPOGRAPHY_BATTERY_DETAIL_TITLES = [
+  "Per-cell resistance over time",
+  "Per-cell voltage deviation over time",
+  "Health score over time",
+];
+const CHART_TYPOGRAPHY_DASHBOARD_TITLES = [
+  "Flight calendar heatmap",
+  "Monthly flights",
+  "Monthly flight hours",
+];
+
+async function waitForChartTypographyLayout(cdp, label) {
+  const settled = await browserEvaluate(
+    cdp,
+    `new Promise((resolve) => {
+      let previous = null;
+      let stableFrames = 0;
+      const started = performance.now();
+      const sample = () => {
+        const figures = [...document.querySelectorAll("figure[data-chart-title]")]
+          .filter((figure) => figure.getClientRects().length > 0);
+        const current = JSON.stringify(figures.map((figure) => {
+          const svg = figure.querySelector("svg");
+          const label = figure.querySelector(".chart-tick-label, .chart-axis-label");
+          const rect = svg ? svg.getBoundingClientRect() : null;
+          return [
+            rect ? Math.round(rect.width * 100) / 100 : 0,
+            label ? getComputedStyle(label).fontSize : "",
+          ];
+        }));
+        stableFrames = current === previous ? stableFrames + 1 : 0;
+        previous = current;
+        if (stableFrames >= 3) return resolve(true);
+        if (performance.now() - started > 8000) return resolve(false);
+        requestAnimationFrame(sample);
+      };
+      requestAnimationFrame(sample);
+    })`,
+  );
+  if (settled !== true) {
+    throw new Error(`${label} chart layout did not settle.`);
+  }
+}
+
+async function setChartTypographyViewport(cdp, signal, viewport, label) {
+  await setBrowserViewport(cdp, viewport.width, viewport.height, signal);
+  await waitForBrowser(
+    cdp,
+    `innerWidth === ${viewport.width} && innerHeight === ${viewport.height}
+      && (() => {
+        const page = document.querySelector(".page-enter");
+        if (page && !page.getAnimations().every((animation) => animation.playState === "finished")) {
+          return false;
+        }
+        const sidebar = document.querySelector(".sidebar");
+        return !sidebar
+          || sidebar.getAnimations().every((animation) => animation.playState === "finished");
+      })()`,
+    signal,
+    `${label} did not reach the exact settled ${viewport.key} viewport.`,
+  );
+  await waitForPageEntryAnimation(cdp, signal, label);
+  await waitForChartTypographyLayout(cdp, `${label} at ${viewport.key}`);
+}
+
+async function readChartTypography(cdp, { rootSelector = "body", figureSelector = "figure[data-chart-title]" } = {}) {
+  return browserEvaluate(
+    cdp,
+    `(() => {
+      const root = document.querySelector(${JSON.stringify(rootSelector)}) ?? document;
+      const norm = (value) => (value ?? "").replace(/\\s+/g, " ").trim();
+      const htmlEntry = (element, selector) => {
+        const style = getComputedStyle(element);
+        const fontSize = Number.parseFloat(style.fontSize);
+        return {
+          selector,
+          text: norm(element.textContent),
+          fontSize: Number.isFinite(fontSize) ? fontSize : null,
+          ctmScale: null,
+          effectiveSize: null,
+          ariaHidden: Boolean(element.closest('[aria-hidden="true"]')),
+        };
+      };
+      const svgEntry = (element) => {
+        const selector = element.classList.contains("chart-tick-label")
+          ? ".chart-tick-label" : ".chart-axis-label";
+        const style = getComputedStyle(element);
+        const fontSize = Number.parseFloat(style.fontSize);
+        const ctm = element.getScreenCTM();
+        const ctmScale = ctm ? Math.hypot(ctm.a, ctm.b) : null;
+        const validScale = typeof ctmScale === "number" && Number.isFinite(ctmScale) && ctmScale > 0;
+        return {
+          selector,
+          text: norm(element.textContent),
+          fontSize: Number.isFinite(fontSize) ? fontSize : null,
+          ctmScale: validScale ? ctmScale : null,
+          ctmPresent: Boolean(ctm),
+          effectiveSize: validScale && Number.isFinite(fontSize) ? fontSize * ctmScale : null,
+        };
+      };
+      const figures = [...root.querySelectorAll(${JSON.stringify(figureSelector)})]
+        .filter((figure) => figure.getClientRects().length > 0);
+      return {
+        viewport: { width: innerWidth, height: innerHeight },
+        innerWidth,
+        documentScrollWidth: document.documentElement.scrollWidth,
+        bodyScrollWidth: document.body.scrollWidth,
+        overflow: document.documentElement.scrollWidth > innerWidth + 1
+          || document.body.scrollWidth > innerWidth + 1,
+        scrollY: window.scrollY,
+        figures: figures.map((figure) => {
+          const svg = figure.querySelector("svg");
+          const figureRect = figure.getBoundingClientRect();
+          const svgRect = svg ? svg.getBoundingClientRect() : null;
+          return {
+            title: figure.getAttribute("data-chart-title") ?? "",
+            figureWidth: figureRect.width,
+            svgWidth: svgRect ? svgRect.width : null,
+            caption: [...figure.querySelectorAll("figcaption")]
+              .map((element) => htmlEntry(element, "figcaption")),
+            legendText: [...figure.querySelectorAll(".chart-legend-item span:not(.legend-marker)")]
+              .map((element) => htmlEntry(element, ".chart-legend-item span:not(.legend-marker)")),
+            empty: [...figure.querySelectorAll(".chart-empty")]
+              .map((element) => htmlEntry(element, ".chart-empty")),
+            summary: [...figure.querySelectorAll("details > summary")]
+              .map((element) => htmlEntry(element, "details > summary")),
+            tableCaption: [...figure.querySelectorAll(".chart-table caption")]
+              .map((element) => htmlEntry(element, ".chart-table caption")),
+            tableHeader: [...figure.querySelectorAll(".chart-table thead th")]
+              .map((element) => htmlEntry(element, ".chart-table thead th")),
+            tableBodyHeader: [...figure.querySelectorAll(".chart-table tbody th")]
+              .map((element) => htmlEntry(element, ".chart-table tbody th")),
+            tableBodyCell: [...figure.querySelectorAll(".chart-table tbody td")]
+              .map((element) => htmlEntry(element, ".chart-table tbody td")),
+            svgLabels: [...figure.querySelectorAll(".chart-tick-label, .chart-axis-label")]
+              .map(svgEntry),
+          };
+        }),
+      };
+    })()`,
+  );
+}
+
+function chartTypographyDiagnostic(figure, viewport, entry) {
+  return JSON.stringify({
+    chartTitle: figure.title,
+    selector: entry.selector,
+    text: entry.text,
+    viewport: `${viewport.width}x${viewport.height}`,
+    fontSize: entry.fontSize,
+    ctmScale: entry.ctmScale,
+    effectiveSize: entry.effectiveSize,
+    figureWidth: Number.isFinite(figure.figureWidth)
+      ? Math.round(figure.figureWidth * 100) / 100
+      : figure.figureWidth,
+    svgWidth: Number.isFinite(figure.svgWidth)
+      ? Math.round(figure.svgWidth * 100) / 100
+      : figure.svgWidth,
+  });
+}
+
+function assertChartTypographyTextEntries(surface, figure, viewport, entries, selector, range, { required = false } = {}) {
+  if (required && entries.length === 0) {
+    throw new Error(
+      `${surface} chart ${figure.title} did not render ${selector} at ${viewport.width}x${viewport.height}: `
+      + chartTypographyDiagnostic(figure, viewport, {
+        selector, text: null, fontSize: null, ctmScale: null, effectiveSize: null,
+      }) + ".",
+    );
+  }
+  for (const entry of entries) {
+    if (!entry.text) {
+      throw new Error(
+        `${surface} chart ${figure.title} ${selector} had empty text at ${viewport.width}x${viewport.height}: `
+        + chartTypographyDiagnostic(figure, viewport, entry) + ".",
+      );
+    }
+    if (!Number.isFinite(entry.fontSize)) {
+      throw new Error(
+        `${surface} chart ${figure.title} ${selector} had no computed font size at ${viewport.width}x${viewport.height}: `
+        + chartTypographyDiagnostic(figure, viewport, entry) + ".",
+      );
+    }
+    if (entry.fontSize < range.min || entry.fontSize > range.max) {
+      throw new Error(
+        `${surface} chart ${figure.title} ${selector} rendered at ${entry.fontSize} CSS pixels at ${viewport.width}x${viewport.height}; `
+        + `expected ${range.min}-${range.max} CSS pixels: ` + chartTypographyDiagnostic(figure, viewport, entry) + ".",
+      );
+    }
+  }
+}
+
+function assertChartTypographySvgEntries(surface, figure, viewport, entries, selector, { required = false } = {}) {
+  const matched = entries.filter((entry) => entry.selector === selector);
+  if (required && matched.length === 0) {
+    throw new Error(
+      `${surface} chart ${figure.title} did not render ${selector} at ${viewport.width}x${viewport.height}: `
+      + chartTypographyDiagnostic(figure, viewport, {
+        selector, text: null, fontSize: null, ctmScale: null, effectiveSize: null,
+      }) + ".",
+    );
+  }
+  for (const entry of matched) {
+    if (!entry.text) {
+      throw new Error(
+        `${surface} chart ${figure.title} ${selector} had empty text at ${viewport.width}x${viewport.height}: `
+        + chartTypographyDiagnostic(figure, viewport, entry) + ".",
+      );
+    }
+    if (!Number.isFinite(entry.fontSize)) {
+      throw new Error(
+        `${surface} chart ${figure.title} ${selector} had no computed font size at ${viewport.width}x${viewport.height}: `
+        + chartTypographyDiagnostic(figure, viewport, entry) + ".",
+      );
+    }
+    if (!Number.isFinite(entry.ctmScale) || entry.ctmScale <= 0) {
+      throw new Error(
+        `${surface} chart ${figure.title} ${selector} SVG screen CTM was null, zero, or non-finite at ${viewport.width}x${viewport.height}: `
+        + chartTypographyDiagnostic(figure, viewport, entry) + ".",
+      );
+    }
+    if (!Number.isFinite(entry.effectiveSize)
+      || entry.effectiveSize < CHART_TYPOGRAPHY_TEXT_RANGE.min
+      || entry.effectiveSize > CHART_TYPOGRAPHY_TEXT_RANGE.max) {
+      throw new Error(
+        `${surface} chart ${figure.title} ${selector} rendered at an effective ${entry.effectiveSize} CSS pixels at ${viewport.width}x${viewport.height}; `
+        + `expected ${CHART_TYPOGRAPHY_TEXT_RANGE.min}-${CHART_TYPOGRAPHY_TEXT_RANGE.max} CSS pixels: `
+        + chartTypographyDiagnostic(figure, viewport, entry) + ".",
+      );
+    }
+  }
+}
+
+function assertChartTypographyFigure(figure, viewport, { surface, expectEmpty = false }) {
+  assertChartTypographyTextEntries(surface, figure, viewport, figure.caption,
+    "figcaption", CHART_TYPOGRAPHY_CAPTION_RANGE, { required: true });
+  assertChartTypographyTextEntries(surface, figure, viewport, figure.legendText,
+    ".chart-legend-item span:not(.legend-marker)", CHART_TYPOGRAPHY_TEXT_RANGE, { required: true });
+  assertChartTypographyTextEntries(surface, figure, viewport, figure.summary,
+    "details > summary", CHART_TYPOGRAPHY_TEXT_RANGE, { required: true });
+  assertChartTypographyTextEntries(surface, figure, viewport, figure.tableCaption,
+    ".chart-table caption", CHART_TYPOGRAPHY_TEXT_RANGE, { required: true });
+  assertChartTypographyTextEntries(surface, figure, viewport, figure.tableHeader,
+    ".chart-table thead th", CHART_TYPOGRAPHY_TEXT_RANGE, { required: true });
+  assertChartTypographyTextEntries(surface, figure, viewport, figure.empty,
+    ".chart-empty", CHART_TYPOGRAPHY_TEXT_RANGE, { required: expectEmpty });
+  assertChartTypographyTextEntries(surface, figure, viewport, figure.tableBodyHeader,
+    ".chart-table tbody th", CHART_TYPOGRAPHY_TEXT_RANGE, { required: !expectEmpty });
+  assertChartTypographyTextEntries(surface, figure, viewport, figure.tableBodyCell,
+    ".chart-table tbody td", CHART_TYPOGRAPHY_TEXT_RANGE, { required: !expectEmpty });
+  const requireSvgLabels = !expectEmpty && !CHART_TYPOGRAPHY_UNLABELED_TITLES.has(figure.title);
+  assertChartTypographySvgEntries(surface, figure, viewport, figure.svgLabels,
+    ".chart-tick-label", { required: requireSvgLabels });
+  assertChartTypographySvgEntries(surface, figure, viewport, figure.svgLabels,
+    ".chart-axis-label", { required: requireSvgLabels });
+}
+
+async function measureChartTypographyFigures(cdp, signal, {
+  surface,
+  viewport,
+  label,
+  rootSelector = "body",
+  figureSelector = "figure[data-chart-title]",
+  expectedTitles = null,
+  expectEmpty = false,
+  settleViewport = true,
+}) {
+  if (settleViewport) {
+    await setChartTypographyViewport(cdp, signal, viewport, label);
+  }
+  const measurement = await readChartTypography(cdp, { rootSelector, figureSelector });
+  if (measurement.viewport.width !== viewport.width || measurement.viewport.height !== viewport.height) {
+    throw new Error(
+      `${surface} ${label} measured a ${measurement.viewport.width}x${measurement.viewport.height} viewport instead of ${viewport.key}.`,
+    );
+  }
+  if (measurement.overflow) {
+    throw new Error(
+      `${surface} had page-level horizontal overflow at ${viewport.key}: ${JSON.stringify({
+        documentScrollWidth: measurement.documentScrollWidth,
+        bodyScrollWidth: measurement.bodyScrollWidth,
+        innerWidth: measurement.innerWidth,
+      })}.`,
+    );
+  }
+  if (expectedTitles) {
+    const titles = measurement.figures.map((figure) => figure.title);
+    if (JSON.stringify(titles) !== JSON.stringify(expectedTitles)) {
+      throw new Error(
+        `${surface} measured chart titles ${JSON.stringify(titles)} at ${viewport.key}; expected ${JSON.stringify(expectedTitles)}.`,
+      );
+    }
+  }
+  for (const figure of measurement.figures) {
+    assertChartTypographyFigure(figure, viewport, { surface, expectEmpty });
+  }
+  return measurement;
+}
+
+function recordChartTypographyMeasurements(records, viewportKey, measurement, keyForFigure) {
+  if (!records[viewportKey]) records[viewportKey] = {};
+  for (const figure of measurement.figures) {
+    records[viewportKey][keyForFigure(figure)] = {
+      title: figure.title,
+      figureWidth: figure.figureWidth,
+      svgWidth: figure.svgWidth,
+      labelEffective: figure.svgLabels.map((entry) => entry.effectiveSize),
+      labelSelectors: figure.svgLabels.map((entry) => entry.selector),
+    };
+  }
+}
+
+function assertChartTypographyInvariance(surface, records) {
+  const viewportKeys = CHART_TYPOGRAPHY_VIEWPORTS.map((viewport) => viewport.key);
+  for (const viewportKey of viewportKeys) {
+    if (!records[viewportKey]) {
+      throw new Error(`${surface} did not record chart typography at ${viewportKey}.`);
+    }
+  }
+  const keys = Object.keys(records[viewportKeys[0]]);
+  if (keys.length === 0) {
+    throw new Error(`${surface} did not record any measured chart.`);
+  }
+  let qualifiedKey = null;
+  for (const key of keys) {
+    const entries = viewportKeys.map((viewportKey) => ({
+      viewportKey,
+      record: records[viewportKey][key] ?? null,
+    }));
+    for (const entry of entries) {
+      if (!entry.record) {
+        throw new Error(
+          `${surface} chart ${key} was not measured at ${entry.viewportKey}: ${JSON.stringify(entries.map((item) => ({
+            viewport: item.viewportKey, measured: Boolean(item.record),
+          })))}.`,
+        );
+      }
+    }
+    const titles = [...new Set(entries.map((entry) => entry.record.title))];
+    if (titles.length !== 1) {
+      throw new Error(`${surface} chart ${key} measured different titles across viewports: ${JSON.stringify(titles)}.`);
+    }
+    const title = entries[0].record.title;
+    const labelCount = entries[0].record.labelEffective.length;
+    if (entries.some((entry) => entry.record.labelEffective.length !== labelCount)) {
+      throw new Error(
+        `${surface} chart ${title} SVG label count changed across viewports: ${JSON.stringify(entries.map((entry) => ({
+          viewport: entry.viewportKey, labels: entry.record.labelEffective.length,
+        })))}.`,
+      );
+    }
+    if (labelCount === 0) {
+      continue;
+    }
+    for (let index = 0; index < labelCount; index += 1) {
+      const values = entries.map((entry) => entry.record.labelEffective[index]);
+      if (values.some((value) => typeof value !== "number" || !Number.isFinite(value))) {
+        throw new Error(
+          `${surface} chart ${title} SVG label ${index} had a non-finite effective size: ${JSON.stringify(entries.map((entry) => ({
+            viewport: entry.viewportKey, effective: entry.record.labelEffective[index],
+          })))}.`,
+        );
+      }
+      const spread = Math.max(...values) - Math.min(...values);
+      if (spread > CHART_TYPOGRAPHY_LABEL_VARIANCE_LIMIT) {
+        throw new Error(
+          `${surface} chart ${title} SVG label ${index} effective size varied by ${spread.toFixed(3)} CSS pixels across ${viewportKeys.join(", ")}; `
+          + `limit ${CHART_TYPOGRAPHY_LABEL_VARIANCE_LIMIT}: ${JSON.stringify(entries.map((entry) => ({
+            viewport: entry.viewportKey,
+            effective: entry.record.labelEffective[index],
+            svgWidth: entry.record.svgWidth,
+          })))}.`,
+        );
+      }
+    }
+    const narrow = records["390x844"][key];
+    const wide = records["1600x1000"][key];
+    const delta = Math.abs(wide.svgWidth - narrow.svgWidth);
+    if (!Number.isFinite(delta)) {
+      throw new Error(
+        `${surface} chart ${title} did not record a finite rendered SVG width: ${JSON.stringify({
+          narrow: narrow.svgWidth, wide: wide.svgWidth,
+        })}.`,
+      );
+    }
+    if (delta >= CHART_TYPOGRAPHY_MIN_SVG_WIDTH_DELTA && qualifiedKey === null) {
+      qualifiedKey = title;
+    }
+  }
+  if (qualifiedKey === null) {
+    throw new Error(
+      `${surface} did not show any chart with a rendered SVG width difference of at least ${CHART_TYPOGRAPHY_MIN_SVG_WIDTH_DELTA} CSS pixels between 390x844 and 1600x1000: ${JSON.stringify(Object.fromEntries(keys.map((key) => [key, {
+        narrow: records["390x844"][key].svgWidth,
+        wide: records["1600x1000"][key].svgWidth,
+        labels: records["390x844"][key].labelEffective.length,
+      }])))}.`,
+    );
+  }
+  return { surface, qualifiedKey };
+}
+
+async function positionStatisticsChartEvidence(cdp, signal, label) {
+  const positioned = await browserEvaluate(
+    cdp,
+    `(() => {
+      const figure = document.querySelector('figure[data-chart-title="Monthly flights"]');
+      if (!figure) return false;
+      const details = figure.querySelector("details");
+      if (details) details.open = true;
+      const headerBottom = document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0;
+      const top = figure.getBoundingClientRect().top + window.scrollY;
+      window.scrollTo(0, Math.max(0, top - headerBottom - 8));
+      return true;
+    })()`,
+  );
+  if (!positioned) {
+    throw new Error(`${label} could not find the Monthly flights chart figure.`);
+  }
+  await browserEvaluate(
+    cdp,
+    "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+  );
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const figure = document.querySelector('figure[data-chart-title="Monthly flights"]');
+      if (!figure) return false;
+      const rect = figure.getBoundingClientRect();
+      const table = figure.querySelector("table.chart-table");
+      const headerBottom = document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0;
+      return Boolean(figure.querySelector("details")?.open)
+        && Boolean(table && table.getClientRects().length > 0)
+        && rect.top >= headerBottom - 1 && rect.top <= headerBottom + 120 && rect.bottom <= innerHeight + 1
+        && document.documentElement.scrollWidth <= innerWidth + 1
+        && document.body.scrollWidth <= innerWidth + 1;
+    })()`,
+    signal,
+    `${label} did not scroll the Monthly flights chart, its axis labels, and its open data table into view.`,
+  );
+}
+
+async function clearStatisticsChartEvidence(cdp) {
+  await browserEvaluate(
+    cdp,
+    `(() => {
+      const figure = document.querySelector('figure[data-chart-title="Monthly flights"]');
+      const details = figure?.querySelector("details");
+      if (details) details.open = false;
+      window.scrollTo(0, 0);
+      return true;
+    })()`,
+  );
+  await browserEvaluate(
+    cdp,
+    "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+  );
+}
+
+async function measureStatisticsChartTypography(cdp, signal, evidenceDir) {
+  const records = {};
+  const previousScroll = await browserEvaluate(cdp, "window.scrollY");
+  for (const viewport of CHART_TYPOGRAPHY_VIEWPORTS) {
+    const label = `ADMIN statistics chart typography at ${viewport.key}`;
+    const measurement = await measureChartTypographyFigures(cdp, signal, {
+      surface: "ADMIN /statistics",
+      viewport,
+      label,
+      expectedTitles: STATISTICS_CHART_TITLES,
+    });
+    recordChartTypographyMeasurements(records, viewport.key, measurement, (figure) => figure.title);
+    if (viewport.key === "1280x900" || viewport.key === "390x844") {
+      await positionStatisticsChartEvidence(cdp, signal, label);
+      await captureTicketEvidence(cdp, evidenceDir, "chart-typography-statistics");
+      await clearStatisticsChartEvidence(cdp);
+    }
+  }
+  assertChartTypographyInvariance("ADMIN /statistics", records);
+  await setBrowserViewport(cdp, 1280, 900, signal);
+  await browserEvaluate(cdp, `window.scrollTo(0, ${previousScroll}); true`);
+  await waitForPageEntryAnimation(cdp, signal, "ADMIN statistics after chart typography");
+  await waitForChartTypographyLayout(cdp, "ADMIN statistics after chart typography");
+}
+
+async function measureStatisticsZeroFlightTypography(cdp, signal) {
+  for (const viewport of CHART_TYPOGRAPHY_VIEWPORTS) {
+    const label = `ADMIN zero-flight statistics chart typography at ${viewport.key}`;
+    await measureChartTypographyFigures(cdp, signal, {
+      surface: "ADMIN zero-flight /statistics",
+      viewport,
+      label,
+      expectedTitles: STATISTICS_CHART_TITLES,
+      expectEmpty: true,
+    });
+  }
+  await setBrowserViewport(cdp, 1280, 900, signal);
+  await browserEvaluate(cdp, "window.scrollTo(0, 0); true");
+  await waitForPageEntryAnimation(cdp, signal, "ADMIN zero-flight statistics after chart typography");
+  await waitForChartTypographyLayout(cdp, "ADMIN zero-flight statistics after chart typography");
+}
+
+async function measureDashboardChartTypography(cdp, signal) {
+  const records = {};
+  for (const viewport of CHART_TYPOGRAPHY_VIEWPORTS) {
+    const label = `ADMIN dashboard timeline chart typography at ${viewport.key}`;
+    const measurement = await measureChartTypographyFigures(cdp, signal, {
+      surface: "ADMIN dashboard",
+      viewport,
+      label,
+      expectedTitles: CHART_TYPOGRAPHY_DASHBOARD_TITLES,
+    });
+    recordChartTypographyMeasurements(records, viewport.key, measurement, (figure) => figure.title);
+  }
+  assertChartTypographyInvariance("ADMIN dashboard", records);
+  await setBrowserViewport(cdp, 1280, 900, signal);
+  await browserEvaluate(cdp, "window.scrollTo(0, 0); true");
+  await waitForPageEntryAnimation(cdp, signal, "ADMIN dashboard after chart typography");
+  await waitForChartTypographyLayout(cdp, "ADMIN dashboard after chart typography");
+}
+
+async function measureBatteryHealthChartTypography(cdp, signal, evidenceDir) {
+  const records = {};
+  const tabState = await readBatteryHealthTabState(cdp);
+  const previousTabIndex = tabState.tabs.findIndex((tab) => tab.selected === "true");
+  const previousScroll = await browserEvaluate(cdp, "window.scrollY");
+  for (const viewport of CHART_TYPOGRAPHY_VIEWPORTS) {
+    const label = `ADMIN battery health all-battery chart typography at ${viewport.key}`;
+    await setChartTypographyViewport(cdp, signal, viewport, label);
+    await waitForBatteryHealthTabsReady(cdp, signal, label);
+    for (let index = 0; index < BATTERY_HEALTH_ALL_CHART_TITLES.length; index += 1) {
+      const title = BATTERY_HEALTH_ALL_CHART_TITLES[index];
+      const chartLabel = `${label} ${title}`;
+      await activateBatteryHealthTabIndex(cdp, signal, index);
+      await waitForChartTypographyLayout(cdp, chartLabel);
+      const measurement = await measureChartTypographyFigures(cdp, signal, {
+        surface: "ADMIN battery health all-battery charts",
+        viewport,
+        label: chartLabel,
+        rootSelector: ".battery-health",
+        figureSelector: "figure.battery-chart",
+        expectedTitles: [title],
+        settleViewport: false,
+      });
+      recordChartTypographyMeasurements(records, viewport.key, measurement, (figure) => figure.title);
+      if (viewport.key === "1600x1000" && index === 0) {
+        await scrollBatteryHealthTabListToTop(cdp, chartLabel);
+        await waitForChartTypographyLayout(cdp, `${chartLabel} evidence`);
+        await captureTicketEvidence(cdp, evidenceDir, "chart-typography-battery-health");
+      }
+    }
+  }
+  assertChartTypographyInvariance("ADMIN battery health all-battery charts", records);
+  await setBrowserViewport(cdp, 1280, 900, signal);
+  await waitForBrowser(
+    cdp,
+    `innerWidth === 1280 && innerHeight === 900
+      && (() => {
+        const sidebar = document.querySelector(".sidebar");
+        return !sidebar
+          || sidebar.getAnimations().every((animation) => animation.playState === "finished");
+      })()`,
+    signal,
+    "ADMIN battery health chart typography did not return to the 1280x900 viewport.",
+  );
+  await waitForBatteryHealthTabsReady(cdp, signal, "ADMIN battery health after chart typography");
+  const restoredIndex = previousTabIndex >= 0 ? previousTabIndex : 0;
+  await activateBatteryHealthTabIndex(cdp, signal, restoredIndex);
+  await waitForBatteryHealthActiveTab(
+    cdp,
+    signal,
+    restoredIndex,
+    "ADMIN battery health after chart typography",
+  );
+  await browserEvaluate(cdp, `window.scrollTo(0, ${previousScroll}); true`);
+  await waitForChartTypographyLayout(cdp, "ADMIN battery health after chart typography");
+}
+
+async function measureBatteryDetailChartTypography(cdp, signal) {
+  const records = {};
+  for (const viewport of CHART_TYPOGRAPHY_VIEWPORTS) {
+    const label = `ADMIN battery detail chart typography at ${viewport.key}`;
+    const measurement = await measureChartTypographyFigures(cdp, signal, {
+      surface: "ADMIN battery detail",
+      viewport,
+      label,
+      rootSelector: ".battery-detail-health",
+      figureSelector: "figure.battery-chart",
+      expectedTitles: CHART_TYPOGRAPHY_BATTERY_DETAIL_TITLES,
+    });
+    recordChartTypographyMeasurements(records, viewport.key, measurement, (figure) => figure.title);
+  }
+  assertChartTypographyInvariance("ADMIN battery detail", records);
+  await setBrowserViewport(cdp, 1280, 900, signal);
+  await waitForBatteryDetailHealthReady(cdp, signal, "ADMIN battery detail after chart typography");
+  await scrollBatteryDetailHealthIntoView(cdp);
+  await waitForChartTypographyLayout(cdp, "ADMIN battery detail after chart typography");
 }
 
 async function runRealScenarios(
