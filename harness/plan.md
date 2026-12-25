@@ -55,6 +55,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Bug-T27](tickets/done/Bug-T27.md) | done | Report all flight-import association mismatches in one response | 2026-12-24 | 12124211 |
 | [Bug-T28](tickets/done/Bug-T28.md) | done | Deduplicate and group flight-import association mismatches in the combined message | 2026-12-24 | 9932899 |
 | [Bug-T29](tickets/Bug-T29.md) | to-do | Align chart typography with the surrounding text |  |  |
+| [Bug-T30](tickets/Bug-T30.md) | to-do | Align model detail activity charts with pilot detail charts |  |  |
 
 ### Development
 
