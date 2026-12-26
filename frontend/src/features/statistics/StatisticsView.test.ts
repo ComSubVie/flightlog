@@ -364,17 +364,17 @@ describe('StatisticsView role parity and content', () => {
     }
 
     expect(metricValue(wrapper, 'Flights')).toBe('11')
-    expect(metricValue(wrapper, 'Total flight time')).toBe('62m 05s')
+    expect(metricValue(wrapper, 'Total flight time')).toBe('1h 02m')
     expect(metricValue(wrapper, 'Average duration')).toBe('5m 39s')
     expect(metricValue(wrapper, 'Median duration')).toBe('5m 00s')
     expect(metricValue(wrapper, 'Takeoffs and landings')).toBe('14 takeoffs and 14 landings')
     expect(metricValue(wrapper, 'Shortest')).toBe('0m 30s')
-    expect(metricValue(wrapper, 'Longest')).toBe('60m 00s')
+    expect(metricValue(wrapper, 'Longest')).toBe('1h 00m')
     expect(metricValue(wrapper, '10th percentile')).toBe('0m 45s')
     expect(metricValue(wrapper, '25th percentile')).toBe('2m 00s')
     expect(metricValue(wrapper, '50th percentile')).toBe('5m 00s')
     expect(metricValue(wrapper, '75th percentile')).toBe('15m 00s')
-    expect(metricValue(wrapper, '90th percentile')).toBe('60m 00s')
+    expect(metricValue(wrapper, '90th percentile')).toBe('1h 00m')
     expect(metricValue(wrapper, 'Average battery packs per flight')).toBe('2.09')
     expect(metricValue(wrapper, 'Total battery packs used')).toBe('23')
 
@@ -407,7 +407,7 @@ describe('StatisticsView role parity and content', () => {
     const monthTable = chartFigure(wrapper, 'Flights by month').get('table')
     expect(monthTable.findAll('thead th').map((header) => header.text()))
       .toEqual(['Month (UTC)', 'Flights', 'Flight time'])
-    expect(tableRows(monthTable)[0]).toEqual(['Jan', '11', '62m 05s'])
+    expect(tableRows(monthTable)[0]).toEqual(['Jan', '11', '1h 02m'])
 
     const airfieldsTable = wrapper.get('table[aria-label="Top airfields"]')
     expect(airfieldsTable.findAll('thead th').map((header) => header.text()))

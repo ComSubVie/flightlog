@@ -109,7 +109,7 @@ describe('FlightTimeline shared F2 component', () => {
     expect(monthlyFlights.findAll('table thead th').map((header) => header.text()))
       .toEqual(['Month', 'Flights', 'Flight time'])
     expect(textRows(monthlyFlights)).toEqual([
-      ['2023-12', '1', '60m 00s'],
+      ['2023-12', '1', '1h 00m'],
       ['2024-01', '2', '1m 40s'],
     ])
     expect(monthlyFlights.findAll('svg .chart-axis-label').map((label) => label.text()))

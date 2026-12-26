@@ -11474,8 +11474,14 @@ const STATISTICS_CHART_LEGENDS = {
 };
 
 function statisticsDuration(seconds) {
-  if (!seconds) return "—";
-  return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`;
+  if (seconds == null || !Number.isFinite(seconds) || seconds <= 0) return "—";
+  const whole = Math.trunc(seconds);
+  if (whole >= 3600) {
+    const hours = Math.floor(whole / 3600);
+    const minutes = Math.floor((whole % 3600) / 60);
+    return `${hours}h ${String(minutes).padStart(2, "0")}m`;
+  }
+  return `${Math.floor(whole / 60)}m ${String(whole % 60).padStart(2, "0")}s`;
 }
 
 function statisticsHours(seconds) {
@@ -31424,9 +31430,7 @@ async function runRealScenarios(
     );
     const focusAfterSaveState = await readBrowserFocus(cdp);
     const savedDetailText = await visibleText(cdp);
-    const correctedDurationLabel = `${Math.floor(correctedDuration / 60)}m ${String(
-      correctedDuration % 60,
-    ).padStart(2, "0")}s`;
+    const correctedDurationLabel = statisticsDuration(correctedDuration);
     const correctedTakeoffLabel = await browserEvaluate(
       cdp,
       `new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" })` +

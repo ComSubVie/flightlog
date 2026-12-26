@@ -806,10 +806,7 @@ function displayValue(row: Row, key: string): string {
   }
   if (key === 'pilotId') return pilotNames.value.get(Number(row[key])) ?? `Pilot #${row[key] ?? ''}`
   if (key === 'batteryIds') return Array.isArray(row[key]) ? `${(row[key] as unknown[]).length} packs` : '—'
-  if (key === 'durationSeconds') {
-    const seconds = Number(row[key] ?? 0)
-    return seconds ? `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, '0')}s` : '—'
-  }
+  if (key === 'durationSeconds') return formatDuration(Number(row[key] ?? 0))
   if (key === 'takeoffLandingCount') {
     const count = Number(row[key])
     return Number.isInteger(count) && count > 0 ? `${count} takeoffs and ${count} landings` : '—'

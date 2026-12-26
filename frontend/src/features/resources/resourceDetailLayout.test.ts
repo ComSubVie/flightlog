@@ -1131,8 +1131,8 @@ describe('resource-detail-flight-summary-cells', () => {
   const cases = [
     { flightCount: 0, totalDurationSeconds: 0, countText: '0', durationText: '—' },
     { flightCount: 3, totalDurationSeconds: 45, countText: '3', durationText: '0m 45s' },
-    { flightCount: 761, totalDurationSeconds: 3725, countText: '761', durationText: '62m 05s' },
-    { flightCount: 3, totalDurationSeconds: 3600, countText: '3', durationText: '60m 00s' },
+    { flightCount: 761, totalDurationSeconds: 3725, countText: '761', durationText: '1h 02m' },
+    { flightCount: 3, totalDurationSeconds: 3600, countText: '3', durationText: '1h 00m' },
   ] as const
 
   it('pilot-detail-flight-summary-component renders the exact cells for every role', async () => {
@@ -1186,7 +1186,7 @@ describe('resource-detail-flight-summary-cells', () => {
     const pilotWrapper = await renderDetail('pilots', 101)
     const pilotCells = detailCells(pilotWrapper)
     expect(pilotCells.find((cell) => cell.label === 'Recorded flights')?.value).toBe('761')
-    expect(pilotCells.find((cell) => cell.label === 'Total flight time')?.value).toBe('62m 05s')
+    expect(pilotCells.find((cell) => cell.label === 'Total flight time')?.value).toBe('1h 02m')
     expect(mocks.listFlights).toHaveBeenCalledTimes(1)
     expect(mocks.listFlights).toHaveBeenCalledWith({ pilotId: 101, page: 0 })
     pilotWrapper.unmount()
@@ -1197,9 +1197,24 @@ describe('resource-detail-flight-summary-cells', () => {
     const modelWrapper = await renderDetail('models', 102)
     const modelCells = detailCells(modelWrapper)
     expect(modelCells.find((cell) => cell.label === 'Recorded flights')?.value).toBe('3')
-    expect(modelCells.find((cell) => cell.label === 'Total flight time')?.value).toBe('60m 00s')
+    expect(modelCells.find((cell) => cell.label === 'Total flight time')?.value).toBe('1h 00m')
     expect(mocks.listFlights).toHaveBeenCalledTimes(1)
     expect(mocks.listFlights).toHaveBeenCalledWith({ modelId: 102, page: 0 })
     modelWrapper.unmount()
+  })
+
+  it('renders flight detail and related-flight durations with the shared hour-aware formatter', async () => {
+    mocks.getFlight.mockResolvedValue({ ...flight, durationSeconds: 259620 })
+    const flightWrapper = await renderDetail('flights', 104)
+    expect(flightWrapper.get('.detail-heading .detail-title h1 + p').text()).toContain('72h 07m')
+    expect(detailCells(flightWrapper).find((cell) => cell.label === 'Duration')?.value).toBe('72h 07m')
+    flightWrapper.unmount()
+
+    mocks.listFlights.mockResolvedValue(pageOf([{ ...flight, durationSeconds: 3725 }]))
+    const relatedWrapper = await renderDetail('pilots', 101)
+    const relatedRow = relatedWrapper.findAll('.related-row')
+      .find((row) => row.text().includes('battery packs'))
+    expect(relatedRow?.text()).toContain('1h 02m')
+    expect(relatedRow?.text()).not.toContain('62m 05s')
   })
 })

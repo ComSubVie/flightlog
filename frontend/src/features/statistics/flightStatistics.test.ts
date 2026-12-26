@@ -136,13 +136,25 @@ describe('flight statistics titles and labels', () => {
 })
 
 describe('flight statistics formatting helpers', () => {
-  it('reuses the existing duration presentation', () => {
-    expect(formatDuration(0)).toBe('—')
+  it('formats long durations in hours and short durations in minutes and seconds', () => {
     expect(formatDuration(undefined)).toBe('—')
     expect(formatDuration(null)).toBe('—')
+    expect(formatDuration(Number.NaN)).toBe('—')
+    expect(formatDuration(Infinity)).toBe('—')
+    expect(formatDuration(-Infinity)).toBe('—')
+    expect(formatDuration(0)).toBe('—')
+    expect(formatDuration(-5)).toBe('—')
+    expect(formatDuration(1)).toBe('0m 01s')
     expect(formatDuration(45)).toBe('0m 45s')
-    expect(formatDuration(3725)).toBe('62m 05s')
-    expect(formatDuration(3600)).toBe('60m 00s')
+    expect(formatDuration(3599)).toBe('59m 59s')
+    expect(formatDuration(3599.9)).toBe('59m 59s')
+    expect(formatDuration(3600)).toBe('1h 00m')
+    expect(formatDuration(3600.9)).toBe('1h 00m')
+    expect(formatDuration(3700)).toBe('1h 01m')
+    expect(formatDuration(3725)).toBe('1h 02m')
+    expect(formatDuration(7199)).toBe('1h 59m')
+    expect(formatDuration(7200)).toBe('2h 00m')
+    expect(formatDuration(259620)).toBe('72h 07m')
   })
 
   it('formats flight hours rounded half up to one decimal place', () => {
@@ -329,11 +341,12 @@ describe('pilot and model statistics helpers', () => {
     expect(formatAverageDuration(0, 0)).toBe('—')
     expect(formatAverageDuration(1, 45)).toBe('0m 45s')
     expect(formatAverageDuration(8, 12)).toBe('0m 02s')
-    expect(formatAverageDuration(1, 3725)).toBe('62m 05s')
+    expect(formatAverageDuration(1, 3725)).toBe('1h 02m')
+    expect(formatAverageDuration(2, 7201)).toBe('1h 00m')
     expect(formatDuration(0)).toBe('—')
     expect(formatDuration(45)).toBe('0m 45s')
-    expect(formatDuration(3725)).toBe('62m 05s')
-    expect(formatDuration(3600)).toBe('60m 00s')
+    expect(formatDuration(3725)).toBe('1h 02m')
+    expect(formatDuration(3600)).toBe('1h 00m')
   })
 
   it('formats half-up two-decimal values and per-pilot usage exactly', () => {
@@ -393,7 +406,7 @@ describe('pilot and model statistics helpers', () => {
     expectAllFinite(hourBars.flatMap((bar) => [bar.value]), 'monthly hour bar values')
     expect(monthlyFlightRows(monthly)).toEqual([
       { key: '2025-11', label: '2025-11', values: ['0', '—'] },
-      { key: '2025-12', label: '2025-12', values: ['2', '62m 05s'] },
+      { key: '2025-12', label: '2025-12', values: ['2', '1h 02m'] },
     ])
     expect(monthlyHourRows(monthly)).toEqual([
       { key: '2025-11', label: '2025-11', values: ['0', '0.0 h'] },

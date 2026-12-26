@@ -234,7 +234,7 @@ describe('DashboardView existing sections and new statistics cards', () => {
       { label: 'AIRCRAFT IN REGISTER', value: '3', foot: '2 ready to fly' },
       { label: 'ACTIVE BATTERIES', value: '2', foot: '1 retired in history' },
       { label: 'PILOT PROFILES', value: '4', foot: 'Across 5 shared airfields' },
-      { label: 'TOTAL FLIGHT TIME', value: '62m 05s', foot: 'Across 240 recorded flights' },
+      { label: 'TOTAL FLIGHT TIME', value: '1h 02m', foot: 'Across 240 recorded flights' },
       { label: 'AVERAGE FLIGHT DURATION', value: '5m 39s', foot: 'Median 5m 00s' },
     ])
   })
