@@ -127,6 +127,11 @@ export function utcMonthLabel(year: number, month: number): string {
 export function formatDuration(seconds?: number | null): string {
   if (seconds == null || !Number.isFinite(seconds) || seconds <= 0) return '—'
   const whole = Math.trunc(seconds)
+  if (whole >= 3600) {
+    const hours = Math.floor(whole / 3600)
+    const minutes = Math.floor((whole % 3600) / 60)
+    return `${hours}h ${String(minutes).padStart(2, '0')}m`
+  }
   return `${Math.floor(whole / 60)}m ${String(whole % 60).padStart(2, '0')}s`
 }
 

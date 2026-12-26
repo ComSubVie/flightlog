@@ -569,6 +569,43 @@ describe('flights register without transfer controls', () => {
       query: { pilotId: '7', fromDate: '2026-02-03', page: 1 },
     })
   })
+
+  it('formats flight duration cells with the shared hour-aware formatter', async () => {
+    mocks.role = 'ADMIN'
+    mocks.listFlights.mockResolvedValue({
+      ...emptyPage,
+      content: [
+        {
+          id: 8, pilotId: 7, modelId: 11, airfieldId: 12,
+          takeoffAt: '2026-02-03T10:00:00Z', durationSeconds: 259620, takeoffLandingCount: 1,
+          event: 'long synthetic flight',
+        },
+        {
+          id: 9, pilotId: 7, modelId: 11, airfieldId: 12,
+          takeoffAt: '2026-02-04T10:00:00Z', durationSeconds: 3725, takeoffLandingCount: 1,
+          event: 'hour synthetic flight',
+        },
+        {
+          id: 10, pilotId: 7, modelId: 11, airfieldId: 12,
+          takeoffAt: '2026-02-05T10:00:00Z', durationSeconds: 0, takeoffLandingCount: 1,
+          event: 'empty synthetic flight',
+        },
+        {
+          id: 11, pilotId: 7, modelId: 11, airfieldId: 12,
+          takeoffAt: '2026-02-06T10:00:00Z', takeoffLandingCount: 1,
+          event: 'missing synthetic flight',
+        },
+      ],
+      totalElements: 4,
+      totalPages: 1,
+    })
+    const wrapper = trackedMount()
+    await flushPromises()
+    const headers = wrapper.findAll('.data-table thead th').map((header) => header.text())
+    const rows = wrapper.findAll('.data-table tbody tr')
+    expect(rows.map((row) => row.findAll('td')[headers.indexOf('DURATION')].text()))
+      .toEqual(['72h 07m', '1h 02m', '—', '—'])
+  })
 })
 
 describe('pilots register images', () => {
@@ -1262,7 +1299,7 @@ describe('pilot and model flight count registers', () => {
       expect(rows.map((row) => row.findAll('td')[headers.indexOf('FLIGHTS')].text()), role)
         .toEqual(['0', '1', '3', '761'])
       expect(rows.map((row) => row.findAll('td')[headers.indexOf('FLIGHT TIME')].text()), role)
-        .toEqual(['—', '1m 00s', '3m 00s', '761m 00s'])
+        .toEqual(['—', '1m 00s', '3m 00s', '12h 41m'])
       expect(rows.map((row) => row.findAll('td')[headers.indexOf('AVG DURATION')].text()), role)
         .toEqual(['—', '1m 00s', '1m 00s', '1m 00s'])
       expect(rows.map((row) => row.findAll('td')[headers.indexOf('LAST FLIGHT')].text()), role)
@@ -1297,7 +1334,7 @@ describe('pilot and model flight count registers', () => {
       expect(rows.map((row) => row.findAll('td')[headers.indexOf('FLIGHTS')].text()), role)
         .toEqual(['0', '1', '3', '761'])
       expect(rows.map((row) => row.findAll('td')[headers.indexOf('FLIGHT TIME')].text()), role)
-        .toEqual(['—', '1m 00s', '3m 00s', '761m 00s'])
+        .toEqual(['—', '1m 00s', '3m 00s', '12h 41m'])
       expect(rows.map((row) => row.findAll('td')[headers.indexOf('AVG DURATION')].text()), role)
         .toEqual(['—', '1m 00s', '1m 00s', '1m 00s'])
       expect(rows.map((row) => row.findAll('td')[headers.indexOf('USAGE PER PILOT')].text()), role)
@@ -1510,7 +1547,7 @@ describe('pilot and model register sorting', () => {
       expect(rows.map((row) => row.findAll('td')[headers.indexOf('AVG DURATION')].text()), role)
         .toEqual(['—', '1m 00s', '12m 25s', '0m 03s'])
       expect(rows.map((row) => row.findAll('td')[headers.indexOf('FLIGHT TIME')].text()), role)
-        .toEqual(['—', '1m 00s', '62m 05s', '0m 05s'])
+        .toEqual(['—', '1m 00s', '1h 02m', '0m 05s'])
       wrapper.unmount()
       mounted.splice(mounted.indexOf(wrapper), 1)
     }

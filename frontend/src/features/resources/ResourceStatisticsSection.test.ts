@@ -186,7 +186,7 @@ describe.each(['ADMIN', 'PILOT', 'VIEWER'])('ResourceStatisticsSection for %s', 
       'Flight summary', 'Flight activity', 'Flight footprint',
     ])
     expect(cellPairs(wrapper)).toEqual([
-      { label: 'Average duration', value: '62m 05s' },
+      { label: 'Average duration', value: '1h 02m' },
       { label: 'First flight', value: '2024-12-31' },
       { label: 'Last flight', value: '2025-02-03' },
       { label: 'Flights in 2026', value: '2' },
@@ -217,7 +217,7 @@ describe.each(['ADMIN', 'PILOT', 'VIEWER'])('ResourceStatisticsSection for %s', 
       .toEqual(['Month', 'Flights', 'Flight time'])
     expect(flights.findAll('table tbody tr').map((row) => [...row.findAll('th, td')].map((cell) => cell.text())))
       .toEqual([
-        ['2024-12', '1', '62m 05s'],
+        ['2024-12', '1', '1h 02m'],
         ['2025-01', '1', '1m 00s'],
         ['2025-02', '0', '—'],
       ])
@@ -282,8 +282,8 @@ describe.each(['ADMIN', 'PILOT', 'VIEWER'])('ResourceStatisticsSection for %s', 
       .toEqual(['Month', 'Flights', 'Flight time'])
     expect(flights.findAll('table tbody tr').map((row) => [...row.findAll('th, td')].map((cell) => cell.text())))
       .toEqual([
-        ['2024-12', '1', '60m 00s'],
-        ['2025-01', '4', '62m 05s'],
+        ['2024-12', '1', '1h 00m'],
+        ['2025-01', '4', '1h 02m'],
       ])
     const hours = assertChartAccessibility(wrapper, 'Monthly flight hours', 'Flight hours')
     expect(hours.findAll('table thead th').map((header) => header.text()))

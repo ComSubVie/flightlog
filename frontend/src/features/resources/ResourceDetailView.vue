@@ -639,6 +639,7 @@ import {
 import MaintenanceHistoryItem from '../maintenance/MaintenanceHistoryItem.vue'
 import ModelImageField from './ModelImageField.vue'
 import ResourceStatisticsSection from './ResourceStatisticsSection.vue'
+import { formatDuration } from '../statistics/flightStatistics'
 import { modelSizeLabel } from './modelSizeLabel'
 import { resourceLabels, type ResourceKind } from './resourceTypes'
 
@@ -1041,11 +1042,6 @@ function formatDate(value?: string): string {
   if (!value) return 'Not recorded'
   const date = new Date(value)
   return Number.isNaN(date.valueOf()) ? value : new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: value.includes('T') ? 'short' : undefined }).format(date)
-}
-
-function formatDuration(value?: number): string {
-  if (!value) return '—'
-  return `${Math.floor(value / 60)}m ${String(value % 60).padStart(2, '0')}s`
 }
 
 function nullableDraftNumber(value: string | number | undefined): number | null {

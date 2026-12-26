@@ -162,7 +162,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Feature-T47](tickets/Feature-T47.md) | to-do | Add mouseover information to all charts |  |  |
 | [Feature-T48](tickets/Feature-T48.md) | to-do | Add page number navigation to paginated lists |  |  |
 | [Feature-T49](tickets/Feature-T49.md) | to-do | Add sorting to the flights, batteries, and airfields registers |  |  |
-| [Feature-T50](tickets/Feature-T50.md) | to-do | Show hours in long flight durations |  |  |
+| [Feature-T50](tickets/done/Feature-T50.md) | done | Show hours in long flight durations | 2026-12-26 |  |
 
 ### Optimizations
 
