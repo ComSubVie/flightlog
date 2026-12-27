@@ -5,6 +5,13 @@ import java.time.LocalDate;
 
 public class FlightListParameters {
     private static final int DEFAULT_SIZE = 20;
+    private static final String SORT_DESCRIPTION = "Optional flight sort key. Missing, empty, or whitespace-only "
+            + "applies the default order; surrounding whitespace is trimmed; the value is case-sensitive and must "
+            + "be pilotName, modelName, takeoffAt, durationSeconds, or takeoffLandingCount, and any other value "
+            + "returns 400.";
+    private static final String ORDER_DESCRIPTION = "Optional sort direction, asc or desc. Missing, empty, or "
+            + "whitespace-only defaults to desc when sort is present; surrounding whitespace is trimmed; the value "
+            + "is case-sensitive; an order without sort or any other value returns 400.";
     private Long pilotId;
     private Long modelId;
     private Long airfieldId;
@@ -15,6 +22,11 @@ public class FlightListParameters {
     private int page;
     @Schema(minimum = "1", maximum = "100", defaultValue = "20")
     private int size = DEFAULT_SIZE;
+    @Schema(description = SORT_DESCRIPTION, allowableValues = {"pilotName", "modelName", "takeoffAt",
+            "durationSeconds", "takeoffLandingCount"})
+    private String sort;
+    @Schema(description = ORDER_DESCRIPTION, allowableValues = {"asc", "desc"})
+    private String order;
 
     public Long getPilotId() {
         return pilotId;
@@ -78,5 +90,21 @@ public class FlightListParameters {
 
     public void setSize(int size) {
         this.size = size;
+    }
+
+    public String getSort() {
+        return sort;
+    }
+
+    public void setSort(String sort) {
+        this.sort = sort;
+    }
+
+    public String getOrder() {
+        return order;
+    }
+
+    public void setOrder(String order) {
+        this.order = order;
     }
 }

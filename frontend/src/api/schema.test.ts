@@ -6,8 +6,8 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import type { components, paths } from './schema'
 import type {
-  AirfieldRequest, AirfieldResponse, BatteryHealthStatus, BatteryHealthSummaryResponse,
-  BatteryHealthTrend, BatteryListQuery, LoginRequest, ModelListQuery, PilotRequest,
+  AirfieldListQuery, AirfieldRequest, AirfieldResponse, BatteryHealthStatus, BatteryHealthSummaryResponse,
+  BatteryHealthTrend, BatteryListQuery, FlightFilters, FlightListQuery, LoginRequest, ModelListQuery, PilotRequest,
 } from './types'
 
 const requireFromFrontend = createRequire(`${process.cwd()}/package.json`)
@@ -420,7 +420,8 @@ describe('generated response contract types', () => {
   it('documents the optional battery list name query alongside page and size', () => {
     const operation = openApi.paths['/api/batteries'].get
     expect(operation?.parameters.map((parameter) => [parameter.name, parameter.in, parameter.required]))
-      .toEqual([['page', 'query', false], ['size', 'query', false], ['name', 'query', false]])
+      .toEqual([['page', 'query', false], ['size', 'query', false], ['name', 'query', false],
+        ['sort', 'query', false], ['order', 'query', false]])
     const nameParameter = operation?.parameters.find((parameter) => parameter.name === 'name')
     expect(nameParameter?.schema).toMatchObject({ type: 'string' })
     expect(nameParameter?.schema).not.toHaveProperty('nullable')
@@ -433,7 +434,91 @@ describe('generated response contract types', () => {
     expectTypeOf<NonNullable<paths['/api/batteries']['get']['parameters']['query']>>()
       .toEqualTypeOf<BatteryListQuery>()
     expectTypeOf<BatteryListQuery>()
-      .toEqualTypeOf<{ page?: number; size?: number; name?: string }>()
+      .toEqualTypeOf<{
+        page?: number; size?: number; name?: string;
+        sort?: 'name' | 'cellCount' | 'capacity' | 'cycles' | 'healthScore' | 'status';
+        order?: 'asc' | 'desc';
+      }>()
+  })
+
+  it('documents flights, batteries, and airfields list sorting parameters and tracked declarations', () => {
+    const expected = [
+      {
+        path: '/api/flights',
+        names: ['pilotId', 'modelId', 'airfieldId', 'batteryId', 'fromDate', 'toDate', 'page', 'size',
+          'sort', 'order'],
+        keys: ['pilotName', 'modelName', 'takeoffAt', 'durationSeconds', 'takeoffLandingCount'],
+      },
+      {
+        path: '/api/batteries',
+        names: ['page', 'size', 'name', 'sort', 'order'],
+        keys: ['name', 'cellCount', 'capacity', 'cycles', 'healthScore', 'status'],
+      },
+      {
+        path: '/api/airfields',
+        names: ['page', 'size', 'pilotId', 'sort', 'order'],
+        keys: ['name', 'latitude', 'longitude', 'elevationMeters', 'visibility', 'madbId'],
+      },
+    ] as const
+    for (const { path, names, keys } of expected) {
+      const operation = openApi.paths[path].get
+      expect(operation?.parameters.map((parameter) => parameter.name), path).toEqual([...names])
+      for (const parameter of operation?.parameters ?? []) {
+        expect(parameter.in, `${path} ${parameter.name}`).toBe('query')
+        expect(parameter.required, `${path} ${parameter.name}`).toBe(false)
+      }
+      const parameters = new Map((operation?.parameters ?? []).map((parameter) => [parameter.name, parameter]))
+      const sort = parameters.get('sort')!
+      expect(sort.schema, `${path} sort schema`).toMatchObject({ type: 'string', enum: [...keys] })
+      expect(sort.schema, `${path} sort schema`).not.toHaveProperty('format')
+      expect(sort.description, `${path} sort description`).toMatch(/\S/u)
+      for (const key of keys) expect(sort.description, `${path} sort description`).toContain(key)
+      for (const pattern of [/trim/u, /empty/u, /whitespace-only/u, /default/u, /case-sensitive/u, /400/u]) {
+        expect(sort.description, `${path} sort description`).toMatch(pattern)
+      }
+      const order = parameters.get('order')!
+      expect(order.schema, `${path} order schema`).toMatchObject({
+        type: 'string', enum: ['asc', 'desc'],
+      })
+      expect(order.schema, `${path} order schema`).not.toHaveProperty('format')
+      expect(order.description, `${path} order description`).toMatch(/\S/u)
+      for (const pattern of [/trim/u, /empty/u, /whitespace-only/u, /default/u, /case-sensitive/u, /400/u]) {
+        expect(order.description, `${path} order description`).toMatch(pattern)
+      }
+    }
+    expectTypeOf<FlightListQuery>().toEqualTypeOf<NonNullable<FlightFilters>>()
+    expectTypeOf<FlightListQuery>().toEqualTypeOf<{
+      pilotId?: number; modelId?: number; airfieldId?: number; batteryId?: number;
+      fromDate?: string; toDate?: string; page?: number; size?: number;
+      sort?: 'pilotName' | 'modelName' | 'takeoffAt' | 'durationSeconds' | 'takeoffLandingCount';
+      order?: 'asc' | 'desc';
+    }>()
+    expectTypeOf<AirfieldListQuery>().toEqualTypeOf<NonNullable<paths['/api/airfields']['get']['parameters']['query']>>()
+    expectTypeOf<AirfieldListQuery>().toEqualTypeOf<{
+      page?: number; size?: number; pilotId?: number;
+      sort?: 'name' | 'latitude' | 'longitude' | 'elevationMeters' | 'visibility' | 'madbId';
+      order?: 'asc' | 'desc';
+    }>()
+    const tracked = readFileSync(path.resolve(process.cwd(), 'src/api/schema.d.ts'), 'utf8')
+    expect(tracked).toContain(
+      'sort?: "pilotName" | "modelName" | "takeoffAt" | "durationSeconds" | "takeoffLandingCount";')
+    expect(tracked).toContain('sort?: "name" | "cellCount" | "capacity" | "cycles" | "healthScore" | "status";')
+    expect(tracked).toContain(
+      'sort?: "name" | "latitude" | "longitude" | "elevationMeters" | "visibility" | "madbId";')
+    expect(tracked).toContain('order?: "asc" | "desc";')
+    const temporaryDirectory = mkdtempSync(path.join(os.tmpdir(), 'flightlog-register-sorting-schema-repeat-'))
+    try {
+      const output = path.join(temporaryDirectory, 'schema.d.ts')
+      execFileSync(process.execPath, [
+        'node_modules/openapi-typescript/bin/cli.js',
+        '../contracts/openapi.yaml',
+        '--default-non-nullable', 'false',
+        '-o', output,
+      ], { cwd: process.cwd(), stdio: 'pipe' })
+      expect(readFileSync(output, 'utf8')).toBe(tracked)
+    } finally {
+      rmSync(temporaryDirectory, { recursive: true, force: true })
+    }
   })
 
   it('documents every optional model list query parameter and the retired status enum', () => {

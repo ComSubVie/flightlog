@@ -2,12 +2,14 @@ import { http } from '../api/client'
 import type { components } from '../api/schema'
 import type { operations } from '../api/schema'
 import type {
+  AirfieldListSort,
   AirfieldRequest,
   AirfieldResponse,
   AuditResponse,
   AuthResponse,
   BatteryHealthResponse,
   BatteryListQuery,
+  BatteryListSort,
   BatteryPilotRequest,
   BatteryRequest,
   BatteryResponse,
@@ -18,6 +20,7 @@ import type {
   CommentRequest,
   CommentResponse,
   FlightFilters,
+  FlightListSort,
   FlightReferenceKind,
   FlightReferenceResponse,
   FlightRequest,
@@ -89,7 +92,7 @@ const MODEL_LIST_FILTER_KEYS = [
 ] as const
 type ModelListFilterKey = (typeof MODEL_LIST_FILTER_KEYS)[number]
 type ListSortFilterValues = {
-  sort?: PilotListSort | ModelListSort | string | undefined
+  sort?: PilotListSort | ModelListSort | FlightListSort | BatteryListSort | AirfieldListSort | string | undefined
   order?: ListSortOrder | string | undefined
 }
 type ModelListFilterValues = {
@@ -213,9 +216,9 @@ export const flightlogApi = {
   },
 
   airfields: {
-    list: (page = 0, size = 20, pilotId?: number) =>
-      http.get<PageResponse<AirfieldResponse>>(`/api/airfields${pageQuery(page, size)}${
-        pilotId == null ? '' : `&pilotId=${encodeURIComponent(pilotId)}`}`),
+    list: (page = 0, size = 20, pilotId?: number, filters: ListSortFilterValues = {}) =>
+      http.get<PageResponse<AirfieldResponse>>(
+        `/api/airfields${http.queryString({ page, size, pilotId, ...listSortFilters(filters) })}`),
     get: (id: number) => http.get<AirfieldResponse>(`/api/airfields/${id}`),
     create: (data: AirfieldRequest) => http.post<AirfieldResponse>('/api/airfields', data),
     update: (id: number, data: AirfieldRequest) => http.put<AirfieldResponse>(`/api/airfields/${id}`, data),
@@ -231,7 +234,13 @@ export const flightlogApi = {
 
   flights: {
     list: (filters: FlightFilters = {}) => {
-      const query: FlightFilters = { ...filters, page: filters.page ?? 0, size: filters.size ?? 20 }
+      const { sort, order, ...rest } = filters ?? {}
+      const query = {
+        ...rest,
+        page: rest.page ?? 0,
+        size: rest.size ?? 20,
+        ...listSortFilters({ sort, order }),
+      }
       return http.get<PageResponse<FlightResponse>>(`/api/flights${http.queryString(query)}`)
     },
     get: (id: number) => http.get<FlightResponse>(`/api/flights/${id}`),
@@ -313,10 +322,12 @@ export const flightlogApi = {
   },
 
   batteries: {
-    list: (page = 0, size = 20, name?: BatteryListQuery['name']) => {
+    list: (page = 0, size = 20, name?: BatteryListQuery['name'], filters: ListSortFilterValues = {}) => {
       const trimmedName = name?.trim()
       return http.get<PageResponse<BatteryResponse>>(
-        `/api/batteries${http.queryString({ page, size, name: trimmedName || undefined })}`,
+        `/api/batteries${http.queryString({
+          page, size, name: trimmedName || undefined, ...listSortFilters(filters),
+        })}`,
       )
     },
     get: (id: number) => http.get<BatteryResponse>(`/api/batteries/${id}`),

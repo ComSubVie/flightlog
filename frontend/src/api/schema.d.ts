@@ -4092,6 +4092,10 @@ export interface operations {
                 toDate?: string;
                 page?: number;
                 size?: number;
+                /** @description Optional flight sort key. Missing, empty, or whitespace-only applies the default order; surrounding whitespace is trimmed; the value is case-sensitive and must be pilotName, modelName, takeoffAt, durationSeconds, or takeoffLandingCount, and any other value returns 400. */
+                sort?: "pilotName" | "modelName" | "takeoffAt" | "durationSeconds" | "takeoffLandingCount";
+                /** @description Optional sort direction, asc or desc. Missing, empty, or whitespace-only defaults to desc when sort is present; surrounding whitespace is trimmed; the value is case-sensitive; an order without sort or any other value returns 400. */
+                order?: "asc" | "desc";
             };
             header?: never;
             path?: never;
@@ -4621,6 +4625,10 @@ export interface operations {
                 size?: number;
                 /** @description Optional battery name substring; surrounding whitespace is trimmed and a blank value applies no filter. */
                 name?: string;
+                /** @description Optional battery sort key. Missing, empty, or whitespace-only applies the existing default order; surrounding whitespace is trimmed; the value is case-sensitive and must be name, cellCount, capacity, cycles, healthScore, or status, and any other value returns 400. */
+                sort?: "name" | "cellCount" | "capacity" | "cycles" | "healthScore" | "status";
+                /** @description Optional sort direction, asc or desc. Missing, empty, or whitespace-only defaults to desc when sort is present; surrounding whitespace is trimmed; the value is case-sensitive; an order without sort or any other value returns 400. */
+                order?: "asc" | "desc";
             };
             header?: never;
             path?: never;
@@ -5049,6 +5057,10 @@ export interface operations {
                 size?: number;
                 /** @description ADMIN receives all airfields and pilotId has no effect; VIEWER receives public airfields and pilotId has no effect. A PILOT receives public airfields plus airfields visible through the selected profile when the PILOT currently manages that profile, including owner-visible and explicitly shared airfields. When pilotId is omitted, unknown, or unmanaged, a PILOT receives public airfields plus airfields visible through all profiles the PILOT currently manages, or public airfields only if no profiles are managed. This parameter does not grant access. */
                 pilotId?: number;
+                /** @description Optional airfield sort key. Missing, empty, or whitespace-only applies the existing default order; surrounding whitespace is trimmed; the value is case-sensitive and must be name, latitude, longitude, elevationMeters, visibility, or madbId, and any other value returns 400. */
+                sort?: "name" | "latitude" | "longitude" | "elevationMeters" | "visibility" | "madbId";
+                /** @description Optional sort direction, asc or desc. Missing, empty, or whitespace-only defaults to desc when sort is present; surrounding whitespace is trimmed; the value is case-sensitive; an order without sort or any other value returns 400. */
+                order?: "asc" | "desc";
             };
             header?: never;
             path?: never;

@@ -1,12 +1,12 @@
 package com.flightlog.backend.airfield;
 
 import com.flightlog.backend.common.web.PageResponse;
-import com.flightlog.backend.common.web.Pagination;
 import com.flightlog.backend.common.web.CreatedResponse;
 import com.flightlog.backend.common.web.ProtectedApi;
 import com.flightlog.backend.common.web.SuccessfulResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -23,6 +23,14 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping(value = "/api/airfields", produces = "application/json")
 @ProtectedApi
 public class AirfieldController {
+    private static final String SORT_DESCRIPTION = "Optional airfield sort key. Missing, empty, or whitespace-only "
+            + "applies the existing default order; surrounding whitespace is trimmed; the value is case-sensitive "
+            + "and must be name, latitude, longitude, elevationMeters, visibility, or madbId, and any other value "
+            + "returns 400.";
+    private static final String ORDER_DESCRIPTION = "Optional sort direction, asc or desc. Missing, empty, or "
+            + "whitespace-only defaults to desc when sort is present; surrounding whitespace is trimmed; the value "
+            + "is case-sensitive; an order without sort or any other value returns 400.";
+
     private final AirfieldService airfieldService;
 
     public AirfieldController(AirfieldService airfieldService) {
@@ -40,8 +48,11 @@ public class AirfieldController {
     @GetMapping
     @Operation(summary = "List airfields", tags = {"Airfields"})
     @SuccessfulResponse
-    @Pagination
-    public PageResponse<AirfieldResponse> list(@RequestParam(defaultValue = "0") int page,
+    public PageResponse<AirfieldResponse> list(
+            @Parameter(schema = @Schema(type = "integer", format = "int32", minimum = "0", defaultValue = "0"))
+            @RequestParam(defaultValue = "0") int page,
+            @Parameter(schema = @Schema(type = "integer", format = "int32", minimum = "1", maximum = "100",
+                    defaultValue = "20"))
             @RequestParam(defaultValue = "20") int size,
             @Parameter(description = "ADMIN receives all airfields and pilotId has no effect; VIEWER receives public "
                     + "airfields and pilotId has no effect. A PILOT receives public airfields plus airfields visible "
@@ -50,8 +61,17 @@ public class AirfieldController {
                     + "a PILOT receives public airfields plus airfields visible through all profiles the PILOT "
                     + "currently manages, or public airfields only if no profiles are managed. This parameter does "
                     + "not grant access.")
-            @RequestParam(required = false) Long pilotId) {
-        return airfieldService.list(page, size, pilotId);
+            @RequestParam(required = false) Long pilotId,
+            @Parameter(description = SORT_DESCRIPTION,
+                    schema = @Schema(type = "string", description = SORT_DESCRIPTION,
+                            allowableValues = {"name", "latitude", "longitude", "elevationMeters", "visibility",
+                                    "madbId"}))
+            @RequestParam(required = false) String sort,
+            @Parameter(description = ORDER_DESCRIPTION,
+                    schema = @Schema(type = "string", description = ORDER_DESCRIPTION,
+                            allowableValues = {"asc", "desc"}))
+            @RequestParam(required = false) String order) {
+        return airfieldService.list(page, size, pilotId, sort, order);
     }
 
     @GetMapping("/{id}")

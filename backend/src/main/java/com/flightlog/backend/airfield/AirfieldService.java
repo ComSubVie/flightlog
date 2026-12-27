@@ -10,6 +10,7 @@ import com.flightlog.backend.pilot.PilotRepository;
 import com.flightlog.backend.security.AccessPolicy;
 import com.flightlog.backend.user.UserAccount;
 import com.flightlog.backend.user.UserRole;
+import java.util.List;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Page;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -49,25 +50,64 @@ public class AirfieldService {
 
     @Transactional(readOnly = true)
     @PreAuthorize("isAuthenticated()")
-    public PageResponse<AirfieldResponse> list(int page, int size, Long pilotId) {
+    public PageResponse<AirfieldResponse> list(int page, int size, Long pilotId, String sort, String order) {
         Pageable pageable = PageParameters.pageable(page, size);
+        var sortRequest = AirfieldListSort.parse(sort, order);
         UserAccount actor = accessPolicy.currentUser();
-        Page<Airfield> fields;
-        if (actor.getRole() == UserRole.ADMIN) {
-            fields = airfieldRepository.findAll(pageable);
-        } else if (actor.getRole() != UserRole.PILOT) {
-            fields = airfieldRepository.findByVisibility(AirfieldVisibility.PUBLIC, pageable);
-        } else if (pilotId != null && accessPolicy.canManagePilot(pilotId)) {
-            fields = airfieldRepository.findVisibleToProfiles(AirfieldVisibility.PUBLIC, java.util.List.of(pilotId),
-                    pageable);
-        } else {
-            var managed = pilotRepository.findManagedByManagerId(actor.getId()).stream()
-                    .map(Pilot::getId).toList();
-            fields = managed.isEmpty()
-                    ? airfieldRepository.findByVisibility(AirfieldVisibility.PUBLIC, pageable)
-                    : airfieldRepository.findVisibleToProfiles(AirfieldVisibility.PUBLIC, managed, pageable);
+        if (!sortRequest.active()) {
+            return PageResponse.from(pageAirfields(actor, pilotId, pageable), this::response);
         }
-        return PageResponse.from(fields, this::response);
+        return sortedList(matchingAirfields(actor, pilotId), pageable, sortRequest);
+    }
+
+    private Page<Airfield> pageAirfields(UserAccount actor, Long pilotId, Pageable pageable) {
+        if (actor.getRole() == UserRole.ADMIN) {
+            return airfieldRepository.findAll(pageable);
+        }
+        if (actor.getRole() != UserRole.PILOT) {
+            return airfieldRepository.findByVisibility(AirfieldVisibility.PUBLIC, pageable);
+        }
+        if (pilotId != null && accessPolicy.canManagePilot(pilotId)) {
+            return airfieldRepository.findVisibleToProfiles(AirfieldVisibility.PUBLIC, List.of(pilotId), pageable);
+        }
+        var managed = managedPilotIds(actor);
+        return managed.isEmpty()
+                ? airfieldRepository.findByVisibility(AirfieldVisibility.PUBLIC, pageable)
+                : airfieldRepository.findVisibleToProfiles(AirfieldVisibility.PUBLIC, managed, pageable);
+    }
+
+    private List<Airfield> matchingAirfields(UserAccount actor, Long pilotId) {
+        if (actor.getRole() == UserRole.ADMIN) {
+            return airfieldRepository.findAll();
+        }
+        if (actor.getRole() != UserRole.PILOT) {
+            return airfieldRepository.findByVisibility(AirfieldVisibility.PUBLIC);
+        }
+        if (pilotId != null && accessPolicy.canManagePilot(pilotId)) {
+            return airfieldRepository.findVisibleToProfilesList(AirfieldVisibility.PUBLIC, List.of(pilotId));
+        }
+        var managed = managedPilotIds(actor);
+        return managed.isEmpty()
+                ? airfieldRepository.findByVisibility(AirfieldVisibility.PUBLIC)
+                : airfieldRepository.findVisibleToProfilesList(AirfieldVisibility.PUBLIC, managed);
+    }
+
+    private List<Long> managedPilotIds(UserAccount actor) {
+        return pilotRepository.findManagedByManagerId(actor.getId()).stream().map(Pilot::getId).toList();
+    }
+
+    private PageResponse<AirfieldResponse> sortedList(List<Airfield> matching, Pageable pageable,
+            AirfieldListSort.Request sortRequest) {
+        var ordered = AirfieldListSort.sort(matching, sortRequest);
+        int totalElements = ordered.size();
+        int size = pageable.getPageSize();
+        int totalPages = (totalElements + size - 1) / size;
+        long offset = (long) pageable.getPageNumber() * size;
+        int fromIndex = offset > totalElements ? totalElements : (int) offset;
+        long upper = offset + size;
+        int toIndex = upper > totalElements ? totalElements : (int) upper;
+        var content = ordered.subList(fromIndex, toIndex).stream().map(this::response).toList();
+        return new PageResponse<>(content, pageable.getPageNumber(), size, totalElements, totalPages);
     }
 
     @Transactional(readOnly = true)

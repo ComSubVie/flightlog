@@ -47,6 +47,8 @@ export type PageResponse<T> = Omit<Required<components['schemas']['PageResponseP
 }
 
 export type FlightFilters = paths['/api/flights']['get']['parameters']['query']
+export type FlightListQuery = NonNullable<FlightFilters>
+export type FlightListSort = NonNullable<FlightListQuery['sort']>
 export type FlightStatisticsResponse = components['schemas']['FlightStatisticsResponse']
 export type FlightStatisticsQuery = NonNullable<paths['/api/flight-statistics']['get']['parameters']['query']>
 export type PilotStatisticsResponse = components['schemas']['PilotStatisticsResponse']
@@ -59,6 +61,9 @@ export type ModelStatisticsPilotFlightsResponse = components['schemas']['ModelSt
 export type ModelStatisticsActivityResponse = components['schemas']['ModelStatisticsActivityResponse']
 export type ModelStatisticsFootprintResponse = components['schemas']['ModelStatisticsFootprintResponse']
 export type BatteryListQuery = NonNullable<paths['/api/batteries']['get']['parameters']['query']>
+export type BatteryListSort = NonNullable<BatteryListQuery['sort']>
+export type AirfieldListQuery = NonNullable<paths['/api/airfields']['get']['parameters']['query']>
+export type AirfieldListSort = NonNullable<AirfieldListQuery['sort']>
 export type PilotListQuery = NonNullable<paths['/api/pilots']['get']['parameters']['query']>
 export type PilotListSort = NonNullable<PilotListQuery['sort']>
 export type ModelListQuery = NonNullable<paths['/api/models']['get']['parameters']['query']>
