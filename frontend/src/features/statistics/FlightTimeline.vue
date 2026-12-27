@@ -9,7 +9,7 @@
           <span>{{ FLIGHT_STATISTICS_LEGENDS.flightsPerDay }}</span>
         </li>
       </ul>
-      <div class="chart-canvas">
+      <div class="chart-canvas" :style="heatmapCanvasStyle">
         <svg class="chart-svg" :viewBox="`0 0 ${heatmap.width} ${heatmap.height}`" role="img"
           :aria-labelledby="`${titleId} ${descriptionId}`" preserveAspectRatio="xMidYMid meet">
           <title :id="titleId">{{ FLIGHT_STATISTICS_CHART_TITLES.calendarHeatmap }}</title>
@@ -102,6 +102,9 @@ import {
 const props = defineProps<{ timeline: StatisticsTimeline }>()
 
 const HEATMAP_FILLS = ['#edf0ec', '#d4e0d2', '#98c17c', '#527360', '#2f4637']
+// The widest calendar heatmap can scale its SVG shorter than the tooltip.
+// Keep the canvas tall enough for the tooltip heading and one row.
+const heatmapCanvasStyle = { minHeight: '52px' }
 
 const uid = useId()
 const titleId = `flight-timeline-title-${uid}`

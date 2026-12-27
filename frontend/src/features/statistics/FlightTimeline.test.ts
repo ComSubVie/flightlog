@@ -366,6 +366,37 @@ describe('FlightTimeline shared F2 component', () => {
       expect(position.top + tooltipSize.height).toBeLessThanOrEqual(canvas.height)
     }
 
+    const heatmapCanvas = figureByTitle(wrapper, 'Flight calendar heatmap').get('.chart-canvas')
+    expect(Number.parseFloat((heatmapCanvas.element as HTMLElement).style.minHeight))
+      .toBeGreaterThanOrEqual(48)
+
+    const shortCanvas = { width: 300, height: 30 }
+    const shortPosition = positionChartTooltip({
+      canvas: shortCanvas,
+      tooltip: tooltipSize,
+      anchor: { left: 140, top: 10, width: 20, height: 20 },
+    })
+    expect(shortPosition.left).toBeGreaterThanOrEqual(0)
+    expect(shortPosition.left + tooltipSize.width).toBeLessThanOrEqual(shortCanvas.width)
+    expect(shortPosition.top).toBe(0)
+
+    const heatmapCanvasSize = { width: 300, height: 52 }
+    const heatmapTooltipSize = { width: 120, height: 47 }
+    for (const anchor of [
+      { left: 0, top: 0, width: 20, height: 2 },
+      { left: 280, top: 10, width: 20, height: 2 },
+    ]) {
+      const position = positionChartTooltip({
+        canvas: heatmapCanvasSize,
+        tooltip: heatmapTooltipSize,
+        anchor,
+      })
+      expect(position.left).toBeGreaterThanOrEqual(0)
+      expect(position.top).toBeGreaterThanOrEqual(0)
+      expect(position.left + heatmapTooltipSize.width).toBeLessThanOrEqual(heatmapCanvasSize.width)
+      expect(position.top + heatmapTooltipSize.height).toBeLessThanOrEqual(heatmapCanvasSize.height)
+    }
+
     const emptyWrapper = mountTimeline(emptyTimeline)
     for (const title of [FLIGHT_STATISTICS_CHART_TITLES.calendarHeatmap,
       FLIGHT_STATISTICS_CHART_TITLES.monthlyFlights, FLIGHT_STATISTICS_CHART_TITLES.monthlyFlightHours]) {

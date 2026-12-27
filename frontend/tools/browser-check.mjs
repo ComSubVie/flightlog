@@ -11918,16 +11918,7 @@ function assertChartTooltipVisibleState(state, label) {
     throw new Error(`${label} tooltip text contrast was ${contrast.toFixed(2)} instead of at least 4.5: ${JSON.stringify({ color: tooltip.color, background: tooltip.backgroundColor })}.`);
   }
   if (!state.canvasRect) throw new Error(`${label} could not measure the chart canvas.`);
-  if (tooltip.rect.left < state.canvasRect.left - 1.5
-    || tooltip.rect.right > state.canvasRect.right + 1.5) {
-    throw new Error(`${label} tooltip rectangle left the chart canvas width: ${JSON.stringify({ inner: tooltip.rect, outer: state.canvasRect })}.`);
-  }
-  // A zero-filled wide calendar heatmap can render a canvas shorter than the
-  // readable tooltip; the tooltip still starts inside the canvas and stays
-  // inside the chart figure without clipping.
-  if (state.canvasRect.height + 1.5 >= tooltip.rect.height) {
-    assertChartTooltipRectInside(tooltip.rect, state.canvasRect, `${label} canvas`);
-  }
+  assertChartTooltipRectInside(tooltip.rect, state.canvasRect, `${label} canvas`);
   assertChartTooltipRectInside(tooltip.rect, state.figureRect, `${label} figure`);
   if (state.pageOverflow) throw new Error(`${label} had page-level horizontal overflow.`);
   if (state.svgTitles.length !== 1 || !state.svgTitles[0].parentIsSvgRoot
@@ -12255,7 +12246,6 @@ async function verifyBarChartTooltipSurface({
   evidenceDir = null,
   screenshotBaseName = null,
   expectedHoverContent = null,
-  skipTabTraversal = false,
 }) {
   const surfaceLabel = `${label} ${figureTitle}`;
   let state = await readChartTooltipState(cdp, figureTitle);
@@ -12334,11 +12324,11 @@ async function verifyBarChartTooltipSurface({
   state = await readChartTooltipState(cdp, figureTitle);
   assertChartTooltipHiddenState(state, `${surfaceLabel} Escape`);
   assertChartFocusRingState(state, `${surfaceLabel} Escape focus indicator`);
-  if (skipTabTraversal) return models;
 
   let focus = await readChartFocusState(cdp);
   let previousIndex = hoverModel.index;
-  for (let step = 0; step < 120; step += 1) {
+  const traversalLimit = models.length + 1;
+  for (let step = 0; step < traversalLimit; step += 1) {
     await pressBrowserKey(cdp, "Tab", 9);
     await settleChartTooltipFrames(cdp);
     focus = await readChartFocusState(cdp);
@@ -13338,7 +13328,6 @@ async function verifyDashboardChartTooltips(cdp, signal) {
       signal,
       figureTitle,
       label: "ADMIN dashboard",
-      skipTabTraversal: true,
     });
   }
 }
