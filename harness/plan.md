@@ -112,6 +112,10 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Dev-T49](tickets/Dev-T49.md) | to-do | Move source line numbers out of link destinations in three learning topics |  |  |
 | [Dev-T50](tickets/Dev-T50.md) | to-do | Link the component README files from the documentation index |  |  |
 | [Dev-T51](tickets/Dev-T51.md) | to-do | Split dense requirement blocks in specifications for navigation |  |  |
+| [Dev-T52](tickets/Dev-T52.md) | to-do | Include the synthetic disposable setup account in guide capture account allowlists |  |  |
+| [Dev-T53](tickets/Dev-T53.md) | to-do | Restore the PILOT maintenance form guide capture identity and viewer comment prerequisite |  |  |
+| [Dev-T54](tickets/Dev-T54.md) | to-do | Fit the PILOT battery record guide capture within the viewport |  |  |
+| [Dev-T55](tickets/Dev-T55.md) | to-do | Restore the ADMIN JSON merge preview guide capture identity |  |  |
 
 ### Features
 
@@ -254,7 +258,7 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 | [Compliance-03](checks/Compliance-03.md) | After any agent, gate, ticket-template, or plan-workflow change and at least monthly | 2026-12-27T21:35:18+0100 | clean | Compliance-03-20261227-2135 | Agent role and harness consistency |
 | [Compliance-04](checks/Compliance-04.md) | Weekly and after documentation moves or renames | 2026-12-27T21:49:10+0100 | findings: 1 ticketed (Dev-T49) | Compliance-04-20261227-2149 | Markdown links and formatting |
 | [Compliance-05](checks/Compliance-05.md) | Quarterly and before each planning session | 2026-12-27T21:57:30+0100 | findings: 1 fixed, 2 ticketed (Dev-T50, Dev-T51), 1 decision needed (ticketed Agent-T102), 1 duplicate (Dev-T48) | Compliance-05-20261227-2157 | Authored documentation health and staleness |
-| [Compliance-07](checks/Compliance-07.md) | After Dev-T2 is accepted, after guide-generator changes, and before releases that include guide changes | 2026-12-02T03:38:24+0100 | findings: 5 ticketed (Dev-T21, Dev-T22, Dev-T23, Dev-T24, Dev-T25) | Compliance-07-20261202-0338 | Generated user-guide completeness, accuracy, and privacy |
+| [Compliance-07](checks/Compliance-07.md) | After Dev-T2 is accepted, after guide-generator changes, and before releases that include guide changes | 2026-12-27T22:11:47+0100 | findings: 4 ticketed (Dev-T52, Dev-T53, Dev-T54, Dev-T55) | Compliance-07-20261227-2211 | Generated user-guide completeness, accuracy, and privacy |
 
 ## Ticket token usage
 
