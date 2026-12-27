@@ -54,8 +54,8 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Bug-T26](tickets/done/Bug-T26.md) | done | Name the battery and actual pilot in flight-import battery errors | 2026-12-24 | 7093073 |
 | [Bug-T27](tickets/done/Bug-T27.md) | done | Report all flight-import association mismatches in one response | 2026-12-24 | 12124211 |
 | [Bug-T28](tickets/done/Bug-T28.md) | done | Deduplicate and group flight-import association mismatches in the combined message | 2026-12-24 | 9932899 |
-| [Bug-T29](tickets/done/Bug-T29.md) | done | Align chart typography with the surrounding text | 2026-12-25 |  |
-| [Bug-T30](tickets/done/Bug-T30.md) | done | Align model detail activity charts with pilot detail charts | 2026-12-25 |  |
+| [Bug-T29](tickets/done/Bug-T29.md) | done | Align chart typography with the surrounding text | 2026-12-25 | 31059230 |
+| [Bug-T30](tickets/done/Bug-T30.md) | done | Align model detail activity charts with pilot detail charts | 2026-12-25 | 13747191 |
 
 ### Development
 
@@ -159,10 +159,10 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Feature-T44](tickets/done/Feature-T44.md) | done | Show flight counts and total flight time for pilots and models | 2026-12-24 | 36300422 |
 | [Feature-T45](tickets/done/Feature-T45.md) | done | Add the flight statistics page, API, filters, and dashboard statistics | 2026-12-24 | 69919651 |
 | [Feature-T46](tickets/done/Feature-T46.md) | done | Show pilot and model flight statistics and sort pilot and model registers | 2026-12-25 | 219063270 |
-| [Feature-T47](tickets/done/Feature-T47.md) | done | Add mouseover information to all charts | 2026-12-27 |  |
-| [Feature-T48](tickets/done/Feature-T48.md) | done | Add page number navigation to paginated lists | 2026-12-27 |  |
-| [Feature-T49](tickets/done/Feature-T49.md) | done | Add sorting to the flights, batteries, and airfields registers | 2026-12-27 |  |
-| [Feature-T50](tickets/done/Feature-T50.md) | done | Show hours in long flight durations | 2026-12-26 |  |
+| [Feature-T47](tickets/done/Feature-T47.md) | done | Add mouseover information to all charts | 2026-12-27 | 85490875 |
+| [Feature-T48](tickets/done/Feature-T48.md) | done | Add page number navigation to paginated lists | 2026-12-27 | 26529393 |
+| [Feature-T49](tickets/done/Feature-T49.md) | done | Add sorting to the flights, batteries, and airfields registers | 2026-12-27 | 59748268 |
+| [Feature-T50](tickets/done/Feature-T50.md) | done | Show hours in long flight durations | 2026-12-26 | 18567593 |
 
 ### Optimizations
 
@@ -255,9 +255,9 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 
 | Group         | Recorded tickets | Tokens     |
 | ------------- | ---------------- | ---------- |
-| Bugs          | 12               | 175026636  |
+| Bugs          | 14               | 219833057  |
 | Development   | 18               | 315310589  |
-| Features      | 19               | 1455637845 |
+| Features      | 23               | 1645973974 |
 | Optimizations | 3                | 52345683   |
 | Agents        | 31               | 491240229  |
-| Total         | 83               | 2489560982 |
+| Total         | 89               | 2724703532 |
