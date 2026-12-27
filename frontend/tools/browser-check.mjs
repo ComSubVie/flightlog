@@ -14652,6 +14652,634 @@ async function verifyPilotModelRegisterSorting({
   await setBrowserViewport(cdp, 1280, 900, signal);
 }
 
+function paginationPageWindow(totalPages, currentPage) {
+  let numbers;
+  if (totalPages <= 7) {
+    numbers = Array.from({ length: totalPages }, (_, index) => index + 1);
+  } else {
+    const pages = new Set([1, totalPages]);
+    const start = Math.max(1, currentPage - 2);
+    const end = Math.min(totalPages, currentPage + 2);
+    for (let value = start; value <= end; value += 1) pages.add(value);
+    numbers = [...pages].sort((left, right) => left - right);
+  }
+  const items = [];
+  let ellipses = 0;
+  numbers.forEach((value, index) => {
+    const previous = numbers[index - 1];
+    if (previous !== undefined && value - previous > 1) {
+      ellipses += 1;
+      items.push({ type: "ellipsis", text: "…" });
+    }
+    items.push({ type: "page", page: value, label: `Page ${value}` });
+  });
+  return { items, ellipses, numbers };
+}
+
+async function readPilotPageForPagination(token, page) {
+  const response = await authenticatedRequest(`/api/pilots?page=${page}&size=20`, { token });
+  if (!Number.isInteger(response?.totalPages) || !Number.isInteger(response?.totalElements)
+    || !Array.isArray(response?.content)) {
+    throw new Error(`The public pilot page ${page} response was incomplete for pagination verification.`);
+  }
+  return {
+    totalPages: response.totalPages,
+    totalElements: response.totalElements,
+    names: response.content.map((pilot) => pilot?.name ?? ""),
+  };
+}
+
+async function createPaginationPageNumberFixture(setup) {
+  const nonce = randomBytes(6).toString("hex");
+  const login = await authenticatedRequest("/api/auth/login", {
+    method: "POST",
+    body: { username: setup.admin.username, password: setup.admin.password },
+  });
+  const token = login.token;
+  const prefix = `T48 ${nonce}`;
+  const pilots = [];
+  for (let index = 1; index <= 141; index += 1) {
+    pilots.push(await authenticatedRequest("/api/pilots", {
+      method: "POST",
+      token,
+      body: { name: `${prefix} Pilot ${String(index).padStart(3, "0")}` },
+    }));
+  }
+  return { token, nonce, prefix, pilots };
+}
+
+async function readPagerState(cdp) {
+  return browserEvaluate(
+    cdp,
+    `(() => {
+      const norm = (value) => (value ?? "").replace(/\\s+/g, " ").trim();
+      const pager = document.querySelector(".pager");
+      if (!pager) return { missing: true };
+      const numbered = [...pager.querySelectorAll(".pager-pages button, .pager-pages .pager-ellipsis")]
+        .map((item) => ({
+          tag: item.tagName,
+          label: item.getAttribute("aria-label"),
+          text: norm(item.innerText),
+          ariaCurrent: item.getAttribute("aria-current"),
+          disabled: Boolean(item.disabled),
+          type: item.getAttribute("type"),
+          tabIndex: item.getAttribute("tabindex"),
+          ariaHidden: item.getAttribute("aria-hidden"),
+        }));
+      const ellipses = [...pager.querySelectorAll(".pager-ellipsis")].map((item) => ({
+        tag: item.tagName,
+        text: norm(item.innerText),
+        tabIndex: item.getAttribute("tabindex"),
+        ariaHidden: item.getAttribute("aria-hidden"),
+        disabled: Boolean(item.disabled),
+      }));
+      const previous = pager.querySelector('button[aria-label="Previous page"]');
+      const next = pager.querySelector('button[aria-label="Next page"]');
+      const current = pager.querySelector('.pager-pages button[aria-current="page"]');
+      const sortControls = document.querySelector(".sort-controls");
+      return {
+        text: norm(pager.innerText),
+        numbered,
+        ellipses,
+        currentLabel: current?.getAttribute("aria-label") ?? null,
+        previous: previous ? {
+          label: previous.getAttribute("aria-label"),
+          disabled: Boolean(previous.disabled),
+        } : null,
+        next: next ? {
+          label: next.getAttribute("aria-label"),
+          disabled: Boolean(next.disabled),
+        } : null,
+        query: Object.fromEntries(new URLSearchParams(location.search)),
+        rows: [...document.querySelectorAll(".table-shell .data-table tbody tr")].map((row) => norm(
+          row.querySelector("td:first-child .cell-with-image-text")?.childNodes?.[0]?.textContent
+            ?? row.querySelector("td")?.innerText)),
+        sortControls: sortControls ? {
+          count: document.querySelectorAll(".sort-controls").length,
+          hasSortBy: Boolean(sortControls.querySelector("#register-sort-by")),
+          hasDirection: Boolean(sortControls.querySelector("#register-sort-direction")),
+          labels: [...sortControls.querySelectorAll(".field-label")].map((label) => norm(label.innerText)),
+        } : null,
+        viewport: { width: innerWidth, height: innerHeight },
+      };
+    })()`,
+  );
+}
+
+function assertPagerNumberedState(state, { totalPages, currentPage, label }) {
+  if (state.missing) throw new Error(`The ${label} pager was missing.`);
+  if (!state.text.includes(`PAGE ${currentPage} OF ${totalPages}`)) {
+    throw new Error(
+      `The ${label} pager text did not show PAGE ${currentPage} OF ${totalPages}: ${state.text}.`,
+    );
+  }
+  const expected = paginationPageWindow(totalPages, currentPage);
+  const actualItems = state.numbered.map((item) => (item.tag === "BUTTON" ? item.label : item.text));
+  assertEqualJson(
+    actualItems,
+    expected.items.map((item) => (item.type === "page" ? item.label : item.text)),
+    `${label} numbered page window`,
+  );
+  if (state.numbered.filter((item) => item.tag === "BUTTON").length > 7) {
+    throw new Error(
+      `The ${label} pager rendered more than 7 numbered page controls: ${JSON.stringify(state.numbered)}.`,
+    );
+  }
+  if (state.ellipses.length > 2) {
+    throw new Error(
+      `The ${label} pager rendered more than 2 ellipsis indicators: ${JSON.stringify(state.ellipses)}.`,
+    );
+  }
+  if (state.ellipses.length !== expected.ellipses) {
+    throw new Error(
+      `The ${label} pager ellipsis count was ${state.ellipses.length}, expected ${expected.ellipses}: ${JSON.stringify(state.ellipses)}.`,
+    );
+  }
+  for (const item of state.ellipses) {
+    if (item.tag === "BUTTON" || item.tabIndex !== null || item.text !== "…") {
+      throw new Error(`The ${label} pager ellipsis indicator was actionable or malformed: ${JSON.stringify(item)}.`);
+    }
+  }
+  const pageControls = state.numbered.filter((item) => item.tag === "BUTTON");
+  for (const control of pageControls) {
+    const match = /^Page (\d+)$/u.exec(control.label ?? "");
+    if (!match) {
+      throw new Error(
+        `The ${label} numbered page control had an unexpected accessible name: ${JSON.stringify(control)}.`,
+      );
+    }
+    const value = Number(match[1]);
+    if (value < 1 || value > totalPages) {
+      throw new Error(`The ${label} pager offered out-of-range page control ${value} for ${totalPages} pages.`);
+    }
+    if (control.text !== String(value) || control.type !== "button") {
+      throw new Error(`The ${label} numbered page control ${control.label} was malformed: ${JSON.stringify(control)}.`);
+    }
+  }
+  const currentControls = pageControls.filter((control) => control.ariaCurrent === "page");
+  if (currentControls.length !== 1 || currentControls[0].label !== `Page ${currentPage}`) {
+    throw new Error(`The ${label} pager current page control was wrong: ${JSON.stringify(currentControls)}.`);
+  }
+  if (!currentControls[0].disabled) {
+    throw new Error(`The ${label} current page control was actionable: ${JSON.stringify(currentControls[0])}.`);
+  }
+  for (const control of pageControls) {
+    if (control === currentControls[0]) continue;
+    if (control.ariaCurrent !== null || control.disabled) {
+      throw new Error(
+        `The ${label} non-current page control was current or disabled: ${JSON.stringify(control)}.`,
+      );
+    }
+  }
+  if (!state.previous || state.previous.label !== "Previous page") {
+    throw new Error(`The ${label} pager lost its Previous page accessible name: ${JSON.stringify(state.previous)}.`);
+  }
+  if (!state.next || state.next.label !== "Next page") {
+    throw new Error(`The ${label} pager lost its Next page accessible name: ${JSON.stringify(state.next)}.`);
+  }
+  if (state.previous.disabled !== (currentPage <= 1)) {
+    throw new Error(`The ${label} Previous page disabled state was wrong: ${JSON.stringify(state.previous)}.`);
+  }
+  if (state.next.disabled !== (currentPage >= totalPages)) {
+    throw new Error(`The ${label} Next page disabled state was wrong: ${JSON.stringify(state.next)}.`);
+  }
+}
+
+function assertPagerRows(state, expectedNames, label) {
+  if (JSON.stringify(state.rows) !== JSON.stringify(expectedNames)) {
+    throw new Error(
+      `The ${label} displayed rows did not match the server page. Expected ${JSON.stringify(expectedNames)}, got ${JSON.stringify(state.rows)}.`,
+    );
+  }
+}
+
+async function assertPagerGeometry(cdp, signal, label) {
+  await waitForPageEntryAnimation(cdp, signal, label);
+  const scrolled = await browserEvaluate(
+    cdp,
+    `(() => {
+      const pager = document.querySelector(".pager");
+      if (!pager) return false;
+      pager.scrollIntoView({ block: "center", inline: "nearest" });
+      return true;
+    })()`,
+  );
+  if (!scrolled) throw new Error(`The ${label} pager was missing before geometry checks.`);
+  await browserEvaluate(
+    cdp,
+    "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+  );
+  const state = await browserEvaluate(
+    cdp,
+    `(() => {
+      const norm = (value) => (value ?? "").replace(/\\s+/g, " ").trim();
+      const pager = document.querySelector(".pager");
+      if (!pager) return { error: "The pager was missing." };
+      const targets = [
+        ...(pager.querySelector(":scope > span")
+          ? [{ element: pager.querySelector(":scope > span"), label: "PAGE text" }] : []),
+        ...[...pager.querySelectorAll(".pager-pages button")]
+          .map((element) => ({ element, label: element.getAttribute("aria-label") ?? "page control" })),
+        ...[...pager.querySelectorAll(".pager-ellipsis")]
+          .map((element) => ({ element, label: "ellipsis indicator" })),
+        ...[...pager.querySelectorAll(".pager-actions button")]
+          .map((element) => ({ element, label: element.getAttribute("aria-label") ?? "arrow control" })),
+      ];
+      const measured = targets.map(({ element, label: targetLabel }) => {
+        const rect = element.getBoundingClientRect();
+        const clipping = [];
+        for (let current = element.parentElement; current; current = current.parentElement) {
+          const style = getComputedStyle(current);
+          const clipsX = /^(auto|scroll|hidden|clip)$/u.test(style.overflowX);
+          const clipsY = /^(auto|scroll|hidden|clip)$/u.test(style.overflowY);
+          if (!clipsX && !clipsY) continue;
+          const bounds = current.getBoundingClientRect();
+          const left = bounds.left + current.clientLeft;
+          const top = bounds.top + current.clientTop;
+          const right = left + current.clientWidth;
+          const bottom = top + current.clientHeight;
+          clipping.push({
+            tag: current.tagName,
+            className: typeof current.className === "string" ? current.className : "",
+            overflowX: style.overflowX,
+            overflowY: style.overflowY,
+            bounds: { left, top, right, bottom },
+            outside: (clipsX && (rect.left < left - 0.5 || rect.right > right + 0.5))
+              || (clipsY && (rect.top < top - 0.5 || rect.bottom > bottom + 0.5)),
+          });
+        }
+        const hasLayout = element.getClientRects().length > 0 && rect.width > 0 && rect.height > 0;
+        const viewportBounds = rect.left >= -0.5 && rect.top >= -0.5
+          && rect.right <= innerWidth + 0.5 && rect.bottom <= innerHeight + 0.5;
+        return {
+          label: targetLabel,
+          tag: element.tagName,
+          text: norm(element.innerText),
+          rect: {
+            left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom,
+            width: rect.width, height: rect.height,
+          },
+          hasLayout,
+          viewportBounds,
+          clippingVisible: clipping.every((item) => !item.outside),
+          clipping,
+        };
+      });
+      const current = pager.querySelector('.pager-pages button[aria-current="page"]');
+      const other = [...pager.querySelectorAll(".pager-pages button")]
+        .find((button) => button.getAttribute("aria-current") !== "page");
+      const styleOf = (element) => {
+        if (!element) return null;
+        const style = getComputedStyle(element);
+        return {
+          color: style.color,
+          backgroundColor: style.backgroundColor,
+          borderTopColor: style.borderTopColor,
+          fontWeight: style.fontWeight,
+        };
+      };
+      return {
+        viewport: { width: innerWidth, height: innerHeight },
+        pagerText: norm(pager.innerText),
+        targets: measured,
+        documentScrollWidth: document.documentElement.scrollWidth,
+        bodyScrollWidth: document.body.scrollWidth,
+        innerWidth,
+        currentStyle: styleOf(current),
+        otherStyle: styleOf(other),
+      };
+    })()`,
+  );
+  if (state.error) throw new Error(`${label}: ${state.error}`);
+  if (!state.pagerText.includes("PAGE") || !state.pagerText.includes("RECORDS")) {
+    throw new Error(
+      `The ${label} pager did not keep the PAGE text and record count readable: ${state.pagerText}.`,
+    );
+  }
+  for (const target of state.targets) {
+    if (!target.hasLayout || !target.viewportBounds || !target.clippingVisible) {
+      throw new Error(
+        `The ${label} pager control ${target.label} failed geometry at ${state.viewport.width}x${state.viewport.height}: ${JSON.stringify(target)}.`,
+      );
+    }
+  }
+  if (state.documentScrollWidth > state.innerWidth + 1 || state.bodyScrollWidth > state.innerWidth + 1) {
+    throw new Error(
+      `The ${label} pager caused page-level horizontal overflow at ${state.viewport.width}x${state.viewport.height}: document ${state.documentScrollWidth}, body ${state.bodyScrollWidth}, innerWidth ${state.innerWidth}.`,
+    );
+  }
+  if (!state.currentStyle || !state.otherStyle
+    || JSON.stringify(state.currentStyle) === JSON.stringify(state.otherStyle)) {
+    throw new Error(
+      `The ${label} current page control was not visually distinct from a non-current page control: ${JSON.stringify({ current: state.currentStyle, other: state.otherStyle })}.`,
+    );
+  }
+  return state;
+}
+
+async function verifyPaginationPageNumbers({ cdp, browser, signal, setup }) {
+  const fixture = await createPaginationPageNumberFixture(setup);
+  await signIn(cdp, FRONTEND_URL, setup.admin, signal);
+  await setBrowserViewport(cdp, 1280, 900, signal);
+  const firstData = await readPilotPageForPagination(fixture.token, 0);
+  const totalPages = firstData.totalPages;
+  if (totalPages < 8) {
+    throw new Error(`The pilot register pagination fixture had only ${totalPages} pages; at least 8 are required.`);
+  }
+  const firstPageTitle = `PAGE 1 OF ${totalPages}`;
+
+  const registerStart = browser.apiEventSequence;
+  await visit(cdp, `${FRONTEND_URL}/pilots`, signal);
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/pilots"
+      && event.status === 200 && event.startedAtSequence > registerStart && event.query.page === "0",
+    signal,
+    "The ADMIN pilot register did not request the first page for pagination.",
+  );
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const norm = (value) => (value ?? "").replace(/\\s+/g, " ").trim();
+      const rows = [...document.querySelectorAll(".table-shell .data-table tbody tr")].map((row) => norm(
+        row.querySelector("td:first-child .cell-with-image-text")?.childNodes?.[0]?.textContent
+          ?? row.querySelector("td")?.innerText));
+      const pager = document.querySelector(".pager");
+      return Boolean(pager)
+        && norm(pager.innerText).includes(${JSON.stringify(firstPageTitle)})
+        && document.querySelector('.pager-pages button[aria-current="page"]')
+          ?.getAttribute("aria-label") === "Page 1"
+        && JSON.stringify(rows) === ${JSON.stringify(JSON.stringify(firstData.names))};
+    })()`,
+    signal,
+    "The ADMIN pilot register did not render the first page pager and rows.",
+  );
+  let pager = await readPagerState(cdp);
+  assertPagerNumberedState(pager, { totalPages, currentPage: 1, label: "pilot register first page" });
+  assertPagerRows(pager, firstData.names, "pilot register first page");
+  if (!pager.text.includes(`· ${firstData.totalElements} RECORDS`)) {
+    throw new Error(`The pilot register first page lost its record count: ${pager.text}.`);
+  }
+  if (!pager.sortControls || pager.sortControls.count !== 1 || !pager.sortControls.hasSortBy
+    || !pager.sortControls.hasDirection
+    || JSON.stringify(pager.sortControls.labels) !== JSON.stringify(["Sort by", "Sort direction"])) {
+    throw new Error(`The pilot register lost its sort controls during pagination: ${JSON.stringify(pager.sortControls)}.`);
+  }
+  await assertPagerGeometry(cdp, signal, "ADMIN pilot register first page 1280x900");
+
+  const pageThreeStart = browser.apiEventSequence;
+  await clickWithBrowserInput(cdp, 'button[aria-label="Page 3"]', signal);
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/pilots"
+      && event.status === 200 && event.startedAtSequence > pageThreeStart && event.query.page === "2",
+    signal,
+    "The pilot register Page 3 click did not request page 2.",
+  );
+  const pageTwoData = await readPilotPageForPagination(fixture.token, 2);
+  if (JSON.stringify(pageTwoData.names) === JSON.stringify(firstData.names)) {
+    throw new Error("The pilot register server page 2 unexpectedly matched the first page rows.");
+  }
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const norm = (value) => (value ?? "").replace(/\\s+/g, " ").trim();
+      const rows = [...document.querySelectorAll(".table-shell .data-table tbody tr")].map((row) => norm(
+        row.querySelector("td:first-child .cell-with-image-text")?.childNodes?.[0]?.textContent
+          ?? row.querySelector("td")?.innerText));
+      const query = new URLSearchParams(location.search);
+      const pager = document.querySelector(".pager");
+      const current = document.querySelector('.pager-pages button[aria-current="page"]');
+      return query.get("page") === "2"
+        && Boolean(pager)
+        && norm(pager.innerText).includes(${JSON.stringify(`PAGE 3 OF ${totalPages}`)})
+        && current?.getAttribute("aria-label") === "Page 3"
+        && JSON.stringify(rows) === ${JSON.stringify(JSON.stringify(pageTwoData.names))}
+        && JSON.stringify(rows) !== ${JSON.stringify(JSON.stringify(firstData.names))};
+    })()`,
+    signal,
+    "The pilot register Page 3 click did not update the query, pager, current page, and rows.",
+  );
+  pager = await readPagerState(cdp);
+  assertPagerNumberedState(pager, { totalPages, currentPage: 3, label: "pilot register Page 3" });
+  assertPagerRows(pager, pageTwoData.names, "pilot register Page 3");
+  if (pager.query.page !== "2") {
+    throw new Error(`The pilot register Page 3 click did not keep page=2 in the URL: ${JSON.stringify(pager.query)}.`);
+  }
+
+  const directStart = browser.apiEventSequence;
+  await visit(cdp, `${FRONTEND_URL}/pilots?page=3`, signal);
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/pilots"
+      && event.status === 200 && event.startedAtSequence > directStart && event.query.page === "3",
+    signal,
+    "The direct-loaded pilot register ?page=3 did not request page 3.",
+  );
+  const pageThreeIndexData = await readPilotPageForPagination(fixture.token, 3);
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const norm = (value) => (value ?? "").replace(/\\s+/g, " ").trim();
+      const rows = [...document.querySelectorAll(".table-shell .data-table tbody tr")].map((row) => norm(
+        row.querySelector("td:first-child .cell-with-image-text")?.childNodes?.[0]?.textContent
+          ?? row.querySelector("td")?.innerText));
+      const query = new URLSearchParams(location.search);
+      const pager = document.querySelector(".pager");
+      const current = document.querySelector('.pager-pages button[aria-current="page"]');
+      return query.get("page") === "3"
+        && Boolean(pager)
+        && norm(pager.innerText).includes(${JSON.stringify(`PAGE 4 OF ${totalPages}`)})
+        && current?.getAttribute("aria-label") === "Page 4"
+        && JSON.stringify(rows) === ${JSON.stringify(JSON.stringify(pageThreeIndexData.names))};
+    })()`,
+    signal,
+    "The direct-loaded pilot register ?page=3 did not render its middle-page window and rows.",
+  );
+  pager = await readPagerState(cdp);
+  assertPagerNumberedState(pager, { totalPages, currentPage: 4, label: "pilot register direct ?page=3" });
+  assertPagerRows(pager, pageThreeIndexData.names, "pilot register direct ?page=3");
+  await setBrowserViewport(cdp, 390, 844, signal);
+  await assertPagerGeometry(cdp, signal, "ADMIN pilot register middle page 390x844");
+  await setBrowserViewport(cdp, 1280, 900, signal);
+  await assertPagerGeometry(cdp, signal, "ADMIN pilot register middle page 1280x900");
+
+  const pageSixStart = browser.apiEventSequence;
+  await clickWithBrowserInput(cdp, 'button[aria-label="Page 6"]', signal);
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/pilots"
+      && event.status === 200 && event.startedAtSequence > pageSixStart && event.query.page === "5",
+    signal,
+    "The pilot register Page 6 click did not request page 5.",
+  );
+  const pageFiveData = await readPilotPageForPagination(fixture.token, 5);
+  if (JSON.stringify(pageFiveData.names) === JSON.stringify(pageThreeIndexData.names)) {
+    throw new Error("The pilot register Page 6 jump did not change the server page records.");
+  }
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const norm = (value) => (value ?? "").replace(/\\s+/g, " ").trim();
+      const rows = [...document.querySelectorAll(".table-shell .data-table tbody tr")].map((row) => norm(
+        row.querySelector("td:first-child .cell-with-image-text")?.childNodes?.[0]?.textContent
+          ?? row.querySelector("td")?.innerText));
+      const query = new URLSearchParams(location.search);
+      const pager = document.querySelector(".pager");
+      const current = document.querySelector('.pager-pages button[aria-current="page"]');
+      return query.get("page") === "5"
+        && Boolean(pager)
+        && norm(pager.innerText).includes(${JSON.stringify(`PAGE 6 OF ${totalPages}`)})
+        && current?.getAttribute("aria-label") === "Page 6"
+        && JSON.stringify(rows) === ${JSON.stringify(JSON.stringify(pageFiveData.names))};
+    })()`,
+    signal,
+    "The pilot register Page 6 click did not jump directly to page 5 with its rows and current page.",
+  );
+  pager = await readPagerState(cdp);
+  assertPagerNumberedState(pager, { totalPages, currentPage: 6, label: "pilot register Page 6 jump" });
+  assertPagerRows(pager, pageFiveData.names, "pilot register Page 6 jump");
+  if (pager.query.page !== "5") {
+    throw new Error(`The pilot register Page 6 direct jump did not set page=5 in the URL: ${JSON.stringify(pager.query)}.`);
+  }
+
+  const lastPageStart = browser.apiEventSequence;
+  await clickWithBrowserInput(cdp, `button[aria-label="Page ${totalPages}"]`, signal);
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/pilots"
+      && event.status === 200 && event.startedAtSequence > lastPageStart
+      && event.query.page === String(totalPages - 1),
+    signal,
+    "The pilot register last page control did not request the last server page.",
+  );
+  const lastPageData = await readPilotPageForPagination(fixture.token, totalPages - 1);
+  if (!lastPageData.names.every((name) => name.startsWith(fixture.prefix))) {
+    throw new Error(
+      `The pilot register last server page did not contain the synthetic fixture records: ${JSON.stringify(lastPageData.names)}.`,
+    );
+  }
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const norm = (value) => (value ?? "").replace(/\\s+/g, " ").trim();
+      const rows = [...document.querySelectorAll(".table-shell .data-table tbody tr")].map((row) => norm(
+        row.querySelector("td:first-child .cell-with-image-text")?.childNodes?.[0]?.textContent
+          ?? row.querySelector("td")?.innerText));
+      const query = new URLSearchParams(location.search);
+      const pager = document.querySelector(".pager");
+      const current = document.querySelector('.pager-pages button[aria-current="page"]');
+      const next = pager?.querySelector('button[aria-label="Next page"]');
+      return query.get("page") === ${JSON.stringify(String(totalPages - 1))}
+        && Boolean(pager)
+        && norm(pager.innerText).includes(${JSON.stringify(`PAGE ${totalPages} OF ${totalPages}`)})
+        && current?.getAttribute("aria-label") === ${JSON.stringify(`Page ${totalPages}`)}
+        && Boolean(next?.disabled)
+        && JSON.stringify(rows) === ${JSON.stringify(JSON.stringify(lastPageData.names))};
+    })()`,
+    signal,
+    "The pilot register last page control did not show the last-page window, disabled Next, and fixture rows.",
+  );
+  pager = await readPagerState(cdp);
+  assertPagerNumberedState(pager, {
+    totalPages, currentPage: totalPages, label: "pilot register last page",
+  });
+  assertPagerRows(pager, lastPageData.names, "pilot register last page");
+  if (!pager.rows.every((name) => name.startsWith(fixture.prefix))) {
+    throw new Error(`The pilot register last page did not render the expected fixture records: ${JSON.stringify(pager.rows)}.`);
+  }
+
+  const keyboardTarget = totalPages - 1;
+  const focusResult = await focusControlByKeyboard(
+    cdp,
+    (focus) => focus?.tagName === "BUTTON" && focus?.ariaLabel === `Page ${keyboardTarget}`,
+    `Page ${keyboardTarget} numbered control`,
+    signal,
+    300,
+  );
+  if (focusResult.focus?.ariaLabel !== `Page ${keyboardTarget}`) {
+    throw new Error(`Keyboard focus did not reach Page ${keyboardTarget}: ${JSON.stringify(focusResult)}.`);
+  }
+  const beforeEnter = await browserEvaluate(
+    cdp,
+    `(() => {
+      const active = document.activeElement;
+      return {
+        tag: active?.tagName ?? null,
+        label: active?.getAttribute?.("aria-label") ?? null,
+        insidePager: Boolean(active?.closest?.(".pager")),
+      };
+    })()`,
+  );
+  if (beforeEnter.tag !== "BUTTON" || beforeEnter.label !== `Page ${keyboardTarget}`
+    || !beforeEnter.insidePager) {
+    throw new Error(
+      `The observed focus before Enter was not the Page ${keyboardTarget} control: ${JSON.stringify(beforeEnter)}.`,
+    );
+  }
+  const keyboardStart = browser.apiEventSequence;
+  await pressBrowserKey(cdp, "Enter", 13);
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/pilots"
+      && event.status === 200 && event.startedAtSequence > keyboardStart
+      && event.query.page === String(keyboardTarget - 1),
+    signal,
+    "The keyboard-activated numbered page control did not request its target page.",
+  );
+  const keyboardPageData = await readPilotPageForPagination(fixture.token, keyboardTarget - 1);
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const norm = (value) => (value ?? "").replace(/\\s+/g, " ").trim();
+      const rows = [...document.querySelectorAll(".table-shell .data-table tbody tr")].map((row) => norm(
+        row.querySelector("td:first-child .cell-with-image-text")?.childNodes?.[0]?.textContent
+          ?? row.querySelector("td")?.innerText));
+      const query = new URLSearchParams(location.search);
+      const pager = document.querySelector(".pager");
+      const current = document.querySelector('.pager-pages button[aria-current="page"]');
+      const active = document.activeElement;
+      return query.get("page") === ${JSON.stringify(String(keyboardTarget - 1))}
+        && Boolean(pager)
+        && current?.getAttribute("aria-label") === ${JSON.stringify(`Page ${keyboardTarget}`)}
+        && JSON.stringify(rows) === ${JSON.stringify(JSON.stringify(keyboardPageData.names))}
+        && Boolean(active) && active !== document.body && pager.contains(active)
+        && active.getAttribute("aria-label") !== null;
+    })()`,
+    signal,
+    "The keyboard-activated page control did not update the query, current page, rows, and retained pager focus.",
+  );
+  const afterEnter = await browserEvaluate(
+    cdp,
+    `(() => {
+      const active = document.activeElement;
+      return {
+        tag: active?.tagName ?? null,
+        label: active?.getAttribute?.("aria-label") ?? null,
+        text: (active?.innerText ?? "").trim(),
+        insidePager: Boolean(active?.closest?.(".pager")),
+        isBody: active === document.body,
+        pagerCurrent: document.querySelector('.pager-pages button[aria-current="page"]')
+          ?.getAttribute("aria-label") ?? null,
+      };
+    })()`,
+  );
+  if (afterEnter.isBody || !afterEnter.insidePager || afterEnter.label === null) {
+    throw new Error(`Focus was lost after the keyboard page change: ${JSON.stringify(afterEnter)}.`);
+  }
+  pager = await readPagerState(cdp);
+  assertPagerNumberedState(pager, {
+    totalPages, currentPage: keyboardTarget, label: "pilot register keyboard page change",
+  });
+  assertPagerRows(pager, keyboardPageData.names, "pilot register keyboard page change");
+  if (pager.query.page !== String(keyboardTarget - 1)) {
+    throw new Error(
+      `The keyboard page change did not update the URL page query: ${JSON.stringify(pager.query)}.`,
+    );
+  }
+  await setBrowserViewport(cdp, 1280, 900, signal);
+}
+
 async function createBatteryHealthFixture(setup) {
   const nonce = randomBytes(6).toString("hex");
   const login = await authenticatedRequest("/api/auth/login", {
@@ -18525,6 +19153,7 @@ async function runRealScenarios(
     "pilot-model-statistics-admin",
     "pilot-model-statistics-viewer",
     "pilot-model-register-sorting",
+    "pagination-page-numbers",
   ]);
   const scenario = async (role, name, run) => {
     checkAborted(signal);
@@ -43282,6 +43911,9 @@ async function runRealScenarios(
     await verifyPilotModelRegisterSorting({
       cdp, browser, signal, credentials: setup.admin, fixture: pilotModelStatisticsFixture, evidenceDir,
     });
+  });
+  await scenario("ADMIN", "pagination-page-numbers", async () => {
+    await verifyPaginationPageNumbers({ cdp, browser, signal, setup });
   });
 
   if (evidenceDir) {
