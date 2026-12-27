@@ -36,14 +36,19 @@
           <text v-if="xLabel" class="chart-axis-label" :x="LAYOUT.left + plotWidth / 2"
             :y="LAYOUT.height - 10" text-anchor="middle">{{ xLabel }}</text>
 
-          <g v-for="(bar, index) in geometry.bars" :key="bars[index].key">
-            <rect class="chart-bar" :data-key="bars[index].key" :x="bar.x" :y="bar.y" :width="bar.width"
-              :height="bar.height" />
-            <text class="chart-tick-label" :x="bar.x + bar.width / 2" :y="geometry.baseline + 16"
-              text-anchor="middle">{{ bars[index].label }}</text>
+          <g v-for="mark in barMarks" :key="mark.markKey">
+            <rect class="chart-bar" :data-key="mark.barKey" :x="mark.x" :y="mark.y" :width="mark.width"
+              :height="mark.height" tabindex="0" role="img" :aria-label="mark.ariaLabel"
+              @pointerenter="handleBarPointerEnter(mark, $event)" @pointerleave="handleBarPointerLeave(mark)"
+              @focus="handleBarFocus(mark, $event)" @blur="handleBarBlur(mark)" />
+            <rect v-if="tooltipFocusKey === mark.markKey" class="chart-focus-ring" :x="mark.x - 2"
+              :y="mark.y - 2" :width="mark.width + 4" :height="Math.max(mark.height, 0) + 4" />
+            <text class="chart-tick-label" :x="mark.x + mark.width / 2" :y="geometry.baseline + 16"
+              text-anchor="middle">{{ mark.label }}</text>
           </g>
         </g>
       </svg>
+      <ChartTooltip :content="tooltipContent" :anchor="tooltipAnchor" />
       <p v-if="empty" class="chart-empty" role="status">No values are available for this chart.</p>
     </div>
 
@@ -71,6 +76,13 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue'
+import ChartTooltip from '../../components/ChartTooltip.vue'
+import {
+  barTooltipContent,
+  chartTooltipAriaLabel,
+  useChartTooltip,
+  type ChartTooltipContent,
+} from '../../components/chartTooltip'
 import { STATISTICS_CHART_LAYOUT as LAYOUT, barChartGeometry } from './flightStatistics'
 
 const LABEL_RENDERED_CSS_PIXELS = 12
@@ -100,6 +112,73 @@ const plotRight = LAYOUT.width - LAYOUT.right
 const empty = computed(() => props.bars.length === 0
   || props.bars.every((bar) => !Number.isFinite(bar.value) || bar.value <= 0))
 const geometry = computed(() => barChartGeometry(props.bars.map((bar) => bar.value)))
+
+const {
+  content: tooltipContent,
+  anchor: tooltipAnchor,
+  focusKey: tooltipFocusKey,
+  pointerEnter: tooltipPointerEnter,
+  pointerLeave: tooltipPointerLeave,
+  focus: tooltipFocus,
+  blur: tooltipBlur,
+  dismiss: tooltipDismiss,
+  reset: tooltipReset,
+} = useChartTooltip(`statistics-bar-chart-${uid}`)
+
+interface BarMark {
+  barKey: string
+  markKey: string
+  label: string
+  x: number
+  y: number
+  width: number
+  height: number
+  content: ChartTooltipContent
+  ariaLabel: string
+}
+
+const barMarks = computed<BarMark[]>(() => {
+  if (empty.value || !geometry.value) return []
+  return geometry.value.bars.map((bar, index) => {
+    const source = props.bars[index]
+    const content = barTooltipContent(source.label, props.legend, source.displayValue)
+    return {
+      barKey: source.key,
+      markKey: `bar-${source.key}-${index}`,
+      label: source.label,
+      x: bar.x,
+      y: bar.y,
+      width: bar.width,
+      height: bar.height,
+      content,
+      ariaLabel: chartTooltipAriaLabel(content),
+    }
+  })
+})
+
+function handleBarPointerEnter(mark: BarMark, event: PointerEvent) {
+  if (event.currentTarget instanceof Element) {
+    tooltipPointerEnter(mark.markKey, mark.content, event.currentTarget)
+  }
+}
+
+function handleBarPointerLeave(mark: BarMark) {
+  tooltipPointerLeave(mark.markKey)
+}
+
+function handleBarFocus(mark: BarMark, event: FocusEvent) {
+  if (event.currentTarget instanceof Element) {
+    tooltipFocus(mark.markKey, mark.content, event.currentTarget)
+  }
+}
+
+function handleBarBlur(mark: BarMark) {
+  tooltipBlur(mark.markKey)
+}
+
+function handleDocumentKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') tooltipDismiss()
+}
 
 const svgElement = ref<SVGSVGElement | null>(null)
 const svgScale = ref<number | null>(null)
@@ -133,6 +212,15 @@ onMounted(() => {
 onBeforeUnmount(() => {
   svgResizeObserver?.disconnect()
   svgResizeObserver = null
+})
+
+onMounted(() => {
+  document.addEventListener('keydown', handleDocumentKeydown)
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('keydown', handleDocumentKeydown)
+  tooltipReset()
 })
 </script>
 
@@ -198,6 +286,13 @@ onBeforeUnmount(() => {
   fill: #527360;
   stroke: #2f4637;
   stroke-width: 0.8;
+  outline: none;
+}
+.chart-focus-ring {
+  fill: none;
+  stroke: #e86a45;
+  stroke-width: 2;
+  pointer-events: none;
 }
 .chart-tick-label,
 .chart-axis-label {

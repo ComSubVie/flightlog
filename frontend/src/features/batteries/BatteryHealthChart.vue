@@ -45,7 +45,10 @@
               :x2="marker.trendline.x2" :y2="marker.trendline.y2"
               :stroke-dasharray="marker.trendline.dash || undefined"
               :style="marker.color ? { stroke: marker.color } : undefined" />
-            <template v-for="point in marker.points" :key="`${marker.name}-${point.pointIndex}`">
+            <g v-for="point in marker.points" :key="point.markKey" class="chart-point-mark"
+              tabindex="0" role="img" :aria-label="point.ariaLabel"
+              @pointerenter="handleMarkPointerEnter(point, $event)" @pointerleave="handleMarkPointerLeave(point)"
+              @focus="handleMarkFocus(point, $event)" @blur="handleMarkBlur(point)">
               <circle v-if="point.shape === 'circle'" class="chart-point" :data-series="marker.name"
                 :data-marker="point.shape" :cx="point.x" :cy="point.y" r="3.5"
                 :style="marker.color ? { stroke: marker.color, fill: marker.color } : undefined" />
@@ -63,7 +66,9 @@
               <path v-else class="chart-point" :data-series="marker.name" :data-marker="point.shape"
                 :d="`M${point.x - 4} ${point.y} L${point.x + 4} ${point.y} M${point.x} ${point.y - 4} L${point.x} ${point.y + 4}`"
                 :style="marker.color ? { stroke: marker.color, fill: 'none' } : undefined" />
-            </template>
+              <circle v-if="tooltipFocusKey === point.markKey" class="chart-focus-ring"
+                :cx="point.x" :cy="point.y" r="6" />
+            </g>
           </g>
 
           <line v-if="scatterGeometry.overallLine" class="chart-overall-trendline" data-series="Overall trend"
@@ -93,7 +98,10 @@
             :transform="`rotate(-90 16 ${LAYOUT.top + plotHeight / 2})`">{{ yLabel }}</text>
           <text class="chart-axis-label" :x="LAYOUT.left + plotWidth / 2" :y="LAYOUT.height - 12" text-anchor="middle">{{ xLabel }}</text>
 
-          <g v-for="box in boxGeometry.boxes" :key="box.name" :data-series="box.name">
+          <g v-for="box in boxGeometry.boxes" :key="box.name" :data-series="box.name" class="chart-box-mark"
+            tabindex="0" role="img" :aria-label="box.ariaLabel"
+            @pointerenter="handleMarkPointerEnter(box, $event)" @pointerleave="handleMarkPointerLeave(box)"
+            @focus="handleMarkFocus(box, $event)" @blur="handleMarkBlur(box)">
             <line class="chart-whisker" :x1="box.centerX" :y1="box.minY" :x2="box.centerX" :y2="box.maxY"
               :style="box.color ? { stroke: box.color } : undefined" />
             <line class="chart-whisker-cap" :x1="box.centerX - box.width / 2" :y1="box.minY"
@@ -109,9 +117,13 @@
               :x2="box.left + box.width" :y2="box.medianY"
               :style="box.color ? { stroke: box.color } : undefined" />
             <text class="chart-tick-label" :x="box.centerX" :y="bottomY + 17" text-anchor="middle">{{ box.name }}</text>
+            <rect v-if="tooltipFocusKey === box.markKey" class="chart-focus-ring" :x="box.left - 3"
+              :y="Math.min(box.minY, box.maxY) - 3" :width="box.width + 6"
+              :height="Math.abs(box.maxY - box.minY) + 6" />
           </g>
         </g>
       </svg>
+      <ChartTooltip :content="tooltipContent" :anchor="tooltipAnchor" />
       <p v-if="isEmpty" class="chart-empty" role="status">No values are available for this chart.</p>
     </div>
 
@@ -162,6 +174,14 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue'
+import ChartTooltip from '../../components/ChartTooltip.vue'
+import {
+  boxTooltipContent,
+  chartTooltipAriaLabel,
+  scatterTooltipContent,
+  useChartTooltip,
+  type ChartTooltipContent,
+} from '../../components/chartTooltip'
 import {
   BATTERY_HEALTH_BOX_PATTERN_COUNT,
   BATTERY_HEALTH_CHART_LAYOUT as LAYOUT,
@@ -210,6 +230,18 @@ const uid = useId()
 const titleId = `battery-chart-title-${uid}`
 const descriptionId = `battery-chart-description-${uid}`
 const captionId = `battery-chart-caption-${uid}`
+
+const {
+  content: tooltipContent,
+  anchor: tooltipAnchor,
+  focusKey: tooltipFocusKey,
+  pointerEnter: tooltipPointerEnter,
+  pointerLeave: tooltipPointerLeave,
+  focus: tooltipFocus,
+  blur: tooltipBlur,
+  dismiss: tooltipDismiss,
+  reset: tooltipReset,
+} = useChartTooltip(`battery-health-chart-${uid}`)
 
 const plotWidth = LAYOUT.width - LAYOUT.left - LAYOUT.right
 const plotHeight = LAYOUT.height - LAYOUT.top - LAYOUT.bottom
@@ -273,6 +305,20 @@ const plottedBoxes = computed(() => props.boxes.filter((box) => [
   box.stats.min, box.stats.q1, box.stats.median, box.stats.q3, box.stats.max,
 ].every(Number.isFinite)))
 
+function formatScatterY(value: number): string {
+  return props.yInteger ? String(Math.round(value)) : formatChartNumber(value)
+}
+
+function formatBoxValues(stats: ChartBox['stats']) {
+  return {
+    min: formatChartNumber(stats.min),
+    q1: formatChartNumber(stats.q1),
+    median: formatChartNumber(stats.median),
+    q3: formatChartNumber(stats.q3),
+    max: props.yInteger ? String(Math.round(stats.max)) : formatChartNumber(stats.max),
+  }
+}
+
 const scatterGeometry = computed(() => {
   const allPoints = plottedSeries.value.flatMap((series) => series.points)
   if (allPoints.length === 0) return null
@@ -282,13 +328,25 @@ const scatterGeometry = computed(() => {
   const mapY = (value: number) => bottomY - scaleChartValue(value, yDomain, 0, plotHeight)
   const markers = plottedSeries.value.map((series, seriesIndex) => {
     const style = seriesVisualStyle(series, seriesIndex)
-    const points = series.points.map((point, pointIndex) => ({
-      x: mapX(point.x),
-      y: mapY(point.y),
-      label: point.label,
-      pointIndex,
-      shape: style.shape,
-    }))
+    const points = series.points.map((point, pointIndex) => {
+      const content = scatterTooltipContent(
+        series.name,
+        props.xLabel,
+        point.label,
+        props.yLabel,
+        formatScatterY(point.y),
+      )
+      return {
+        x: mapX(point.x),
+        y: mapY(point.y),
+        label: point.label,
+        pointIndex,
+        shape: style.shape,
+        markKey: `scatter-${seriesIndex}-${pointIndex}`,
+        content,
+        ariaLabel: chartTooltipAriaLabel(content),
+      }
+    })
     const trendline = props.showSeriesTrendlines ? series.trendline : null
     const line = trendline
       ? {
@@ -338,9 +396,11 @@ const boxGeometry = computed(() => {
     const q1Y = mapY(box.stats.q1)
     const q3Y = mapY(box.stats.q3)
     const style = boxVisualStyle(box, index)
+    const content = boxTooltipContent(box.name, formatBoxValues(box.stats))
     return {
       name: box.name,
       index,
+      markKey: `box-${index}`,
       centerX,
       width,
       left: centerX - width / 2,
@@ -353,6 +413,8 @@ const boxGeometry = computed(() => {
       patternIndex: style.patternIndex,
       patternPath: BOX_PATTERN_PATHS[style.patternIndex],
       color: style.color,
+      content,
+      ariaLabel: chartTooltipAriaLabel(content),
     }
   })
   return { boxes: geometryBoxes, yTicks: axisTicks(yDomain, mapY, false, props.yInteger) }
@@ -385,22 +447,51 @@ const scatterRows = computed(() => props.series.flatMap((series) => series.point
   key: `${series.name}-${index}`,
   series: series.name,
   x: point.label,
-  y: props.yInteger ? String(Math.round(point.y)) : formatChartNumber(point.y),
+  y: formatScatterY(point.y),
 }))))
 
-const boxRows = computed(() => props.boxes.map((box, index) => ({
-  key: `${box.name}-${index}`,
-  series: box.name,
-  min: formatChartNumber(box.stats.min),
-  q1: formatChartNumber(box.stats.q1),
-  median: formatChartNumber(box.stats.median),
-  q3: formatChartNumber(box.stats.q3),
-  max: props.yInteger ? String(Math.round(box.stats.max)) : formatChartNumber(box.stats.max),
-})))
+const boxRows = computed(() => props.boxes.map((box, index) => {
+  const values = formatBoxValues(box.stats)
+  return {
+    key: `${box.name}-${index}`,
+    series: box.name,
+    ...values,
+  }
+}))
 
 const svgElement = ref<SVGSVGElement | null>(null)
 const svgScale = ref<number | null>(null)
 let svgResizeObserver: ResizeObserver | null = null
+
+function handleMarkPointerEnter(
+  mark: { markKey: string; content: ChartTooltipContent },
+  event: PointerEvent,
+) {
+  if (event.currentTarget instanceof Element) {
+    tooltipPointerEnter(mark.markKey, mark.content, event.currentTarget)
+  }
+}
+
+function handleMarkPointerLeave(mark: { markKey: string }) {
+  tooltipPointerLeave(mark.markKey)
+}
+
+function handleMarkFocus(
+  mark: { markKey: string; content: ChartTooltipContent },
+  event: FocusEvent,
+) {
+  if (event.currentTarget instanceof Element) {
+    tooltipFocus(mark.markKey, mark.content, event.currentTarget)
+  }
+}
+
+function handleMarkBlur(mark: { markKey: string }) {
+  tooltipBlur(mark.markKey)
+}
+
+function handleDocumentKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') tooltipDismiss()
+}
 
 const labelFontSize = computed(() => {
   const scale = svgScale.value
@@ -430,6 +521,15 @@ onMounted(() => {
 onBeforeUnmount(() => {
   svgResizeObserver?.disconnect()
   svgResizeObserver = null
+})
+
+onMounted(() => {
+  document.addEventListener('keydown', handleDocumentKeydown)
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('keydown', handleDocumentKeydown)
+  tooltipReset()
 })
 </script>
 
@@ -499,6 +599,16 @@ onBeforeUnmount(() => {
 }
 .chart-point {
   fill: #527360;
+}
+.chart-point-mark,
+.chart-box-mark {
+  outline: none;
+}
+.chart-focus-ring {
+  fill: none;
+  stroke: #e86a45;
+  stroke-width: 2;
+  pointer-events: none;
 }
 .chart-trendline {
   stroke: #849188;

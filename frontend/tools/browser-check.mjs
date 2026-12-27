@@ -11701,6 +11701,969 @@ function expectedAirfieldRankingRows(role, fixture) {
   ];
 }
 
+// chart-tooltip-browser: shared real-CDP mouse and keyboard verification for
+// the shared ChartTooltip overlay on bars, heatmap cells, scatter points, and
+// box plots across the statistics, dashboard, detail statistics, and battery
+// health chart surfaces.
+function chartTooltipFigureSelector(title) {
+  return `figure[data-chart-title=${JSON.stringify(title)}]`;
+}
+
+function chartTooltipFigureExpression(title) {
+  return `[...document.querySelectorAll('figure[data-chart-title]')]`
+    + `.find((figure) => figure.getAttribute('data-chart-title') === ${JSON.stringify(title)})`;
+}
+
+function chartTooltipRectObject(rect) {
+  if (!rect) return null;
+  return {
+    left: rect.left,
+    top: rect.top,
+    right: rect.right,
+    bottom: rect.bottom,
+    width: rect.width,
+    height: rect.height,
+  };
+}
+
+async function readChartTooltipState(cdp, figureTitle) {
+  return browserEvaluate(
+    cdp,
+    `(() => {
+      const norm = (value) => (value ?? "").replace(/\\s+/g, " ").trim();
+      const rectObj = (rect) => rect ? {
+        left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom,
+        width: rect.width, height: rect.height,
+      } : null;
+      const figure = ${chartTooltipFigureExpression(figureTitle)};
+      const canvas = figure?.querySelector(".chart-canvas") ?? null;
+      const tooltip = figure?.querySelector(".chart-tooltip") ?? null;
+      const tooltipStyle = tooltip ? getComputedStyle(tooltip) : null;
+      const visibleTooltips = [...document.querySelectorAll(".chart-tooltip")].filter((element) => {
+        if (element.hidden) return false;
+        const style = getComputedStyle(element);
+        return style.display !== "none" && style.visibility !== "hidden"
+          && element.getClientRects().length > 0;
+      });
+      const table = figure?.querySelector("table.chart-table");
+      const active = document.activeElement;
+      return {
+        figurePresent: Boolean(figure),
+        figureTitle: figure?.getAttribute("data-chart-title") ?? null,
+        figureRect: rectObj(figure?.getBoundingClientRect() ?? null),
+        canvasRect: rectObj(canvas?.getBoundingClientRect() ?? null),
+        tooltip: tooltip ? {
+          hidden: tooltip.hidden,
+          display: tooltipStyle.display,
+          visibility: tooltipStyle.visibility,
+          pointerEvents: tooltipStyle.pointerEvents,
+          color: tooltipStyle.color,
+          backgroundColor: tooltipStyle.backgroundColor,
+          fontSize: Number.parseFloat(tooltipStyle.fontSize),
+          heading: norm(tooltip.querySelector(".chart-tooltip-heading")?.textContent),
+          rows: [...tooltip.querySelectorAll(".chart-tooltip-row")].map((row) => ({
+            label: norm(row.querySelector("dt")?.textContent),
+            value: norm(row.querySelector("dd")?.textContent),
+          })),
+          text: norm(tooltip.textContent),
+          rect: rectObj(tooltip.getBoundingClientRect()),
+          focusableControls: tooltip.querySelectorAll("button, input, select, textarea, a, [tabindex]").length,
+          role: tooltip.getAttribute("role"),
+        } : null,
+        visibleTooltipCount: visibleTooltips.length,
+        visibleTooltipFigures: visibleTooltips.map((element) =>
+          element.closest("figure[data-chart-title]")?.getAttribute("data-chart-title") ?? null),
+        pageOverflow: document.documentElement.scrollWidth > innerWidth + 1
+          || document.body.scrollWidth > innerWidth + 1,
+        viewport: { width: innerWidth, height: innerHeight },
+        table: table ? {
+          headers: [...table.querySelectorAll("thead th")].map((cell) => norm(cell.textContent)),
+          rows: [...table.querySelectorAll("tbody tr")].map((row) =>
+            [...row.querySelectorAll("th, td")].map((cell) => norm(cell.textContent))),
+        } : null,
+        legendText: norm(figure?.querySelector(".chart-legend-item span:not(.legend-marker)")?.textContent),
+        svgTitles: figure ? [...figure.querySelectorAll("svg title")].map((title) => ({
+          text: norm(title.textContent),
+          parentIsSvgRoot: title.parentElement?.tagName.toLowerCase() === "svg",
+        })) : [],
+        svgDescription: norm(figure?.querySelector("svg > desc")?.textContent),
+        focusableMarks: figure ? [...figure.querySelectorAll('svg [tabindex="0"]')].map((element) => ({
+          tag: element.tagName.toLowerCase(),
+          className: element.getAttribute("class") ?? "",
+          ariaLabel: element.getAttribute("aria-label"),
+          role: element.getAttribute("role"),
+          dataSeries: element.getAttribute("data-series"),
+          dataKey: element.getAttribute("data-key"),
+          dataDate: element.getAttribute("data-date"),
+          tabindex: element.getAttribute("tabindex"),
+          rect: rectObj(element.getBoundingClientRect()),
+        })) : [],
+        heatmapCells: figure ? [...figure.querySelectorAll("svg rect.heatmap-cell")].map((cell) => ({
+          date: cell.getAttribute("data-date"),
+          flights: cell.getAttribute("data-flights"),
+          tabindex: cell.getAttribute("tabindex"),
+        })) : [],
+        grid: (() => {
+          const grid = figure?.querySelector("svg .heatmap-grid");
+          if (!grid) return null;
+          return {
+            tabindex: grid.getAttribute("tabindex"),
+            role: grid.getAttribute("role"),
+            ariaLabel: grid.getAttribute("aria-label"),
+            rect: rectObj(grid.getBoundingClientRect()),
+          };
+        })(),
+        focusRing: (() => {
+          const ring = figure?.querySelector(".chart-focus-ring");
+          if (!ring) return null;
+          const style = getComputedStyle(ring);
+          return {
+            rect: rectObj(ring.getBoundingClientRect()),
+            stroke: style.stroke,
+            strokeWidth: Number.parseFloat(style.strokeWidth),
+            pointerEvents: style.pointerEvents,
+            display: style.display,
+            visibility: style.visibility,
+          };
+        })(),
+        activeElement: active ? {
+          tagName: active.tagName,
+          className: typeof active.getAttribute === "function" ? (active.getAttribute("class") ?? "") : "",
+          ariaLabel: typeof active.getAttribute === "function" ? active.getAttribute("aria-label") : null,
+          insideFigureTitle: active.closest?.("figure[data-chart-title]")?.getAttribute("data-chart-title") ?? null,
+        } : null,
+      };
+    })()`,
+  );
+}
+
+function parseChartTooltipRgb(value) {
+  const match = /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/u.exec(value ?? "");
+  if (!match) return null;
+  return { r: Number(match[1]), g: Number(match[2]), b: Number(match[3]) };
+}
+
+function chartTooltipChannelLuminance(channel) {
+  const value = channel / 255;
+  return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+}
+
+function chartTooltipContrastRatio(foreground, background) {
+  const luminance = (color) => 0.2126 * chartTooltipChannelLuminance(color.r)
+    + 0.7152 * chartTooltipChannelLuminance(color.g)
+    + 0.0722 * chartTooltipChannelLuminance(color.b);
+  const first = luminance(foreground);
+  const second = luminance(background);
+  return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
+}
+
+function assertChartTooltipRectInside(inner, outer, label) {
+  if (!inner || !outer) throw new Error(`${label} could not measure the tooltip or its chart bounds.`);
+  if (inner.left < outer.left - 1.5 || inner.top < outer.top - 1.5
+    || inner.right > outer.right + 1.5 || inner.bottom > outer.bottom + 1.5) {
+    throw new Error(`${label} tooltip rectangle left the chart area: ${JSON.stringify({ inner, outer })}.`);
+  }
+}
+
+function assertChartTooltipHiddenState(state, label) {
+  if (!state.figurePresent) throw new Error(`${label} chart figure was missing.`);
+  if (state.visibleTooltipCount !== 0) {
+    throw new Error(`${label} showed ${state.visibleTooltipCount} visible tooltips instead of none: ${JSON.stringify(state.visibleTooltipFigures)}.`);
+  }
+  if (!state.tooltip) throw new Error(`${label} did not render the shared tooltip layer.`);
+  if (!state.tooltip.hidden) throw new Error(`${label} tooltip was not hidden: ${JSON.stringify(state.tooltip)}.`);
+  if (state.tooltip.pointerEvents !== "none") {
+    throw new Error(`${label} tooltip pointer-events was ${state.tooltip.pointerEvents}.`);
+  }
+  if (state.tooltip.focusableControls !== 0) {
+    throw new Error(`${label} tooltip contained focusable controls.`);
+  }
+  if (state.pageOverflow) throw new Error(`${label} had page-level horizontal overflow.`);
+  if (state.svgTitles.length !== 1 || !state.svgTitles[0].parentIsSvgRoot
+    || state.svgTitles[0].text !== state.figureTitle) {
+    throw new Error(`${label} chart root title or native mark titles were wrong: ${JSON.stringify(state.svgTitles)}.`);
+  }
+  if (!state.svgDescription) throw new Error(`${label} chart SVG description was empty.`);
+}
+
+function assertChartTooltipVisibleState(state, label) {
+  if (!state.figurePresent) throw new Error(`${label} chart figure was missing.`);
+  if (state.visibleTooltipCount !== 1
+    || JSON.stringify(state.visibleTooltipFigures) !== JSON.stringify([state.figureTitle])) {
+    throw new Error(`${label} did not show exactly one visible tooltip for its figure: ${JSON.stringify({ count: state.visibleTooltipCount, figures: state.visibleTooltipFigures })}.`);
+  }
+  const tooltip = state.tooltip;
+  if (!tooltip || tooltip.hidden || tooltip.display === "none" || tooltip.visibility === "hidden") {
+    throw new Error(`${label} tooltip was not visible: ${JSON.stringify(tooltip)}.`);
+  }
+  if (!tooltip.rect || !(tooltip.rect.width > 0 && tooltip.rect.height > 0)) {
+    throw new Error(`${label} tooltip had an empty rendered rectangle: ${JSON.stringify(tooltip.rect)}.`);
+  }
+  if (tooltip.pointerEvents !== "none") {
+    throw new Error(`${label} tooltip pointer-events was ${tooltip.pointerEvents}.`);
+  }
+  if (tooltip.focusableControls !== 0) {
+    throw new Error(`${label} tooltip contained focusable controls.`);
+  }
+  if (tooltip.fontSize !== 11) {
+    throw new Error(`${label} tooltip text rendered at ${tooltip.fontSize} CSS pixels instead of 11.`);
+  }
+  const foreground = parseChartTooltipRgb(tooltip.color);
+  const background = parseChartTooltipRgb(tooltip.backgroundColor);
+  if (!foreground || !background) {
+    throw new Error(`${label} tooltip colors could not be parsed: ${JSON.stringify({ color: tooltip.color, background: tooltip.backgroundColor })}.`);
+  }
+  const contrast = chartTooltipContrastRatio(foreground, background);
+  if (!(contrast >= 4.5)) {
+    throw new Error(`${label} tooltip text contrast was ${contrast.toFixed(2)} instead of at least 4.5: ${JSON.stringify({ color: tooltip.color, background: tooltip.backgroundColor })}.`);
+  }
+  if (!state.canvasRect) throw new Error(`${label} could not measure the chart canvas.`);
+  if (tooltip.rect.left < state.canvasRect.left - 1.5
+    || tooltip.rect.right > state.canvasRect.right + 1.5) {
+    throw new Error(`${label} tooltip rectangle left the chart canvas width: ${JSON.stringify({ inner: tooltip.rect, outer: state.canvasRect })}.`);
+  }
+  // A zero-filled wide calendar heatmap can render a canvas shorter than the
+  // readable tooltip; the tooltip still starts inside the canvas and stays
+  // inside the chart figure without clipping.
+  if (state.canvasRect.height + 1.5 >= tooltip.rect.height) {
+    assertChartTooltipRectInside(tooltip.rect, state.canvasRect, `${label} canvas`);
+  }
+  assertChartTooltipRectInside(tooltip.rect, state.figureRect, `${label} figure`);
+  if (state.pageOverflow) throw new Error(`${label} had page-level horizontal overflow.`);
+  if (state.svgTitles.length !== 1 || !state.svgTitles[0].parentIsSvgRoot
+    || state.svgTitles[0].text !== state.figureTitle) {
+    throw new Error(`${label} chart root title or native mark titles were wrong: ${JSON.stringify(state.svgTitles)}.`);
+  }
+  if (!state.svgDescription) throw new Error(`${label} chart SVG description was empty.`);
+  if (!tooltip.heading) throw new Error(`${label} tooltip heading was empty.`);
+}
+
+function assertChartTooltipContent(state, model, label) {
+  if (state.tooltip.heading !== model.heading) {
+    throw new Error(`${label} tooltip heading was ${JSON.stringify(state.tooltip.heading)}; expected ${JSON.stringify(model.heading)}.`);
+  }
+  if (JSON.stringify(state.tooltip.rows) !== JSON.stringify(model.rows)) {
+    throw new Error(`${label} tooltip rows were ${JSON.stringify(state.tooltip.rows)}; expected ${JSON.stringify(model.rows)}.`);
+  }
+}
+
+function assertChartFocusRingState(state, label) {
+  const ring = state.focusRing;
+  if (!ring) throw new Error(`${label} did not show a visible focus indicator.`);
+  if (!ring.rect || !(ring.rect.width > 0 && ring.rect.height > 0)) {
+    throw new Error(`${label} focus indicator had an empty rectangle: ${JSON.stringify(ring.rect)}.`);
+  }
+  if (ring.display === "none" || ring.visibility === "hidden") {
+    throw new Error(`${label} focus indicator was not displayed: ${JSON.stringify(ring)}.`);
+  }
+  if (ring.pointerEvents !== "none") {
+    throw new Error(`${label} focus indicator pointer-events was ${ring.pointerEvents}.`);
+  }
+  if (!(ring.strokeWidth > 0) || !ring.stroke || ring.stroke === "none") {
+    throw new Error(`${label} focus indicator had no visible stroke: ${JSON.stringify(ring)}.`);
+  }
+  assertChartTooltipRectInside(ring.rect, state.canvasRect, `${label} focus indicator canvas`);
+}
+
+function chartBarTooltipModels(state, label) {
+  if (!state.table) throw new Error(`${label} did not render a chart data table.`);
+  const legend = state.legendText;
+  const columnIndex = state.table.headers.indexOf(legend);
+  if (columnIndex <= 0) {
+    throw new Error(`${label} did not expose a table column for legend ${JSON.stringify(legend)}: ${JSON.stringify(state.table.headers)}.`);
+  }
+  if (state.focusableMarks.length === 0) throw new Error(`${label} rendered no focusable bars.`);
+  if (state.focusableMarks.length !== state.table.rows.length) {
+    throw new Error(`${label} rendered ${state.focusableMarks.length} focusable bars for ${state.table.rows.length} table rows.`);
+  }
+  return state.focusableMarks.map((mark, index) => {
+    const row = state.table.rows[index];
+    const classes = mark.className.split(/\s+/u).filter(Boolean);
+    const ariaLabel = `${row[0]}, ${legend}: ${row[columnIndex]}`;
+    if (!classes.includes("chart-bar") || mark.tabindex !== "0" || mark.role !== "img"
+      || mark.ariaLabel !== ariaLabel) {
+      throw new Error(`${label} bar ${index} focus metadata was wrong: ${JSON.stringify({ mark, expectedAriaLabel: ariaLabel })}.`);
+    }
+    return {
+      index,
+      ariaLabel,
+      heading: row[0],
+      rows: [{ label: legend, value: row[columnIndex] }],
+      rect: mark.rect,
+    };
+  });
+}
+
+function chartScatterTooltipModels(state, label) {
+  if (!state.table) throw new Error(`${label} did not render a chart data table.`);
+  const headers = state.table.headers;
+  if (headers.length < 3) throw new Error(`${label} scatter table headers were incomplete: ${JSON.stringify(headers)}.`);
+  const marks = state.focusableMarks;
+  if (marks.length === 0) throw new Error(`${label} rendered no focusable scatter points.`);
+  if (marks.length !== state.table.rows.length) {
+    throw new Error(`${label} rendered ${marks.length} focusable scatter points for ${state.table.rows.length} table rows.`);
+  }
+  return marks.map((mark, index) => {
+    const row = state.table.rows[index];
+    const classes = mark.className.split(/\s+/u).filter(Boolean);
+    const ariaLabel = `${row[0]}, ${headers[1]}: ${row[1]}, ${headers[2]}: ${row[2]}`;
+    if (!classes.includes("chart-point-mark") || mark.tabindex !== "0" || mark.role !== "img"
+      || mark.ariaLabel !== ariaLabel) {
+      throw new Error(`${label} scatter point ${index} focus metadata was wrong: ${JSON.stringify({ mark, expectedAriaLabel: ariaLabel })}.`);
+    }
+    return {
+      index,
+      ariaLabel,
+      heading: row[0],
+      rows: [
+        { label: headers[1], value: row[1] },
+        { label: headers[2], value: row[2] },
+      ],
+      rect: mark.rect,
+    };
+  });
+}
+
+function chartBoxTooltipModels(state, label) {
+  if (!state.table) throw new Error(`${label} did not render a chart data table.`);
+  const headers = state.table.headers;
+  if (headers.length < 6) throw new Error(`${label} box table headers were incomplete: ${JSON.stringify(headers)}.`);
+  const marks = state.focusableMarks;
+  if (marks.length === 0) throw new Error(`${label} rendered no focusable box plots.`);
+  if (marks.length !== state.table.rows.length) {
+    throw new Error(`${label} rendered ${marks.length} focusable box plots for ${state.table.rows.length} table rows.`);
+  }
+  return marks.map((mark, index) => {
+    const row = state.table.rows[index];
+    const classes = mark.className.split(/\s+/u).filter(Boolean);
+    const rows = headers.slice(1).map((header, headerIndex) => ({
+      label: header,
+      value: row[headerIndex + 1],
+    }));
+    const ariaLabel = `${row[0]}, ${rows.map((entry) => `${entry.label}: ${entry.value}`).join(", ")}`;
+    if (!classes.includes("chart-box-mark") || mark.tabindex !== "0" || mark.role !== "img"
+      || mark.ariaLabel !== ariaLabel) {
+      throw new Error(`${label} box plot ${index} focus metadata was wrong: ${JSON.stringify({ mark, expectedAriaLabel: ariaLabel })}.`);
+    }
+    return {
+      index,
+      ariaLabel,
+      heading: row[0],
+      rows,
+      rect: mark.rect,
+    };
+  });
+}
+
+function chartHeatmapTooltipModels(state, label) {
+  if (!state.table) throw new Error(`${label} did not render a chart data table.`);
+  const grid = state.grid;
+  if (!grid || grid.tabindex !== "0" || grid.role !== "img") {
+    throw new Error(`${label} heatmap grid was not one focusable labelled tab stop: ${JSON.stringify(grid)}.`);
+  }
+  if (state.focusableMarks.length !== 1) {
+    throw new Error(`${label} heatmap rendered ${state.focusableMarks.length} focusable marks instead of one grid tab stop.`);
+  }
+  const gridMark = state.focusableMarks[0];
+  const gridClasses = gridMark.className.split(/\s+/u).filter(Boolean);
+  if (!gridClasses.includes("heatmap-grid") || gridMark.tabindex !== "0"
+    || gridMark.role !== "img" || gridMark.ariaLabel !== grid.ariaLabel) {
+    throw new Error(`${label} heatmap focusable mark was not the grid: ${JSON.stringify({ grid, gridMark })}.`);
+  }
+  if (state.heatmapCells.some((cell) => cell.tabindex !== null)) {
+    throw new Error(`${label} heatmap day cells exposed tab stops: ${JSON.stringify(state.heatmapCells)}.`);
+  }
+  if (state.heatmapCells.length !== state.table.rows.length) {
+    throw new Error(`${label} heatmap rendered ${state.heatmapCells.length} cells for ${state.table.rows.length} table rows.`);
+  }
+  return state.table.rows.map((row, index) => ({
+    index,
+    heading: row[0],
+    rows: [{ label: "Flights", value: row[1] }],
+    ariaLabel: `${row[0]}, Flights: ${row[1]}`,
+  }));
+}
+
+async function settleChartTooltipFrames(cdp) {
+  await browserEvaluate(
+    cdp,
+    `new Promise((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 40)));
+    })`,
+  );
+}
+
+async function restoreChartTooltipPageVisibility(cdp, signal, label) {
+  await cdp.send("Page.bringToFront");
+  await waitForBrowser(
+    cdp,
+    'document.visibilityState === "visible"',
+    signal,
+    `${label} page visibility did not return after Escape.`,
+  );
+}
+
+async function scrollChartFigureIntoView(cdp, figureTitle, label, signal) {
+  const found = await browserEvaluate(
+    cdp,
+    `(() => {
+      const figure = ${chartTooltipFigureExpression(figureTitle)};
+      if (!figure) return false;
+      const headerBottom = document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0;
+      const top = figure.getBoundingClientRect().top + window.scrollY;
+      window.scrollTo(0, Math.max(0, top - Math.max(headerBottom, 0) - 8));
+      return true;
+    })()`,
+  );
+  if (!found) throw new Error(`${label} could not find chart figure ${JSON.stringify(figureTitle)}.`);
+  await settleChartTooltipFrames(cdp);
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const figure = ${chartTooltipFigureExpression(figureTitle)};
+      if (!figure) return false;
+      const rect = figure.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0 && rect.top < innerHeight && rect.bottom > 0
+        && document.documentElement.scrollWidth <= innerWidth + 1
+        && document.body.scrollWidth <= innerWidth + 1;
+    })()`,
+    signal,
+    `${label} chart figure did not stay visible without page-level overflow.`,
+  );
+}
+
+async function findChartMarkTarget(cdp, expression, signal, label, { allowZeroHeight = false } = {}) {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    checkAborted(signal);
+    const found = await browserEvaluate(
+      cdp,
+      `(() => {
+        const element = ${expression};
+        if (!element) return { present: false };
+        const rect = element.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        const validSize = rect.width > 0 && (rect.height > 0 || (${allowZeroHeight} && rect.height >= 0));
+        if (!validSize || cx <= 2 || cx >= innerWidth - 2 || cy <= 2 || cy >= innerHeight - 2) {
+          element.scrollIntoView({ block: "center", inline: "center" });
+        }
+        return { present: true };
+      })()`,
+    );
+    if (!found?.present) throw new Error(`${label} mark was not found.`);
+    await settleChartTooltipFrames(cdp);
+    const target = await browserEvaluate(
+      cdp,
+      `(() => {
+        const element = ${expression};
+        if (!element) return null;
+        const rect = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        return {
+          x: cx,
+          y: cy,
+          width: rect.width,
+          height: rect.height,
+          display: style.display,
+          visibility: style.visibility,
+          inViewport: cx > 1 && cx < innerWidth - 1 && cy > 1 && cy < innerHeight - 1,
+        };
+      })()`,
+    );
+    const validHeight = target && (target.height > 0 || (allowZeroHeight && target.height >= 0));
+    if (target && target.width > 0 && validHeight && target.display !== "none"
+      && target.visibility !== "hidden" && target.inViewport) {
+      return target;
+    }
+    await delay(60, signal);
+  }
+  throw new Error(`${label} mark could not be shown as one visible target inside the viewport.`);
+}
+
+async function hoverChartMarkTarget(cdp, target) {
+  await cdp.send("Input.dispatchMouseEvent", {
+    type: "mouseMoved",
+    x: target.x,
+    y: target.y,
+  });
+  await settleChartTooltipFrames(cdp);
+}
+
+async function readChartFocusState(cdp) {
+  return browserEvaluate(
+    cdp,
+    `(() => {
+      const active = document.activeElement;
+      if (!active) return null;
+      const className = typeof active.getAttribute === "function"
+        ? (active.getAttribute("class") ?? "") : "";
+      const classes = className.split(/\\s+/u).filter(Boolean);
+      return {
+        tagName: active.tagName,
+        className,
+        ariaLabel: typeof active.getAttribute === "function"
+          ? active.getAttribute("aria-label") : null,
+        role: typeof active.getAttribute === "function" ? active.getAttribute("role") : null,
+        tabindex: typeof active.getAttribute === "function"
+          ? active.getAttribute("tabindex") : null,
+        isHeatmapGrid: classes.includes("heatmap-grid"),
+        isBar: classes.includes("chart-bar"),
+        isPointMark: classes.includes("chart-point-mark"),
+        isBoxMark: classes.includes("chart-box-mark"),
+        isChartMark: classes.includes("heatmap-grid") || classes.includes("chart-bar")
+          || classes.includes("chart-point-mark") || classes.includes("chart-box-mark"),
+        insideFigureTitle: active.closest?.("figure[data-chart-title]")
+          ?.getAttribute("data-chart-title") ?? null,
+        text: (active.textContent ?? "").trim().slice(0, 120),
+      };
+    })()`,
+  );
+}
+
+async function focusChartMarkByKeyboard(cdp, signal, predicate, label, maximumTabs = 500) {
+  await browserEvaluate(
+    cdp,
+    `(() => {
+      const active = document.activeElement;
+      if (active && typeof active.blur === "function") active.blur();
+      return true;
+    })()`,
+  );
+  for (let count = 0; count < maximumTabs; count += 1) {
+    checkAborted(signal);
+    await pressBrowserKey(cdp, "Tab", 9);
+    const focus = await readChartFocusState(cdp);
+    if (focus && predicate(focus)) {
+      return { focus, tabs: count + 1 };
+    }
+  }
+  throw new Error(`The browser keyboard could not focus ${label} within ${maximumTabs} Tab presses.`);
+}
+
+function chartMarkFocusMatches(focus, title, ariaLabel, flag) {
+  return Boolean(focus && focus[flag] && focus.insideFigureTitle === title
+    && focus.ariaLabel === ariaLabel && focus.tabindex === "0" && focus.role === "img");
+}
+
+async function verifyBarChartTooltipSurface({
+  cdp,
+  signal,
+  figureTitle,
+  label,
+  evidenceDir = null,
+  screenshotBaseName = null,
+  expectedHoverContent = null,
+  skipTabTraversal = false,
+}) {
+  const surfaceLabel = `${label} ${figureTitle}`;
+  let state = await readChartTooltipState(cdp, figureTitle);
+  assertChartTooltipHiddenState(state, `${surfaceLabel} initial`);
+  const models = chartBarTooltipModels(state, surfaceLabel);
+
+  await scrollChartFigureIntoView(cdp, figureTitle, surfaceLabel, signal);
+  const sizedModels = models
+    .filter((model) => model.rect && model.rect.height > 0 && model.rect.width > 0)
+    .sort((left, right) => right.rect.height - left.rect.height);
+  const hoverModel = sizedModels[0] ?? models[0];
+  const barExpression = (index) =>
+    `(${chartTooltipFigureExpression(figureTitle)})?.querySelectorAll("svg rect.chart-bar")[${index}]`;
+  await moveMouseAway(cdp);
+  await settleChartTooltipFrames(cdp);
+  const hoverTarget = await findChartMarkTarget(
+    cdp,
+    barExpression(hoverModel.index),
+    signal,
+    `${surfaceLabel} bar ${hoverModel.index}`,
+  );
+  await hoverChartMarkTarget(cdp, hoverTarget);
+  state = await readChartTooltipState(cdp, figureTitle);
+  assertChartTooltipVisibleState(state, `${surfaceLabel} hover`);
+  assertChartTooltipContent(state, hoverModel, `${surfaceLabel} hover`);
+  if (expectedHoverContent) {
+    assertChartTooltipContent(state, expectedHoverContent, `${surfaceLabel} expected hover`);
+  }
+
+  const alternate = sizedModels.find((model) => model.index !== hoverModel.index);
+  if (alternate) {
+    const alternateTarget = await findChartMarkTarget(
+      cdp,
+      barExpression(alternate.index),
+      signal,
+      `${surfaceLabel} replacement bar ${alternate.index}`,
+    );
+    await hoverChartMarkTarget(cdp, alternateTarget);
+    state = await readChartTooltipState(cdp, figureTitle);
+    assertChartTooltipVisibleState(state, `${surfaceLabel} replacement hover`);
+    assertChartTooltipContent(state, alternate, `${surfaceLabel} replacement hover`);
+  }
+
+  if (screenshotBaseName) {
+    await waitForPageEntryAnimation(cdp, signal, `${surfaceLabel} tooltip`);
+    await captureTicketEvidence(cdp, evidenceDir, screenshotBaseName);
+  }
+  await moveMouseAway(cdp);
+  await settleChartTooltipFrames(cdp);
+  state = await readChartTooltipState(cdp, figureTitle);
+  assertChartTooltipHiddenState(state, `${surfaceLabel} pointer leave`);
+
+  const focusResult = await focusChartMarkByKeyboard(
+    cdp,
+    signal,
+    (focus) => chartMarkFocusMatches(focus, figureTitle, hoverModel.ariaLabel, "isBar"),
+    `${surfaceLabel} bar ${hoverModel.index}`,
+  );
+  if (!chartMarkFocusMatches(focusResult.focus, figureTitle, hoverModel.ariaLabel, "isBar")) {
+    throw new Error(`${surfaceLabel} Tab reached an unexpected element: ${JSON.stringify(focusResult.focus)}.`);
+  }
+  await settleChartTooltipFrames(cdp);
+  state = await readChartTooltipState(cdp, figureTitle);
+  assertChartTooltipVisibleState(state, `${surfaceLabel} focus`);
+  assertChartTooltipContent(state, hoverModel, `${surfaceLabel} focus`);
+  assertChartFocusRingState(state, `${surfaceLabel} focus`);
+
+  await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+  await pressBrowserKey(cdp, "Escape", 27);
+  await restoreChartTooltipPageVisibility(cdp, signal, surfaceLabel);
+  await settleChartTooltipFrames(cdp);
+  const focusAfterEscape = await readChartFocusState(cdp);
+  if (!chartMarkFocusMatches(focusAfterEscape, figureTitle, hoverModel.ariaLabel, "isBar")) {
+    throw new Error(`${surfaceLabel} Escape moved focus away from the bar: ${JSON.stringify(focusAfterEscape)}.`);
+  }
+  state = await readChartTooltipState(cdp, figureTitle);
+  assertChartTooltipHiddenState(state, `${surfaceLabel} Escape`);
+  assertChartFocusRingState(state, `${surfaceLabel} Escape focus indicator`);
+  if (skipTabTraversal) return models;
+
+  let focus = await readChartFocusState(cdp);
+  let previousIndex = hoverModel.index;
+  for (let step = 0; step < 120; step += 1) {
+    await pressBrowserKey(cdp, "Tab", 9);
+    await settleChartTooltipFrames(cdp);
+    focus = await readChartFocusState(cdp);
+    if (!focus) throw new Error(`${surfaceLabel} lost browser focus during Tab traversal.`);
+    const isFigureBar = focus.isBar && focus.insideFigureTitle === figureTitle;
+    if (isFigureBar) {
+      const markModel = models.find((model) => model.ariaLabel === focus.ariaLabel);
+      if (!markModel || markModel.index <= previousIndex) {
+        throw new Error(`${surfaceLabel} Tab order left the expected DOM mark order: ${JSON.stringify({ focus, previousIndex })}.`);
+      }
+      previousIndex = markModel.index;
+      continue;
+    }
+    state = await readChartTooltipState(cdp, figureTitle);
+    assertChartTooltipHiddenState(state, `${surfaceLabel} blur`);
+    if (state.focusRing) throw new Error(`${surfaceLabel} kept its focus indicator after blur.`);
+    return models;
+  }
+  throw new Error(`${surfaceLabel} Tab traversal never left its chart marks.`);
+}
+
+async function verifyGroupMarkTooltipSurface({
+  cdp,
+  signal,
+  figureTitle,
+  label,
+  markKind,
+  evidenceDir = null,
+  screenshotBaseName = null,
+}) {
+  const surfaceLabel = `${label} ${figureTitle}`;
+  const markSelector = markKind === "scatter" ? ".chart-point-mark" : ".chart-box-mark";
+  const focusFlag = markKind === "scatter" ? "isPointMark" : "isBoxMark";
+  const modelBuilder = markKind === "scatter" ? chartScatterTooltipModels : chartBoxTooltipModels;
+  let state = await readChartTooltipState(cdp, figureTitle);
+  assertChartTooltipHiddenState(state, `${surfaceLabel} initial`);
+  const models = modelBuilder(state, surfaceLabel);
+
+  await scrollChartFigureIntoView(cdp, figureTitle, surfaceLabel, signal);
+  const sizedModels = models
+    .filter((model) => model.rect && model.rect.width > 0 && model.rect.height > 0)
+    .sort((left, right) => right.rect.height - left.rect.height);
+  let hoverModel = sizedModels[0] ?? models[0];
+  let boxHoverPart = ".chart-box";
+  if (markKind === "box") {
+    const boxTarget = await browserEvaluate(
+      cdp,
+      `(() => {
+        const figure = ${chartTooltipFigureExpression(figureTitle)};
+        const marks = [...(figure?.querySelectorAll(".chart-box-mark") ?? [])];
+        const boxIndex = marks.findIndex((mark) => {
+          const box = mark.querySelector(".chart-box");
+          if (!box) return false;
+          const rect = box.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0;
+        });
+        if (boxIndex >= 0) return { index: boxIndex, part: ".chart-box" };
+        const medianIndex = marks.findIndex((mark) => {
+          const line = mark.querySelector(".chart-box-median");
+          if (!line) return false;
+          const rect = line.getBoundingClientRect();
+          return rect.width > 0;
+        });
+        return medianIndex >= 0 ? { index: medianIndex, part: ".chart-box-median" } : null;
+      })()`,
+    );
+    if (boxTarget && boxTarget.index >= 0 && boxTarget.index < models.length) {
+      hoverModel = models[boxTarget.index];
+      boxHoverPart = boxTarget.part;
+    }
+  }
+  if (markKind === "scatter") {
+    const hitIndex = await browserEvaluate(
+      cdp,
+      `(() => {
+        const figure = ${chartTooltipFigureExpression(figureTitle)};
+        const marks = [...(figure?.querySelectorAll(".chart-point-mark") ?? [])];
+        for (let index = 0; index < marks.length; index += 1) {
+          const shape = marks[index].querySelector(".chart-point") ?? marks[index];
+          const rect = shape.getBoundingClientRect();
+          if (!(rect.width > 0 && rect.height > 0)) continue;
+          const cx = rect.left + rect.width / 2;
+          const cy = rect.top + rect.height / 2;
+          if (cx <= 2 || cx >= innerWidth - 2 || cy <= 2 || cy >= innerHeight - 2) continue;
+          const hit = document.elementFromPoint(cx, cy);
+          if (hit && (marks[index] === hit || marks[index].contains(hit))) return index;
+        }
+        return -1;
+      })()`,
+    );
+    if (hitIndex >= 0 && hitIndex < models.length) {
+      hoverModel = models[hitIndex];
+    }
+  }
+  const markExpression = (index) => (markKind === "scatter"
+    ? `(${chartTooltipFigureExpression(figureTitle)})?.querySelectorAll("${markSelector}")[${index}]`
+    : `(${chartTooltipFigureExpression(figureTitle)})?.querySelectorAll("${markSelector}")[${index}]?.querySelector("${boxHoverPart}")`);
+  await moveMouseAway(cdp);
+  await settleChartTooltipFrames(cdp);
+  const hoverTarget = await findChartMarkTarget(
+    cdp,
+    markExpression(hoverModel.index),
+    signal,
+    `${surfaceLabel} ${markKind} mark ${hoverModel.index}`,
+    { allowZeroHeight: boxHoverPart === ".chart-box-median" },
+  );
+  await hoverChartMarkTarget(cdp, hoverTarget);
+  state = await readChartTooltipState(cdp, figureTitle);
+  assertChartTooltipVisibleState(state, `${surfaceLabel} hover`);
+  assertChartTooltipContent(state, hoverModel, `${surfaceLabel} hover`);
+  if (screenshotBaseName) {
+    await waitForPageEntryAnimation(cdp, signal, `${surfaceLabel} tooltip`);
+    await captureTicketEvidence(cdp, evidenceDir, screenshotBaseName);
+  }
+  await moveMouseAway(cdp);
+  await settleChartTooltipFrames(cdp);
+  state = await readChartTooltipState(cdp, figureTitle);
+  assertChartTooltipHiddenState(state, `${surfaceLabel} pointer leave`);
+
+  const focusResult = await focusChartMarkByKeyboard(
+    cdp,
+    signal,
+    (focus) => chartMarkFocusMatches(focus, figureTitle, hoverModel.ariaLabel, focusFlag),
+    `${surfaceLabel} ${markKind} mark ${hoverModel.index}`,
+  );
+  if (!chartMarkFocusMatches(focusResult.focus, figureTitle, hoverModel.ariaLabel, focusFlag)) {
+    throw new Error(`${surfaceLabel} Tab reached an unexpected element: ${JSON.stringify(focusResult.focus)}.`);
+  }
+  await settleChartTooltipFrames(cdp);
+  state = await readChartTooltipState(cdp, figureTitle);
+  assertChartTooltipVisibleState(state, `${surfaceLabel} focus`);
+  assertChartTooltipContent(state, hoverModel, `${surfaceLabel} focus`);
+  assertChartFocusRingState(state, `${surfaceLabel} focus`);
+
+  await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+  await pressBrowserKey(cdp, "Escape", 27);
+  await restoreChartTooltipPageVisibility(cdp, signal, surfaceLabel);
+  await settleChartTooltipFrames(cdp);
+  const focusAfterEscape = await readChartFocusState(cdp);
+  if (!chartMarkFocusMatches(focusAfterEscape, figureTitle, hoverModel.ariaLabel, focusFlag)) {
+    throw new Error(`${surfaceLabel} Escape moved focus away from the ${markKind} mark: ${JSON.stringify(focusAfterEscape)}.`);
+  }
+  state = await readChartTooltipState(cdp, figureTitle);
+  assertChartTooltipHiddenState(state, `${surfaceLabel} Escape`);
+  assertChartFocusRingState(state, `${surfaceLabel} Escape focus indicator`);
+
+  let focus = await readChartFocusState(cdp);
+  l: for (let step = 0; step < 120; step += 1) {
+    await pressBrowserKey(cdp, "Tab", 9);
+    await settleChartTooltipFrames(cdp);
+    focus = await readChartFocusState(cdp);
+    if (!focus) throw new Error(`${surfaceLabel} lost browser focus during Tab traversal.`);
+    const isFigureMark = focus[focusFlag] && focus.insideFigureTitle === figureTitle;
+    if (isFigureMark) continue;
+    state = await readChartTooltipState(cdp, figureTitle);
+    assertChartTooltipHiddenState(state, `${surfaceLabel} blur`);
+    if (state.focusRing) throw new Error(`${surfaceLabel} kept its focus indicator after blur.`);
+    break l;
+  }
+  if (focus && focus[focusFlag] && focus.insideFigureTitle === figureTitle) {
+    throw new Error(`${surfaceLabel} Tab traversal never left its chart marks.`);
+  }
+  return { models, state };
+}
+
+async function verifyHeatmapTooltipSurface({
+  cdp,
+  signal,
+  figureTitle,
+  label,
+  evidenceDir = null,
+  screenshotBaseName = null,
+  weekJumpExpectation = "day-exists",
+}) {
+  const surfaceLabel = `${label} ${figureTitle}`;
+  let state = await readChartTooltipState(cdp, figureTitle);
+  assertChartTooltipHiddenState(state, `${surfaceLabel} initial`);
+  const models = chartHeatmapTooltipModels(state, surfaceLabel);
+  if (models.length === 0) throw new Error(`${surfaceLabel} rendered no heatmap days.`);
+  if (state.grid.ariaLabel !== models[0].ariaLabel) {
+    throw new Error(`${surfaceLabel} initial grid accessible label was ${JSON.stringify(state.grid.ariaLabel)}; expected ${JSON.stringify(models[0].ariaLabel)}.`);
+  }
+
+  await scrollChartFigureIntoView(cdp, figureTitle, surfaceLabel, signal);
+  const hoverIndex = Math.min(2, models.length - 1);
+  const cellExpression = `(${chartTooltipFigureExpression(figureTitle)})?.querySelectorAll("svg rect.heatmap-cell")[${hoverIndex}]`;
+  await moveMouseAway(cdp);
+  await settleChartTooltipFrames(cdp);
+  const hoverTarget = await findChartMarkTarget(cdp, cellExpression, signal, `${surfaceLabel} cell ${hoverIndex}`);
+  await hoverChartMarkTarget(cdp, hoverTarget);
+  state = await readChartTooltipState(cdp, figureTitle);
+  assertChartTooltipVisibleState(state, `${surfaceLabel} cell hover`);
+  assertChartTooltipContent(state, models[hoverIndex], `${surfaceLabel} cell hover`);
+  await moveMouseAway(cdp);
+  await settleChartTooltipFrames(cdp);
+  state = await readChartTooltipState(cdp, figureTitle);
+  assertChartTooltipHiddenState(state, `${surfaceLabel} cell pointer leave`);
+
+  await focusChartMarkByKeyboard(
+    cdp,
+    signal,
+    (focus) => focus.isHeatmapGrid && focus.insideFigureTitle === figureTitle,
+    `${surfaceLabel} heatmap grid`,
+  );
+  await settleChartTooltipFrames(cdp);
+  state = await readChartTooltipState(cdp, figureTitle);
+  assertChartTooltipVisibleState(state, `${surfaceLabel} grid focus`);
+  assertChartTooltipContent(state, models[0], `${surfaceLabel} grid focus`);
+  assertChartFocusRingState(state, `${surfaceLabel} grid focus`);
+  if (state.grid.ariaLabel !== models[0].ariaLabel) {
+    throw new Error(`${surfaceLabel} initial grid focus label was ${JSON.stringify(state.grid.ariaLabel)}; expected ${JSON.stringify(models[0].ariaLabel)}.`);
+  }
+
+  if (screenshotBaseName) {
+    await scrollChartFigureIntoView(cdp, figureTitle, `${surfaceLabel} keyboard evidence`, signal);
+    await waitForPageEntryAnimation(cdp, signal, `${surfaceLabel} keyboard evidence`);
+    state = await readChartTooltipState(cdp, figureTitle);
+    assertChartTooltipVisibleState(state, `${surfaceLabel} keyboard evidence`);
+    assertChartTooltipContent(state, models[0], `${surfaceLabel} keyboard evidence`);
+    assertChartFocusRingState(state, `${surfaceLabel} keyboard evidence`);
+    await captureTicketEvidence(cdp, evidenceDir, screenshotBaseName);
+  }
+
+  const assertInspectedDay = async (model, stepLabel) => {
+    const inspected = await readChartTooltipState(cdp, figureTitle);
+    assertChartTooltipVisibleState(inspected, `${surfaceLabel} ${stepLabel}`);
+    assertChartTooltipContent(inspected, model, `${surfaceLabel} ${stepLabel}`);
+    if (inspected.grid.ariaLabel !== model.ariaLabel) {
+      throw new Error(`${surfaceLabel} ${stepLabel} grid accessible label was ${JSON.stringify(inspected.grid.ariaLabel)}; expected ${JSON.stringify(model.ariaLabel)}.`);
+    }
+    const focus = await readChartFocusState(cdp);
+    if (!focus?.isHeatmapGrid || focus.insideFigureTitle !== figureTitle) {
+      throw new Error(`${surfaceLabel} ${stepLabel} moved focus away from the heatmap grid: ${JSON.stringify(focus)}.`);
+    }
+    assertChartFocusRingState(inspected, `${surfaceLabel} ${stepLabel} focus indicator`);
+  };
+
+  await pressBrowserKey(cdp, "ArrowRight", 39);
+  await settleChartTooltipFrames(cdp);
+  const rightIndex = Math.min(1, models.length - 1);
+  await assertInspectedDay(models[rightIndex], "ArrowRight");
+
+  await pressBrowserKey(cdp, "ArrowLeft", 37);
+  await settleChartTooltipFrames(cdp);
+  await assertInspectedDay(models[0], "ArrowLeft");
+
+  const firstDate = models[0].heading;
+  const shiftedDate = (function shiftDate(date, days) {
+    const parsed = Date.parse(`${date}T00:00:00Z`);
+    if (Number.isNaN(parsed)) return null;
+    return new Date(parsed + days * 86_400_000).toISOString().slice(0, 10);
+  });
+  const weekTargetDate = shiftedDate(firstDate, 7);
+  const weekTargetIndex = models.findIndex((model) => model.heading === weekTargetDate);
+  if (weekJumpExpectation === "auto") {
+    if (weekTargetIndex >= 0) {
+      await pressBrowserKey(cdp, "ArrowDown", 40);
+      await settleChartTooltipFrames(cdp);
+      await assertInspectedDay(models[weekTargetIndex], "ArrowDown");
+      await pressBrowserKey(cdp, "ArrowUp", 38);
+      await settleChartTooltipFrames(cdp);
+      await assertInspectedDay(models[0], "ArrowUp");
+    } else {
+      await pressBrowserKey(cdp, "ArrowDown", 40);
+      await settleChartTooltipFrames(cdp);
+      await assertInspectedDay(models[0], "ArrowDown without a later week day");
+      await pressBrowserKey(cdp, "ArrowUp", 38);
+      await settleChartTooltipFrames(cdp);
+      await assertInspectedDay(models[0], "ArrowUp without an earlier week day");
+    }
+  } else if (weekJumpExpectation === "day-exists") {
+    if (weekTargetIndex < 0) {
+      throw new Error(`${surfaceLabel} expected a day seven days after ${firstDate} in its heatmap rows.`);
+    }
+    await pressBrowserKey(cdp, "ArrowDown", 40);
+    await settleChartTooltipFrames(cdp);
+    await assertInspectedDay(models[weekTargetIndex], "ArrowDown");
+    await pressBrowserKey(cdp, "ArrowUp", 38);
+    await settleChartTooltipFrames(cdp);
+    await assertInspectedDay(models[0], "ArrowUp");
+  } else {
+    if (weekTargetIndex >= 0) {
+      throw new Error(`${surfaceLabel} unexpectedly contained ${weekTargetDate} for the no-week-jump check.`);
+    }
+    await pressBrowserKey(cdp, "ArrowDown", 40);
+    await settleChartTooltipFrames(cdp);
+    await assertInspectedDay(models[0], "ArrowDown without a later week day");
+    await pressBrowserKey(cdp, "ArrowUp", 38);
+    await settleChartTooltipFrames(cdp);
+    await assertInspectedDay(models[0], "ArrowUp without an earlier week day");
+  }
+
+  await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+  await pressBrowserKey(cdp, "Escape", 27);
+  await restoreChartTooltipPageVisibility(cdp, signal, surfaceLabel);
+  await settleChartTooltipFrames(cdp);
+  state = await readChartTooltipState(cdp, figureTitle);
+  assertChartTooltipHiddenState(state, `${surfaceLabel} Escape`);
+  assertChartFocusRingState(state, `${surfaceLabel} Escape focus indicator`);
+  const focusAfterEscape = await readChartFocusState(cdp);
+  if (!focusAfterEscape?.isHeatmapGrid || focusAfterEscape.insideFigureTitle !== figureTitle) {
+    throw new Error(`${surfaceLabel} Escape moved focus away from the heatmap grid: ${JSON.stringify(focusAfterEscape)}.`);
+  }
+  await pressBrowserKey(cdp, "ArrowRight", 39);
+  await settleChartTooltipFrames(cdp);
+  state = await readChartTooltipState(cdp, figureTitle);
+  assertChartTooltipHiddenState(state, `${surfaceLabel} Escape keeps the tooltip hidden on ArrowRight`);
+  if (state.grid.ariaLabel !== models[rightIndex].ariaLabel) {
+    throw new Error(`${surfaceLabel} ArrowRight after Escape did not update the grid accessible label.`);
+  }
+  await pressBrowserKey(cdp, "Tab", 9);
+  await settleChartTooltipFrames(cdp);
+  const focusAfterTab = await readChartFocusState(cdp);
+  if (focusAfterTab?.isHeatmapGrid) {
+    throw new Error(`${surfaceLabel} Tab left focus on the heatmap grid.`);
+  }
+  if (focusAfterTab?.tagName?.toLowerCase() === "rect" && focusAfterTab.insideFigureTitle === figureTitle) {
+    throw new Error(`${surfaceLabel} Tab focused a heatmap day cell: ${JSON.stringify(focusAfterTab)}.`);
+  }
+  state = await readChartTooltipState(cdp, figureTitle);
+  assertChartTooltipHiddenState(state, `${surfaceLabel} grid blur`);
+  if (state.focusRing) throw new Error(`${surfaceLabel} kept its focus indicator after grid blur.`);
+  return models;
+}
+
 async function readStatisticsPage(cdp) {
   return browserEvaluate(
     cdp,
@@ -11875,6 +12838,36 @@ async function waitForStatisticsState(cdp, predicate, signal, message, timeout =
     await delay(100, signal);
   }
   throw new Error(`${message} Last state: ${JSON.stringify(last).slice(0, 1200)}.`);
+}
+
+async function verifyStatisticsChartTooltips(cdp, signal, evidenceDir) {
+  await verifyHeatmapTooltipSurface({
+    cdp,
+    signal,
+    figureTitle: "Flight calendar heatmap",
+    label: "ADMIN statistics",
+    evidenceDir,
+    screenshotBaseName: "chart-tooltip-heatmap-keyboard",
+    weekJumpExpectation: "no-day",
+  });
+  await verifyBarChartTooltipSurface({
+    cdp,
+    signal,
+    figureTitle: "Monthly flights",
+    label: "ADMIN statistics",
+    evidenceDir,
+    screenshotBaseName: "chart-tooltip-statistics",
+    expectedHoverContent: { heading: "2031-02", rows: [{ label: "Flights", value: "5" }] },
+  });
+  for (const figureTitle of [
+    "Monthly flight hours",
+    "Flight duration distribution",
+    "Flights by weekday",
+    "Flights by hour of day",
+    "Flights by month",
+  ]) {
+    await verifyBarChartTooltipSurface({ cdp, signal, figureTitle, label: "ADMIN statistics" });
+  }
 }
 
 async function verifyStatisticsRole({
@@ -12221,6 +13214,7 @@ async function verifyStatisticsRole({
     "The ADMIN statistics page had page-level horizontal overflow at 1280x900.",
   );
   await captureTicketEvidence(cdp, evidenceDir, "statistics-page-desktop");
+  await verifyStatisticsChartTooltips(cdp, signal, evidenceDir);
 
   await setBrowserViewport(cdp, 390, 844, signal);
   await browserEvaluate(cdp, "window.scrollTo(0, 0); true");
@@ -12328,6 +13322,25 @@ async function readStatisticsDashboard(cdp) {
     };
   })()`,
   );
+}
+
+async function verifyDashboardChartTooltips(cdp, signal) {
+  await verifyHeatmapTooltipSurface({
+    cdp,
+    signal,
+    figureTitle: "Flight calendar heatmap",
+    label: "ADMIN dashboard",
+    weekJumpExpectation: "auto",
+  });
+  for (const figureTitle of ["Monthly flights", "Monthly flight hours"]) {
+    await verifyBarChartTooltipSurface({
+      cdp,
+      signal,
+      figureTitle,
+      label: "ADMIN dashboard",
+      skipTabTraversal: true,
+    });
+  }
 }
 
 async function verifyStatisticsDashboard({
@@ -12465,6 +13478,7 @@ async function verifyStatisticsDashboard({
     await captureTicketEvidence(cdp, evidenceDir, "statistics-dashboard-rankings");
     await browserEvaluate(cdp, "window.scrollTo(0, 0); true");
     await measureDashboardChartTypography(cdp, signal);
+    await verifyDashboardChartTooltips(cdp, signal);
   }
 
   await clickText(cdp, "Open statistics", { selector: "a", exact: false });
@@ -12998,6 +14012,30 @@ async function verifyPilotModelStatisticsRole({
         `${role} top airfields headers`);
       assertEqualJson(state.tables[1].rows, expectedAirfields, `${role} top airfields rows`);
       if (state.more !== "") throw new Error(`${role} model statistics unexpectedly reported more airfields.`);
+    }
+    if (role === "ADMIN") {
+      if (target.kind === "pilots") {
+        await verifyHeatmapTooltipSurface({
+          cdp,
+          signal,
+          figureTitle: "Flight calendar heatmap",
+          label: "ADMIN pilot detail statistics",
+          weekJumpExpectation: "day-exists",
+        });
+        await verifyBarChartTooltipSurface({
+          cdp, signal, figureTitle: "Monthly flights", label: "ADMIN pilot detail statistics",
+        });
+        await verifyBarChartTooltipSurface({
+          cdp, signal, figureTitle: "Monthly flight hours", label: "ADMIN pilot detail statistics",
+        });
+      } else {
+        await verifyBarChartTooltipSurface({
+          cdp, signal, figureTitle: "Monthly flights", label: "ADMIN model detail statistics",
+        });
+        await verifyBarChartTooltipSurface({
+          cdp, signal, figureTitle: "Monthly flight hours", label: "ADMIN model detail statistics",
+        });
+      }
     }
     if (role !== "ADMIN") {
       for (const secret of [fixture.hiddenField.name, fixture.sharedField.name,
@@ -14030,6 +15068,42 @@ function assertBatteryDetailHealthState(
         );
       }
     }
+  }
+}
+
+async function assertBatteryDetailChartsWithoutInlineIdentityStyles(cdp) {
+  const result = await browserEvaluate(
+    cdp,
+    `(() => {
+      const section = document.querySelector(".battery-detail-health");
+      if (!section) return { present: false };
+      const figures = [...section.querySelectorAll("figure.battery-chart")];
+      const selectors = [
+        ".chart-point", ".legend-marker", ".chart-trendline", ".chart-box", ".box-pattern-line",
+      ];
+      const styled = [];
+      for (const figure of figures) {
+        for (const selector of selectors) {
+          for (const element of figure.querySelectorAll(selector)) {
+            const style = element.getAttribute("style");
+            if (style && style.trim() !== "") {
+              styled.push({
+                title: figure.getAttribute("data-chart-title"),
+                selector,
+                style,
+              });
+            }
+          }
+        }
+      }
+      return { present: true, figureCount: figures.length, styled };
+    })()`,
+  );
+  if (!result?.present || result.figureCount !== 3) {
+    throw new Error(`ADMIN battery detail did not render the three Battery health chart figures: ${JSON.stringify(result)}.`);
+  }
+  if (result.styled.length > 0) {
+    throw new Error(`ADMIN battery detail charts added inline identity styles: ${JSON.stringify(result.styled.slice(0, 5))}.`);
   }
 }
 
@@ -16158,6 +17232,28 @@ async function verifyBatteryHealthRole({
     ) {
       fail(`${role} desktop ${title} rendered no per-battery trendline: ${JSON.stringify(chart)}.`);
     }
+    if (role === "ADMIN") {
+      if (boxChartTitles.has(title)) {
+        await verifyGroupMarkTooltipSurface({
+          cdp,
+          signal,
+          figureTitle: title,
+          label: "ADMIN battery health",
+          markKind: "box",
+          evidenceDir,
+          screenshotBaseName: title === "Normalized resistance distribution"
+            ? "chart-tooltip-battery-health-box" : null,
+        });
+      } else {
+        await verifyGroupMarkTooltipSurface({
+          cdp,
+          signal,
+          figureTitle: title,
+          label: "ADMIN battery health",
+          markKind: "scatter",
+        });
+      }
+    }
     const alphaIdentity = await readBatteryHealthSeriesIdentity(cdp, fixture.nameAlpha);
     const betaIdentity = await readBatteryHealthSeriesIdentity(cdp, fixture.nameBeta);
     if (!alphaIdentity || !betaIdentity) {
@@ -16494,6 +17590,20 @@ async function verifyBatteryHealthRole({
   if (role === "ADMIN") {
     await waitForPageEntryAnimation(cdp, signal, "ADMIN battery detail health desktop evidence");
     await captureTicketEvidence(cdp, evidenceDir, "battery-detail-health-desktop");
+    for (const figureTitle of [
+      "Per-cell resistance over time",
+      "Per-cell voltage deviation over time",
+      "Health score over time",
+    ]) {
+      if ((expectedDetailRows[figureTitle] ?? []).length === 0) continue;
+      await verifyGroupMarkTooltipSurface({
+        cdp,
+        signal,
+        figureTitle,
+        label: "ADMIN battery detail",
+        markKind: "scatter",
+      });
+    }
   }
   await setBrowserViewport(cdp, 390, 844, signal);
   await waitForBrowser(
@@ -16517,6 +17627,18 @@ async function verifyBatteryHealthRole({
   if (role === "ADMIN") {
     await waitForPageEntryAnimation(cdp, signal, "ADMIN battery detail health mobile evidence");
     await captureTicketEvidence(cdp, evidenceDir, "battery-detail-health-mobile");
+    if ((expectedDetailRows["Per-cell resistance over time"] ?? []).length > 0) {
+      await verifyGroupMarkTooltipSurface({
+        cdp,
+        signal,
+        figureTitle: "Per-cell resistance over time",
+        label: "ADMIN battery detail mobile",
+        markKind: "scatter",
+        evidenceDir,
+        screenshotBaseName: "chart-tooltip-battery-detail",
+      });
+    }
+    await assertBatteryDetailChartsWithoutInlineIdentityStyles(cdp);
   }
   if (role === "ADMIN") {
     await measureBatteryDetailChartTypography(cdp, signal);
