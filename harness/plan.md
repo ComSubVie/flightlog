@@ -108,6 +108,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Dev-T45](tickets/done/Dev-T45.md) | done | Link orphaned authored documentation from the repository index | 2026-12-20 | 6065158 |
 | [Dev-T46](tickets/done/Dev-T46.md) | done | Add navigation structure to dense battery-health requirement blocks | 2026-12-20 | 7642009 |
 | [Dev-T47](tickets/done/Dev-T47.md) | done | Convert Markdown flight logs to flight-import CSV and summaries | 2026-12-22 | 19034785 |
+| [Dev-T48](tickets/Dev-T48.md) | to-do | Reconcile the frontend feature-layout guidance with the statistics feature |  |  |
 
 ### Features
 
@@ -244,7 +245,7 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 
 | Check | Cadence | Last run | Result | Run | Description |
 | --- | --- | --- | --- | --- | --- |
-| [Compliance-01](checks/Compliance-01.md) | Monthly and after SPEC or developer-guide changes | 2026-12-20T19:15:45+0100 | findings: 1 fixed, 2 ticketed (Dev-T41, Dev-T42) | Compliance-01-20261220-1915 | Specification and guideline consistency |
+| [Compliance-01](checks/Compliance-01.md) | Monthly and after SPEC or developer-guide changes | 2026-12-27T21:11:11+0100 | findings: 1 fixed, 1 decision needed (ticketed Dev-T48) | Compliance-01-20261227-2111 | Specification and guideline consistency |
 | [Compliance-02](checks/Compliance-02.md) | After API changes and at least monthly | 2026-12-20T19:33:52+0100 | findings: 3 ticketed (Bug-T21, Bug-T22, Bug-T23) | Compliance-02-20261220-1933 | OpenAPI contract and generated-type compliance |
 | [Compliance-03](checks/Compliance-03.md) | After any agent, gate, ticket-template, or plan-workflow change and at least monthly | 2026-12-20T19:56:50+0100 | findings: 1 fixed, 1 ticketed (Dev-T43), 1 decision needed (ticketed Agent-T87) | Compliance-03-20261220-1956 | Agent role and harness consistency |
 | [Compliance-04](checks/Compliance-04.md) | Weekly and after documentation moves or renames | 2026-12-20T20:28:54+0100 | findings: 1 fixed, 1 decision needed (ticketed Dev-T44), 1 duplicate (Dev-T43) | Compliance-04-20261220-2028 | Markdown links and formatting |
