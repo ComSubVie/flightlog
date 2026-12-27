@@ -1559,7 +1559,7 @@ class FlightLogApiIntegrationTest {
                 .andReturn().getResponse().getContentAsString();
         List<Map<String, Object>> parameters = JsonPath.read(document,
                 "$.paths['/api/batteries'].get.parameters");
-        assertEquals(Set.of("page", "size", "name"),
+        assertEquals(Set.of("page", "size", "name", "sort", "order"),
                 parameters.stream().map(parameter -> (String) parameter.get("name")).collect(Collectors.toSet()));
         Map<String, Object> nameParameter = parameters.stream()
                 .filter(parameter -> "name".equals(parameter.get("name"))).findFirst().orElseThrow();
@@ -1568,6 +1568,27 @@ class FlightLogApiIntegrationTest {
         Map<?, ?> nameSchema = (Map<?, ?>) nameParameter.get("schema");
         assertEquals("string", nameSchema.get("type"));
         assertFalse(nameSchema.containsKey("nullable"));
+        Map<String, Object> sortParameter = parameters.stream()
+                .filter(parameter -> "sort".equals(parameter.get("name"))).findFirst().orElseThrow();
+        assertEquals("query", sortParameter.get("in"));
+        assertEquals(Boolean.FALSE, sortParameter.get("required"));
+        Map<?, ?> sortSchema = (Map<?, ?>) sortParameter.get("schema");
+        assertEquals("string", sortSchema.get("type"));
+        assertFalse(sortSchema.containsKey("format"));
+        assertEquals(List.of("name", "cellCount", "capacity", "cycles", "healthScore", "status"),
+                sortSchema.get("enum"));
+        assertTrue(sortParameter.get("description") instanceof String sortDescription
+                && !sortDescription.isBlank());
+        Map<String, Object> orderParameter = parameters.stream()
+                .filter(parameter -> "order".equals(parameter.get("name"))).findFirst().orElseThrow();
+        assertEquals("query", orderParameter.get("in"));
+        assertEquals(Boolean.FALSE, orderParameter.get("required"));
+        Map<?, ?> orderSchema = (Map<?, ?>) orderParameter.get("schema");
+        assertEquals("string", orderSchema.get("type"));
+        assertFalse(orderSchema.containsKey("format"));
+        assertEquals(List.of("asc", "desc"), orderSchema.get("enum"));
+        assertTrue(orderParameter.get("description") instanceof String orderDescription
+                && !orderDescription.isBlank());
         assertEquals("#/components/schemas/PageResponseBatteryResponse", JsonPath.read(document,
                 "$.paths['/api/batteries'].get.responses['200'].content['application/json'].schema['$ref']"));
         for (String status : List.of("400", "401")) {
@@ -2339,7 +2360,8 @@ class FlightLogApiIntegrationTest {
                 .andReturn().getResponse().getContentAsString();
         List<Map<String, Object>> parameters = JsonPath.read(openApi, "$.paths['/api/flights'].get.parameters");
 
-        assertEquals(Set.of("pilotId", "modelId", "airfieldId", "batteryId", "fromDate", "toDate", "page", "size"),
+        assertEquals(Set.of("pilotId", "modelId", "airfieldId", "batteryId", "fromDate", "toDate", "page", "size",
+                        "sort", "order"),
                 parameters.stream().map(parameter -> parameter.get("name")).collect(Collectors.toSet()));
         parameters.forEach(parameter -> {
             String name = (String) parameter.get("name");
@@ -2356,14 +2378,29 @@ class FlightLogApiIntegrationTest {
                         "fromDate", List.of("string", "date"),
                         "toDate", List.of("string", "date"),
                         "page", List.of("integer", "int32"),
-                        "size", List.of("integer", "int32")),
+                        "size", List.of("integer", "int32"),
+                        "sort", java.util.Arrays.asList("string", null),
+                        "order", java.util.Arrays.asList("string", null)),
                 parameters.stream().collect(Collectors.toMap(
                         parameter -> (String) parameter.get("name"),
                         parameter -> {
                             @SuppressWarnings("unchecked")
                             Map<String, Object> schema = (Map<String, Object>) parameter.get("schema");
-                            return List.of(schema.get("type"), schema.get("format"));
+                            return java.util.Arrays.asList(schema.get("type"), schema.get("format"));
                         })));
+        Map<String, Object> sortParameter = parameters.stream()
+                .filter(parameter -> "sort".equals(parameter.get("name"))).findFirst().orElseThrow();
+        Map<?, ?> sortSchema = (Map<?, ?>) sortParameter.get("schema");
+        assertEquals(List.of("pilotName", "modelName", "takeoffAt", "durationSeconds", "takeoffLandingCount"),
+                sortSchema.get("enum"));
+        assertTrue(sortParameter.get("description") instanceof String sortDescription
+                && !sortDescription.isBlank());
+        Map<String, Object> orderParameter = parameters.stream()
+                .filter(parameter -> "order".equals(parameter.get("name"))).findFirst().orElseThrow();
+        Map<?, ?> orderSchema = (Map<?, ?>) orderParameter.get("schema");
+        assertEquals(List.of("asc", "desc"), orderSchema.get("enum"));
+        assertTrue(orderParameter.get("description") instanceof String orderDescription
+                && !orderDescription.isBlank());
     }
 
     @Test

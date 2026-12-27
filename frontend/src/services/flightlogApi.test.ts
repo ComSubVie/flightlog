@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import type { components, operations, paths } from '../api/schema'
 import type {
-  BatteryImportCommitQuery, BatteryImportQuery, BatteryListQuery, BatteryTransferExportQuery, FlightFilters,
-  FlightStatisticsQuery, FlightStatisticsResponse, FlightTransferExportQuery, ModelListQuery, ModelStatisticsResponse,
+  AirfieldListQuery, AirfieldListSort, BatteryImportCommitQuery, BatteryImportQuery, BatteryListQuery,
+  BatteryListSort, BatteryTransferExportQuery, FlightFilters, FlightListQuery, FlightStatisticsQuery,
+  FlightStatisticsResponse, FlightTransferExportQuery, ModelListQuery, ModelStatisticsResponse,
   PilotListQuery, PilotStatisticsResponse,
 } from '../api/types'
 import { flightlogApi } from './flightlogApi'
@@ -103,8 +104,40 @@ describe('flight list query contract', () => {
 
   it('uses the generated operation query type for flight filters', () => {
     expectTypeOf<FlightFilters>().toEqualTypeOf<paths['/api/flights']['get']['parameters']['query']>()
+    expectTypeOf<FlightListQuery>().toEqualTypeOf<NonNullable<FlightFilters>>()
+    expectTypeOf<FlightListQuery['sort']>()
+      .toEqualTypeOf<NonNullable<paths['/api/flights']['get']['parameters']['query']>['sort']>()
+    expectTypeOf<FlightListQuery['sort']>()
+      .toEqualTypeOf<'pilotName' | 'modelName' | 'takeoffAt' | 'durationSeconds' | 'takeoffLandingCount' | undefined>()
+    expectTypeOf<NonNullable<FlightListQuery['sort']>>()
+      .toEqualTypeOf<'pilotName' | 'modelName' | 'takeoffAt' | 'durationSeconds' | 'takeoffLandingCount'>()
+    expectTypeOf<NonNullable<FlightListQuery['sort']>>().not.toEqualTypeOf<string>()
+    expectTypeOf<FlightListQuery['order']>().toEqualTypeOf<'asc' | 'desc' | undefined>()
+    expectTypeOf<NonNullable<FlightListQuery['order']>>().not.toEqualTypeOf<string>()
     expectTypeOf<FlightTransferExportQuery>()
       .toEqualTypeOf<operations['export']['parameters']['query']>()
+  })
+
+  it('serializes flight sort and order only when provided', async () => {
+    const emptyPage = { content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 }
+    const fetchMock = vi.fn().mockImplementation(() =>
+      Promise.resolve(new Response(JSON.stringify(emptyPage), { status: 200 })))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await flightlogApi.flights.list()
+    await flightlogApi.flights.list({ page: 2, size: 10, sort: 'takeoffAt', order: 'asc' })
+    await flightlogApi.flights.list({})
+    await flightlogApi.flights.list({ sort: 'pilotName' })
+    await flightlogApi.flights.list({ order: 'desc' })
+
+    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
+      '/api/flights?page=0&size=20',
+      '/api/flights?page=2&size=10&sort=takeoffAt&order=asc',
+      '/api/flights?page=0&size=20',
+      '/api/flights?page=0&size=20&sort=pilotName',
+      '/api/flights?page=0&size=20&order=desc',
+    ])
+    expect(fetchMock.mock.calls.every((call) => (call[1].method ?? 'GET') === 'GET')).toBe(true)
   })
 
   describe('flight export and reference requests', () => {
@@ -543,6 +576,14 @@ describe('battery list query contract', () => {
     expectTypeOf<BatteryListQuery>()
       .toEqualTypeOf<NonNullable<paths['/api/batteries']['get']['parameters']['query']>>()
     expectTypeOf<BatteryListQuery['name']>().toEqualTypeOf<string | undefined>()
+    expectTypeOf<BatteryListQuery['sort']>().toEqualTypeOf<BatteryListSort | undefined>()
+    expectTypeOf<BatteryListQuery['sort']>()
+      .toEqualTypeOf<NonNullable<paths['/api/batteries']['get']['parameters']['query']>['sort']>()
+    expectTypeOf<NonNullable<BatteryListQuery['sort']>>()
+      .toEqualTypeOf<'name' | 'cellCount' | 'capacity' | 'cycles' | 'healthScore' | 'status'>()
+    expectTypeOf<NonNullable<BatteryListQuery['sort']>>().not.toEqualTypeOf<string>()
+    expectTypeOf<BatteryListQuery['order']>().toEqualTypeOf<'asc' | 'desc' | undefined>()
+    expectTypeOf<NonNullable<BatteryListQuery['order']>>().not.toEqualTypeOf<string>()
   })
 
   it('encodes page, size, and a nonblank name and omits blank names', async () => {
@@ -560,6 +601,64 @@ describe('battery list query contract', () => {
       '/api/batteries?page=2&size=50',
       '/api/batteries?page=1&size=20&name=AlphA',
       '/api/batteries?page=0&size=20',
+    ])
+    expect(fetchMock.mock.calls.every((call) => (call[1].method ?? 'GET') === 'GET')).toBe(true)
+  })
+
+  it('serializes battery sort and order only when provided', async () => {
+    const fetchMock = vi.fn().mockImplementation(() =>
+      Promise.resolve(new Response(JSON.stringify(emptyPage), { status: 200 })))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await flightlogApi.batteries.list()
+    await flightlogApi.batteries.list(1, 15, ' Pack ', { sort: ' capacity ', order: ' asc ' })
+    await flightlogApi.batteries.list(0, 20, '   ', { sort: '   ', order: '' })
+    await flightlogApi.batteries.list(0, 20, undefined, { sort: 'healthScore' })
+    await flightlogApi.batteries.list(0, 20, undefined, { order: 'desc' })
+
+    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
+      '/api/batteries?page=0&size=20',
+      '/api/batteries?page=1&size=15&name=Pack&sort=capacity&order=asc',
+      '/api/batteries?page=0&size=20',
+      '/api/batteries?page=0&size=20&sort=healthScore',
+      '/api/batteries?page=0&size=20&order=desc',
+    ])
+    expect(fetchMock.mock.calls.every((call) => (call[1].method ?? 'GET') === 'GET')).toBe(true)
+  })
+})
+
+describe('airfield list query contract', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  const emptyPage = { content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 }
+
+  it('uses the generated airfield list query type and serializes sort and order only when provided', async () => {
+    expectTypeOf<AirfieldListQuery>()
+      .toEqualTypeOf<NonNullable<paths['/api/airfields']['get']['parameters']['query']>>()
+    expectTypeOf<AirfieldListQuery['sort']>().toEqualTypeOf<AirfieldListSort | undefined>()
+    expectTypeOf<AirfieldListQuery['sort']>()
+      .toEqualTypeOf<NonNullable<paths['/api/airfields']['get']['parameters']['query']>['sort']>()
+    expectTypeOf<NonNullable<AirfieldListQuery['sort']>>()
+      .toEqualTypeOf<'name' | 'latitude' | 'longitude' | 'elevationMeters' | 'visibility' | 'madbId'>()
+    expectTypeOf<NonNullable<AirfieldListQuery['sort']>>().not.toEqualTypeOf<string>()
+    expectTypeOf<AirfieldListQuery['order']>().toEqualTypeOf<'asc' | 'desc' | undefined>()
+    expectTypeOf<NonNullable<AirfieldListQuery['order']>>().not.toEqualTypeOf<string>()
+    const fetchMock = vi.fn().mockImplementation(() =>
+      Promise.resolve(new Response(JSON.stringify(emptyPage), { status: 200 })))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await flightlogApi.airfields.list()
+    await flightlogApi.airfields.list(2, 10, 7, { sort: ' latitude ', order: ' desc ' })
+    await flightlogApi.airfields.list(0, 20, undefined, { sort: '\t', order: '' })
+    await flightlogApi.airfields.list(0, 20, undefined, { sort: 'name' })
+    await flightlogApi.airfields.list(0, 20, undefined, { order: 'asc' })
+
+    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
+      '/api/airfields?page=0&size=20',
+      '/api/airfields?page=2&size=10&pilotId=7&sort=latitude&order=desc',
+      '/api/airfields?page=0&size=20',
+      '/api/airfields?page=0&size=20&sort=name',
+      '/api/airfields?page=0&size=20&order=asc',
     ])
     expect(fetchMock.mock.calls.every((call) => (call[1].method ?? 'GET') === 'GET')).toBe(true)
   })

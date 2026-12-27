@@ -51,13 +51,29 @@ public class BatteryService {
 
     @Transactional(readOnly = true)
     @PreAuthorize("isAuthenticated()")
-    public PageResponse<BatteryResponse> list(int page, int size, String name) {
+    public PageResponse<BatteryResponse> list(int page, int size, String name, String sort, String order) {
         Pageable pageable = PageParameters.pageable(page, size);
+        var sortRequest = BatteryListSort.parse(sort, order);
         String trimmedName = name == null ? "" : name.trim();
-        var result = trimmedName.isEmpty()
-                ? batteryRepository.findAll(pageable)
-                : batteryRepository.findByNameContainingIgnoreCase(trimmedName, pageable);
-        return PageResponse.from(result, BatteryResponse::from);
+        if (!sortRequest.active()) {
+            var result = trimmedName.isEmpty()
+                    ? batteryRepository.findAll(pageable)
+                    : batteryRepository.findByNameContainingIgnoreCase(trimmedName, pageable);
+            return PageResponse.from(result, BatteryResponse::from);
+        }
+        var matching = trimmedName.isEmpty()
+                ? batteryRepository.findAll()
+                : batteryRepository.findByNameContainingIgnoreCase(trimmedName);
+        var ordered = BatteryListSort.sort(matching, sortRequest);
+        int totalElements = ordered.size();
+        int pageSize = pageable.getPageSize();
+        int totalPages = (totalElements + pageSize - 1) / pageSize;
+        long offset = (long) pageable.getPageNumber() * pageSize;
+        int fromIndex = offset > totalElements ? totalElements : (int) offset;
+        long upper = offset + pageSize;
+        int toIndex = upper > totalElements ? totalElements : (int) upper;
+        var content = ordered.subList(fromIndex, toIndex).stream().map(BatteryResponse::from).toList();
+        return new PageResponse<>(content, pageable.getPageNumber(), pageSize, totalElements, totalPages);
     }
 
     @Transactional(readOnly = true)

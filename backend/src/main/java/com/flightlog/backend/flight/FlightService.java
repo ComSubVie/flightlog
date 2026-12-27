@@ -60,12 +60,31 @@ public class FlightService {
                 && !resourceLookup.canReadAirfield(filters.getAirfieldId(), accessPolicy)) {
             return new PageResponse<>(List.of(), pageable.getPageNumber(), pageable.getPageSize(), 0, 0);
         }
-        var flights = flightRepository.findAll(FlightSpecifications.from(filters), pageable);
-        List<Long> ids = flights.getContent().stream().map(Flight::getId).toList();
+        var sortRequest = FlightListSort.parse(filters.getSort(), filters.getOrder());
+        var specification = FlightSpecifications.from(filters);
+        if (!sortRequest.active()) {
+            var flights = flightRepository.findAll(specification, pageable);
+            List<Long> ids = flights.getContent().stream().map(Flight::getId).toList();
+            Map<Long, Flight> withAssociations = flightRepository.findWithAssociationsByIdIn(ids).stream()
+                .collect(Collectors.toMap(Flight::getId, Function.identity()));
+            return PageResponse.from(flights.map(flight -> withAssociations.get(flight.getId())),
+                    flight -> response(flight));
+        }
+        var ordered = FlightListSort.sort(flightRepository.findAll(specification), sortRequest);
+        int totalElements = ordered.size();
+        int size = pageable.getPageSize();
+        int totalPages = (totalElements + size - 1) / size;
+        long offset = (long) pageable.getPageNumber() * size;
+        int fromIndex = offset > totalElements ? totalElements : (int) offset;
+        long upper = offset + size;
+        int toIndex = upper > totalElements ? totalElements : (int) upper;
+        var slice = ordered.subList(fromIndex, toIndex);
+        List<Long> ids = slice.stream().map(Flight::getId).toList();
         Map<Long, Flight> withAssociations = flightRepository.findWithAssociationsByIdIn(ids).stream()
             .collect(Collectors.toMap(Flight::getId, Function.identity()));
-        return PageResponse.from(flights.map(flight -> withAssociations.get(flight.getId())),
-                flight -> response(flight));
+        var content = slice.stream().map(flight -> withAssociations.getOrDefault(flight.getId(), flight))
+            .map(this::response).toList();
+        return new PageResponse<>(content, pageable.getPageNumber(), size, totalElements, totalPages);
     }
 
     @Transactional(readOnly = true)

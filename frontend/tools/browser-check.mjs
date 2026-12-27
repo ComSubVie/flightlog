@@ -14652,6 +14652,681 @@ async function verifyPilotModelRegisterSorting({
   await setBrowserViewport(cdp, 1280, 900, signal);
 }
 
+const FLIGHT_SORT_HEADERS = ["PILOT", "MODEL", "TAKEOFF", "DURATION", "TAKEOFFS / LANDINGS"];
+const BATTERY_SORT_HEADERS = ["BATTERY", "CELLS", "CAPACITY", "LIFETIME CYCLES", "HEALTH", "STATUS"];
+const AIRFIELD_SORT_HEADERS = ["AIRFIELD", "LATITUDE", "LONGITUDE", "ELEVATION", "VISIBILITY", "MADB"];
+const FLIGHT_REGISTER_HEADERS = ["PILOT", "MODEL", "TAKEOFF", "DURATION", "TAKEOFFS / LANDINGS", "BATTERIES",
+  "Open record"];
+const BATTERY_REGISTER_HEADERS = ["BATTERY", "PILOTS", "CELLS", "CAPACITY", "LIFETIME CYCLES", "HEALTH", "STATUS",
+  "Open record"];
+const AIRFIELD_REGISTER_HEADERS = ["AIRFIELD", "LATITUDE", "LONGITUDE", "ELEVATION", "FLYING TYPES", "VISIBILITY",
+  "WEBSITE", "MADB", "Open record"];
+
+async function createRegisterSortingFixture(setup) {
+  const nonce = randomBytes(6).toString("hex");
+  const login = await authenticatedRequest("/api/auth/login", {
+    method: "POST",
+    body: { username: setup.admin.username, password: setup.admin.password },
+  });
+  const token = login.token;
+  const prefix = `T49 ${nonce}`;
+  const pilot = await authenticatedRequest("/api/pilots", {
+    method: "POST", token, body: { name: `${prefix} Flight Pilot` },
+  });
+  const model = await authenticatedRequest("/api/models", {
+    method: "POST", token,
+    body: { pilotId: pilot.id, name: `${prefix} Flight Model`, status: "READY", type: "PLANE" },
+  });
+  const flightAirfield = await authenticatedRequest("/api/airfields", {
+    method: "POST", token,
+    body: {
+      name: `${prefix} Flight Field`, latitude: 47.49, longitude: 15.49, elevationMeters: 123.5,
+      visibility: "PUBLIC",
+    },
+  });
+  const batteryPrefix = `${prefix} Battery`;
+  const batteries = [];
+  for (let index = 1; index <= 23; index += 1) {
+    batteries.push(await authenticatedRequest("/api/batteries", {
+      method: "POST", token,
+      body: {
+        pilotId: pilot.id, name: `${batteryPrefix} ${String(index).padStart(2, "0")}`,
+        cellCount: 2, capacity: 1000 + index, cRating: 20,
+      },
+    }));
+  }
+  const flights = [];
+  for (let index = 1; index <= 23; index += 1) {
+    flights.push(await authenticatedRequest("/api/flights", {
+      method: "POST", token,
+      body: {
+        pilotId: pilot.id, modelId: model.id, airfieldId: flightAirfield.id, batteryIds: [],
+        takeoffAt: `2099-07-${String(index).padStart(2, "0")}T10:00:00Z`,
+        durationSeconds: 1000 + index * 10, takeoffLandingCount: index % 5 + 1,
+        event: `${prefix} Flight ${String(index).padStart(2, "0")}`,
+      },
+    }));
+  }
+  const airfieldPrefix = `${prefix} Airfield`;
+  const airfields = [];
+  for (let index = 1; index <= 23; index += 1) {
+    airfields.push(await authenticatedRequest("/api/airfields", {
+      method: "POST", token,
+      body: {
+        name: `${airfieldPrefix} ${String(index).padStart(2, "0")}`,
+        latitude: 48 + index * 0.01, longitude: 16 + index * 0.01,
+        elevationMeters: 99000 + index, visibility: "PUBLIC",
+      },
+    }));
+  }
+  return {
+    token, nonce, prefix, pilot, model, flightAirfield, batteryPrefix, batteries, flights,
+    airfieldPrefix, airfields,
+  };
+}
+
+async function readRegisterSortingControls(cdp) {
+  return browserEvaluate(
+    cdp,
+    `(() => ({
+      sortControls: document.querySelectorAll(".sort-controls").length,
+      sortBySelect: Boolean(document.querySelector("#register-sort-by")),
+      sortDirectionSelect: Boolean(document.querySelector("#register-sort-direction")),
+      sortHeaderButtons: [...document.querySelectorAll(".data-table thead th button.sort-header-button")]
+        .map((button) => button.getAttribute("aria-label")),
+    }))()`,
+  );
+}
+
+async function assertRegisterSortingBasics(cdp, label, headers, sortableHeaders) {
+  const state = await readRegisterState(cdp);
+  assertEqualJson(state.headers, headers, `${label} headers`);
+  for (const cell of state.headerCells) {
+    if (sortableHeaders.includes(cell.text)) {
+      if (!cell.button || cell.button.label !== `Sort by ${cell.text}` || cell.button.type !== "button"
+        || cell.button.tag !== "BUTTON"
+        || !["none", "ascending", "descending"].includes(cell.ariaSort)) {
+        throw new Error(`${label} sortable header ${cell.text} was wrong: ${JSON.stringify(cell)}.`);
+      }
+    } else if (cell.button || cell.ariaSort !== null) {
+      throw new Error(`${label} non-sortable header ${cell.text} exposed sort state: ${JSON.stringify(cell)}.`);
+    }
+  }
+  const controls = await readRegisterSortingControls(cdp);
+  if (controls.sortControls !== 0 || controls.sortBySelect || controls.sortDirectionSelect) {
+    throw new Error(`${label} exposed pilot/model sort controls: ${JSON.stringify(controls)}.`);
+  }
+  if (state.overflow) {
+    throw new Error(`${label} had page-level horizontal overflow: ${JSON.stringify(state.viewport)}.`);
+  }
+  return state;
+}
+
+async function firstDetailLinkQuery(cdp) {
+  return browserEvaluate(
+    cdp,
+    `(() => {
+      const link = document.querySelector(".table-shell .data-table tbody tr a.table-link");
+      if (!link) return null;
+      const url = new URL(link.getAttribute("href"), location.origin);
+      return Object.fromEntries(url.searchParams);
+    })()`,
+  );
+}
+
+async function assertSortableHeadersVisibleAndReachable(cdp, signal, label, sortableHeaders) {
+  const result = await browserEvaluate(
+    cdp,
+    `(() => {
+      const labels = ${JSON.stringify(sortableHeaders)};
+      const allButtons = [...document.querySelectorAll(".data-table thead th button.sort-header-button")];
+      const scroll = document.querySelector(".table-shell .table-scroll");
+      const buttons = labels.map((label) => {
+        const button = allButtons.find((candidate) =>
+          candidate.getAttribute("aria-label") === "Sort by " + label);
+        if (!button) return { label, missing: true };
+        const style = getComputedStyle(button);
+        const rect = button.getBoundingClientRect();
+        const visible = button.getClientRects().length > 0 && rect.width > 0 && rect.height > 0
+          && style.display !== "none" && style.visibility !== "hidden" && style.visibility !== "collapse"
+          && Number.parseFloat(style.opacity) > 0;
+        const reachable = button.tabIndex >= 0 && !button.disabled;
+        return { label, visible, reachable, tabIndex: button.tabIndex, disabled: button.disabled };
+      });
+      const clipped = [];
+      if (scroll) {
+        for (const label of labels) {
+          const button = allButtons.find((candidate) =>
+            candidate.getAttribute("aria-label") === "Sort by " + label);
+          if (!button) continue;
+          const maxScroll = Math.max(0, scroll.scrollWidth - scroll.clientWidth);
+          const bounds = scroll.getBoundingClientRect();
+          const buttonLeft = button.getBoundingClientRect().left - bounds.left + scroll.scrollLeft;
+          scroll.scrollLeft = Math.min(maxScroll, Math.max(0, buttonLeft - 12));
+          const rect = button.getBoundingClientRect();
+          const intersects = rect.right > bounds.left - 0.5 && rect.left < bounds.right + 0.5
+            && rect.bottom > 0 && rect.top < innerHeight;
+          if (!intersects) clipped.push(label);
+        }
+        scroll.scrollLeft = 0;
+      }
+      return {
+        overflow: document.documentElement.scrollWidth > innerWidth + 1
+          || document.body.scrollWidth > innerWidth + 1,
+        viewport: { width: innerWidth, height: innerHeight },
+        buttons,
+        clipped,
+      };
+    })()`,
+  );
+  if (result.overflow || result.buttons.some((button) => button.missing || !button.visible || !button.reachable)
+    || result.clipped.length > 0) {
+    throw new Error(`${label} sortable header reachability failed: ${JSON.stringify(result)}.`);
+  }
+  await waitForBrowser(
+    cdp,
+    `document.documentElement.scrollWidth <= innerWidth + 1
+      && document.body.scrollWidth <= innerWidth + 1`,
+    signal,
+    `${label} had page-level horizontal overflow.`,
+  );
+}
+
+async function verifyRegisterSorting({ cdp, browser, signal, credentials, fixture }) {
+  await signIn(cdp, FRONTEND_URL, credentials, signal);
+  await setBrowserViewport(cdp, 1280, 900, signal);
+
+  await visit(cdp, `${FRONTEND_URL}/flights`, signal);
+  await waitForBrowser(
+    cdp,
+    `Boolean(document.querySelector(".table-shell .data-table tbody tr"))
+      && !document.querySelector(".table-shell .async-state")`,
+    signal,
+    "The ADMIN flight register did not finish loading for sorting.",
+  );
+  let state = await assertRegisterSortingBasics(cdp, "ADMIN flight register", FLIGHT_REGISTER_HEADERS,
+    FLIGHT_SORT_HEADERS);
+  assertSortableHeaderButtons(state, FLIGHT_SORT_HEADERS, "ADMIN flight register");
+  if (state.noteVisible) throw new Error("The flights register unexpectedly showed a default toolbar note.");
+
+  await selectOption(cdp, 'select[aria-label="Filter by pilot"]', fixture.pilot.name, signal, { exact: true });
+  const flightFilterStart = browser.apiEventSequence;
+  await clickWithBrowserInput(cdp, "button.filter-apply", signal);
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/flights"
+      && event.status === 200 && event.startedAtSequence > flightFilterStart
+      && event.query.pilotId === String(fixture.pilot.id) && event.query.page === "0"
+      && event.query.sort === undefined && event.query.order === undefined,
+    signal,
+    "The flight pilot filter did not request the synthetic flights.",
+  );
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const query = new URLSearchParams(location.search);
+      return query.get("pilotId") === ${JSON.stringify(String(fixture.pilot.id))}
+        && !query.has("sort") && !query.has("order") && !query.has("page")
+        && document.querySelectorAll(".data-table tbody tr").length === 20
+        && document.querySelector(".pager")?.innerText.includes("PAGE 1 OF 2");
+    })()`,
+    signal,
+    "The flight pilot filter did not show the first page of synthetic flights.",
+  );
+
+  const flightSortStart = browser.apiEventSequence;
+  await clickWithBrowserInput(cdp, 'button.sort-header-button[aria-label="Sort by DURATION"]', signal);
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/flights"
+      && event.status === 200 && event.startedAtSequence > flightSortStart
+      && event.query.pilotId === String(fixture.pilot.id) && event.query.sort === "durationSeconds"
+      && event.query.order === "desc" && event.query.page === "0",
+    signal,
+    "The flight DURATION header activation did not request descending synthetic flights.",
+  );
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const query = new URLSearchParams(location.search);
+      const header = [...document.querySelectorAll(".data-table thead th")]
+        .find((cell) => cell.innerText.trim() === "DURATION");
+      const first = document.querySelector(".data-table tbody tr")?.innerText ?? "";
+      return query.get("pilotId") === ${JSON.stringify(String(fixture.pilot.id))}
+        && query.get("sort") === "durationSeconds" && query.get("order") === "desc" && !query.has("page")
+        && header?.getAttribute("aria-sort") === "descending"
+        && first.includes(${JSON.stringify(fixture.flights[22].event)})
+        && document.activeElement?.getAttribute("aria-label") === "Sort by DURATION";
+    })()`,
+    signal,
+    "The flight DURATION sort did not update rows, query, aria-sort, and focus.",
+  );
+  state = await readRegisterState(cdp);
+  if (state.rows[0].cells[0].includes(fixture.flights[21].event)) {
+    throw new Error("The flight descending sort did not put the highest duration first.");
+  }
+  const descFlightRows = state.rows.map((row) => row.cells[0]);
+
+  const flightAscStart = browser.apiEventSequence;
+  const flightFocus = await focusControlByKeyboard(
+    cdp,
+    (focus) => focus?.tagName === "BUTTON" && focus?.ariaLabel === "Sort by DURATION",
+    "Sort by DURATION header button",
+    signal,
+    240,
+  );
+  if (flightFocus.focus?.ariaLabel !== "Sort by DURATION") {
+    throw new Error(`Keyboard focus did not reach the flight DURATION header: ${JSON.stringify(flightFocus)}.`);
+  }
+  await pressBrowserKey(cdp, "Enter", 13);
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/flights"
+      && event.status === 200 && event.startedAtSequence > flightAscStart
+      && event.query.pilotId === String(fixture.pilot.id) && event.query.sort === "durationSeconds"
+      && event.query.order === "asc" && event.query.page === "0",
+    signal,
+    "The flight header second activation did not toggle to ascending.",
+  );
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const header = [...document.querySelectorAll(".data-table thead th")]
+        .find((cell) => cell.innerText.trim() === "DURATION");
+      const first = document.querySelector(".data-table tbody tr")?.innerText ?? "";
+      return header?.getAttribute("aria-sort") === "ascending"
+        && first.includes(${JSON.stringify(fixture.flights[0].event)})
+        && document.activeElement?.getAttribute("aria-label") === "Sort by DURATION";
+    })()`,
+    signal,
+    "The flight ascending sort did not change rows, aria-sort, and focus.",
+  );
+  state = await readRegisterState(cdp);
+  if (JSON.stringify(state.rows.map((row) => row.cells[0])) === JSON.stringify(descFlightRows)) {
+    throw new Error("The flight header toggle did not change the row order.");
+  }
+
+  const flightApplyStart = browser.apiEventSequence;
+  await clickWithBrowserInput(cdp, "button.filter-apply", signal);
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/flights"
+      && event.status === 200 && event.startedAtSequence > flightApplyStart
+      && event.query.pilotId === String(fixture.pilot.id) && event.query.sort === "durationSeconds"
+      && event.query.order === "asc" && event.query.page === "0",
+    signal,
+    "The flight filter Apply did not keep the active sort.",
+  );
+  const flightNextStart = browser.apiEventSequence;
+  await clickWithBrowserInput(cdp, 'button[aria-label="Next page"]', signal);
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/flights"
+      && event.status === 200 && event.startedAtSequence > flightNextStart
+      && event.query.pilotId === String(fixture.pilot.id) && event.query.sort === "durationSeconds"
+      && event.query.order === "asc" && event.query.page === "1",
+    signal,
+    "The flight next page did not keep the active sort and order.",
+  );
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const query = new URLSearchParams(location.search);
+      const rows = [...document.querySelectorAll(".data-table tbody tr")];
+      return query.get("page") === "1" && query.get("pilotId") === ${JSON.stringify(String(fixture.pilot.id))}
+        && query.get("sort") === "durationSeconds" && query.get("order") === "asc"
+        && rows.length === 3
+        && rows[0]?.innerText.includes(${JSON.stringify(fixture.flights[20].event)})
+        && rows[2]?.innerText.includes(${JSON.stringify(fixture.flights[22].event)});
+    })()`,
+    signal,
+    "The flight next page did not continue the global ascending order.",
+  );
+  const flightLinkQuery = await firstDetailLinkQuery(cdp);
+  if (flightLinkQuery?.sort !== "durationSeconds" || flightLinkQuery?.order !== "asc"
+    || flightLinkQuery?.pilotId !== String(fixture.pilot.id)) {
+    throw new Error(`The flight detail link lost the sort query: ${JSON.stringify(flightLinkQuery)}.`);
+  }
+
+  await visit(cdp, `${FRONTEND_URL}/batteries`, signal);
+  await waitForBrowser(
+    cdp,
+    `Boolean(document.querySelector(".table-shell .data-table tbody tr"))
+      && !document.querySelector(".table-shell .async-state")`,
+    signal,
+    "The ADMIN battery register did not finish loading for sorting.",
+  );
+  state = await assertRegisterSortingBasics(cdp, "ADMIN battery register", BATTERY_REGISTER_HEADERS,
+    BATTERY_SORT_HEADERS);
+  assertSortableHeaderButtons(state, BATTERY_SORT_HEADERS, "ADMIN battery register");
+  if (!state.noteVisible || state.noteText !== "Sorted by most recently added") {
+    throw new Error(`The battery default note was wrong: ${JSON.stringify(state)}.`);
+  }
+  await typeTextWithBrowserKeyboard(cdp, "#battery-search-input", fixture.batteryPrefix);
+  const batterySearchStart = browser.apiEventSequence;
+  await clickWithBrowserInput(cdp, 'form[aria-label="Search batteries"] button.filter-apply', signal);
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/batteries"
+      && event.status === 200 && event.startedAtSequence > batterySearchStart
+      && event.query.name === fixture.batteryPrefix && event.query.page === "0"
+      && event.query.sort === undefined && event.query.order === undefined,
+    signal,
+    "The battery search did not request the synthetic batteries.",
+  );
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const query = new URLSearchParams(location.search);
+      return query.get("name") === ${JSON.stringify(fixture.batteryPrefix)}
+        && !query.has("sort") && !query.has("order") && !query.has("page")
+        && document.querySelectorAll(".data-table tbody tr").length === 20
+        && document.querySelector(".pager")?.innerText.includes("PAGE 1 OF 2");
+    })()`,
+    signal,
+    "The battery search did not show the first page of synthetic batteries.",
+  );
+
+  const batterySortStart = browser.apiEventSequence;
+  await clickWithBrowserInput(cdp, 'button.sort-header-button[aria-label="Sort by BATTERY"]', signal);
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/batteries"
+      && event.status === 200 && event.startedAtSequence > batterySortStart
+      && event.query.name === fixture.batteryPrefix && event.query.sort === "name"
+      && event.query.order === "desc" && event.query.page === "0",
+    signal,
+    "The battery BATTERY header activation did not request descending synthetic batteries.",
+  );
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const query = new URLSearchParams(location.search);
+      const header = [...document.querySelectorAll(".data-table thead th")]
+        .find((cell) => cell.innerText.trim() === "BATTERY");
+      const rows = [...document.querySelectorAll(".data-table tbody tr")];
+      return query.get("name") === ${JSON.stringify(fixture.batteryPrefix)}
+        && query.get("sort") === "name" && query.get("order") === "desc" && !query.has("page")
+        && header?.getAttribute("aria-sort") === "descending"
+        && rows[0]?.innerText.includes(${JSON.stringify(fixture.batteries[22].name)})
+        && rows[1]?.innerText.includes(${JSON.stringify(fixture.batteries[21].name)})
+        && document.activeElement?.getAttribute("aria-label") === "Sort by BATTERY";
+    })()`,
+    signal,
+    "The battery BATTERY sort did not update rows, query, aria-sort, and focus.",
+  );
+  state = await readRegisterState(cdp);
+  const descBatteryRows = state.rows.map((row) => row.name);
+  if (state.noteVisible) throw new Error("The battery default note stayed visible after sorting.");
+
+  const batteryAscStart = browser.apiEventSequence;
+  await clickWithBrowserInput(cdp, 'button.sort-header-button[aria-label="Sort by BATTERY"]', signal);
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/batteries"
+      && event.status === 200 && event.startedAtSequence > batteryAscStart
+      && event.query.name === fixture.batteryPrefix && event.query.sort === "name"
+      && event.query.order === "asc" && event.query.page === "0",
+    signal,
+    "The battery header second activation did not toggle to ascending.",
+  );
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const header = [...document.querySelectorAll(".data-table thead th")]
+        .find((cell) => cell.innerText.trim() === "BATTERY");
+      const rows = [...document.querySelectorAll(".data-table tbody tr")];
+      return header?.getAttribute("aria-sort") === "ascending"
+        && rows[0]?.innerText.includes(${JSON.stringify(fixture.batteries[0].name)})
+        && rows[1]?.innerText.includes(${JSON.stringify(fixture.batteries[1].name)})
+        && document.activeElement?.getAttribute("aria-label") === "Sort by BATTERY";
+    })()`,
+    signal,
+    "The battery ascending sort did not change rows, aria-sort, and focus.",
+  );
+  state = await readRegisterState(cdp);
+  if (JSON.stringify(state.rows.map((row) => row.name)) === JSON.stringify(descBatteryRows)) {
+    throw new Error("The battery header toggle did not change the row order.");
+  }
+  const batteryApplyStart = browser.apiEventSequence;
+  await clickWithBrowserInput(cdp, 'form[aria-label="Search batteries"] button.filter-apply', signal);
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/batteries"
+      && event.status === 200 && event.startedAtSequence > batteryApplyStart
+      && event.query.name === fixture.batteryPrefix && event.query.sort === "name"
+      && event.query.order === "asc" && event.query.page === "0",
+    signal,
+    "The battery search Apply did not keep the active sort.",
+  );
+  const batteryNextStart = browser.apiEventSequence;
+  await clickWithBrowserInput(cdp, 'button[aria-label="Next page"]', signal);
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/batteries"
+      && event.status === 200 && event.startedAtSequence > batteryNextStart
+      && event.query.name === fixture.batteryPrefix && event.query.sort === "name"
+      && event.query.order === "asc" && event.query.page === "1",
+    signal,
+    "The battery next page did not keep the active sort and order.",
+  );
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const query = new URLSearchParams(location.search);
+      const rows = [...document.querySelectorAll(".data-table tbody tr")];
+      return query.get("page") === "1" && query.get("name") === ${JSON.stringify(fixture.batteryPrefix)}
+        && query.get("sort") === "name" && query.get("order") === "asc"
+        && rows.length === 3
+        && rows[0]?.innerText.includes(${JSON.stringify(fixture.batteries[20].name)})
+        && rows[2]?.innerText.includes(${JSON.stringify(fixture.batteries[22].name)});
+    })()`,
+    signal,
+    "The battery next page did not continue the global ascending order.",
+  );
+  const batteryLinkQuery = await firstDetailLinkQuery(cdp);
+  if (batteryLinkQuery?.sort !== "name" || batteryLinkQuery?.order !== "asc"
+    || batteryLinkQuery?.name !== fixture.batteryPrefix) {
+    throw new Error(`The battery detail link lost the sort query: ${JSON.stringify(batteryLinkQuery)}.`);
+  }
+
+  await visit(cdp, `${FRONTEND_URL}/airfields`, signal);
+  await waitForBrowser(
+    cdp,
+    `Boolean(document.querySelector(".table-shell .data-table tbody tr"))
+      && !document.querySelector(".table-shell .async-state")`,
+    signal,
+    "The ADMIN airfield register did not finish loading for sorting.",
+  );
+  state = await assertRegisterSortingBasics(cdp, "ADMIN airfield register", AIRFIELD_REGISTER_HEADERS,
+    AIRFIELD_SORT_HEADERS);
+  assertSortableHeaderButtons(state, AIRFIELD_SORT_HEADERS, "ADMIN airfield register");
+  if (!state.noteVisible || state.noteText !== "Sorted by most recently added") {
+    throw new Error(`The airfield default note was wrong: ${JSON.stringify(state)}.`);
+  }
+  const airfieldSortStart = browser.apiEventSequence;
+  await clickWithBrowserInput(cdp, 'button.sort-header-button[aria-label="Sort by ELEVATION"]', signal);
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/airfields"
+      && event.status === 200 && event.startedAtSequence > airfieldSortStart
+      && event.query.sort === "elevationMeters" && event.query.order === "desc" && event.query.page === "0",
+    signal,
+    "The airfield ELEVATION header activation did not request descending airfields.",
+  );
+  const expectedAirfieldNames = [...fixture.airfields]
+    .sort((left, right) => right.elevationMeters - left.elevationMeters)
+    .map((field) => field.name);
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const query = new URLSearchParams(location.search);
+      const header = [...document.querySelectorAll(".data-table thead th")]
+        .find((cell) => cell.innerText.trim() === "ELEVATION");
+      const rows = [...document.querySelectorAll(".data-table tbody tr")];
+      return query.get("sort") === "elevationMeters" && query.get("order") === "desc" && !query.has("page")
+        && header?.getAttribute("aria-sort") === "descending"
+        && rows.length === 20
+        && rows[0]?.innerText.includes(${JSON.stringify(expectedAirfieldNames[0])})
+        && rows[19]?.innerText.includes(${JSON.stringify(expectedAirfieldNames[19])})
+        && document.activeElement?.getAttribute("aria-label") === "Sort by ELEVATION";
+    })()`,
+    signal,
+    "The airfield ELEVATION sort did not update rows, query, aria-sort, and focus.",
+  );
+  state = await readRegisterState(cdp);
+  if (state.noteVisible) throw new Error("The airfield default note stayed visible after sorting.");
+  if (JSON.stringify(state.rows.map((row) => row.name))
+    !== JSON.stringify(expectedAirfieldNames.slice(0, 20))) {
+    throw new Error(`The airfield ascending sorted page was wrong: ${JSON.stringify(state.rows.map((row) => row.name))}.`);
+  }
+  const airfieldNextStart = browser.apiEventSequence;
+  await clickWithBrowserInput(cdp, 'button[aria-label="Next page"]', signal);
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/airfields"
+      && event.status === 200 && event.startedAtSequence > airfieldNextStart
+      && event.query.sort === "elevationMeters" && event.query.order === "desc" && event.query.page === "1",
+    signal,
+    "The airfield next page did not keep the active sort and order.",
+  );
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const query = new URLSearchParams(location.search);
+      const rows = [...document.querySelectorAll(".data-table tbody tr")];
+      return query.get("page") === "1" && query.get("sort") === "elevationMeters"
+        && query.get("order") === "desc"
+        && rows[0]?.innerText.includes(${JSON.stringify(expectedAirfieldNames[20])})
+        && rows[1]?.innerText.includes(${JSON.stringify(expectedAirfieldNames[21])})
+        && rows[2]?.innerText.includes(${JSON.stringify(expectedAirfieldNames[22])});
+    })()`,
+    signal,
+    "The airfield next page did not continue the global descending order.",
+  );
+  const airfieldAscStart = browser.apiEventSequence;
+  await clickWithBrowserInput(cdp, 'button.sort-header-button[aria-label="Sort by ELEVATION"]', signal);
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/airfields"
+      && event.status === 200 && event.startedAtSequence > airfieldAscStart
+      && event.query.sort === "elevationMeters" && event.query.order === "asc" && event.query.page === "0",
+    signal,
+    "The airfield header second activation did not toggle to ascending.",
+  );
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const query = new URLSearchParams(location.search);
+      const header = [...document.querySelectorAll(".data-table thead th")]
+        .find((cell) => cell.innerText.trim() === "ELEVATION");
+      const first = document.querySelector(".data-table tbody tr")?.innerText ?? "";
+      return query.get("sort") === "elevationMeters" && query.get("order") === "asc" && !query.has("page")
+        && header?.getAttribute("aria-sort") === "ascending"
+        && !first.includes(${JSON.stringify(fixture.airfieldPrefix)})
+        && document.activeElement?.getAttribute("aria-label") === "Sort by ELEVATION";
+    })()`,
+    signal,
+    "The airfield ascending sort did not change rows, aria-sort, and focus.",
+  );
+  const airfieldLinkQuery = await firstDetailLinkQuery(cdp);
+  if (airfieldLinkQuery?.sort !== "elevationMeters" || airfieldLinkQuery?.order !== "asc") {
+    throw new Error(`The airfield detail link lost the sort query: ${JSON.stringify(airfieldLinkQuery)}.`);
+  }
+
+  const invalidFlightStart = browser.apiEventSequence;
+  await visit(cdp, `${FRONTEND_URL}/flights?sort=bogus&order=sideways`, signal);
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/flights"
+      && event.status === 200 && event.startedAtSequence > invalidFlightStart
+      && event.query.sort === undefined && event.query.order === undefined,
+    signal,
+    "An invalid flight sort URL sent sort or order to the API.",
+  );
+  await waitForBrowser(
+    cdp,
+    `Boolean(document.querySelector(".table-shell .data-table tbody tr"))
+      && !document.querySelector(".table-shell .async-state")
+      && !document.querySelector('[role="alert"]')`,
+    signal,
+    "The invalid flight sort URL did not render default rows without an error state.",
+  );
+  if (browser.apiEvents.slice(invalidFlightStart).some((event) => event.type === "response"
+    && typeof event.status === "number" && event.status >= 400)) {
+    throw new Error("The invalid flight sort URL caused a 4xx response.");
+  }
+  const invalidAirfieldStart = browser.apiEventSequence;
+  await visit(cdp, `${FRONTEND_URL}/airfields?order=sideways`, signal);
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/airfields"
+      && event.status === 200 && event.startedAtSequence > invalidAirfieldStart
+      && event.query.sort === undefined && event.query.order === undefined,
+    signal,
+    "An invalid airfield order URL sent sort or order to the API.",
+  );
+  await waitForBrowser(
+    cdp,
+    `Boolean(document.querySelector(".table-shell .data-table tbody tr"))
+      && !document.querySelector(".table-shell .async-state")
+      && !document.querySelector('[role="alert"]')`,
+    signal,
+    "The invalid airfield order URL did not render default rows without an error state.",
+  );
+  if (browser.apiEvents.slice(invalidAirfieldStart).some((event) => event.type === "response"
+    && typeof event.status === "number" && event.status >= 400)) {
+    throw new Error("The invalid airfield order URL caused a 4xx response.");
+  }
+
+  for (const [width, height] of [[1280, 900], [390, 844]]) {
+    await setBrowserViewport(cdp, width, height, signal);
+    for (const register of [
+      {
+        kind: "flight",
+        path: `/flights?pilotId=${fixture.pilot.id}&sort=durationSeconds&order=desc`,
+        headers: FLIGHT_REGISTER_HEADERS,
+        sortable: FLIGHT_SORT_HEADERS,
+      },
+      {
+        kind: "battery",
+        path: `/batteries?name=${encodeURIComponent(fixture.batteryPrefix)}&sort=name&order=desc`,
+        headers: BATTERY_REGISTER_HEADERS,
+        sortable: BATTERY_SORT_HEADERS,
+      },
+      {
+        kind: "airfield",
+        path: "/airfields?sort=elevationMeters&order=desc",
+        headers: AIRFIELD_REGISTER_HEADERS,
+        sortable: AIRFIELD_SORT_HEADERS,
+      },
+    ]) {
+      await visit(cdp, `${FRONTEND_URL}${register.path}`, signal);
+      await waitForBrowser(
+        cdp,
+        `innerWidth === ${width} && innerHeight === ${height}
+          && Boolean(document.querySelector(".table-shell .data-table tbody tr"))
+          && !document.querySelector(".table-shell .async-state")
+          && ${width === 390 ? `(() => {
+              const sidebar = document.querySelector(".sidebar");
+              return !sidebar || (sidebar.getBoundingClientRect().right <= 0
+                && sidebar.getAnimations().every((animation) => animation.playState === "finished"));
+            })()` : "true"}`,
+        signal,
+        `The ${width}x${height} ${register.kind} register did not finish loading.`,
+      );
+      const registerState = await assertRegisterSortingBasics(cdp, `${width}x${height} ${register.kind} register`,
+        register.headers, register.sortable);
+      if (registerState.viewport.width !== width || registerState.viewport.height !== height) {
+        throw new Error(`The ${register.kind} register viewport was wrong: ${JSON.stringify(registerState.viewport)}.`);
+      }
+      await assertSortableHeadersVisibleAndReachable(cdp, signal, `${width}x${height} ${register.kind} register`,
+        register.sortable);
+    }
+  }
+  await setBrowserViewport(cdp, 1280, 900, signal);
+}
+
 function paginationPageWindow(totalPages, currentPage) {
   let numbers;
   if (totalPages <= 7) {
@@ -19153,6 +19828,7 @@ async function runRealScenarios(
     "pilot-model-statistics-admin",
     "pilot-model-statistics-viewer",
     "pilot-model-register-sorting",
+    "register-sorting-flights-batteries-airfields",
     "pagination-page-numbers",
   ]);
   const scenario = async (role, name, run) => {
@@ -43910,6 +44586,12 @@ async function runRealScenarios(
     if (!pilotModelStatisticsFixture) throw new Error("Missing synthetic T46 statistics fixture.");
     await verifyPilotModelRegisterSorting({
       cdp, browser, signal, credentials: setup.admin, fixture: pilotModelStatisticsFixture, evidenceDir,
+    });
+  });
+  await scenario("ADMIN", "register-sorting-flights-batteries-airfields", async () => {
+    const fixture = await createRegisterSortingFixture(setup);
+    await verifyRegisterSorting({
+      cdp, browser, signal, credentials: setup.admin, fixture,
     });
   });
   await scenario("ADMIN", "pagination-page-numbers", async () => {

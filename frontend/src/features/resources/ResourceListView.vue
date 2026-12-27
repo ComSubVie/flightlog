@@ -126,7 +126,7 @@
           <input id="battery-search-input" v-model="batterySearch" class="filter-input" type="text" placeholder="Battery name" />
           <button class="button button-secondary filter-apply" type="submit"><SlidersHorizontal :size="14" /> Apply</button>
         </form>
-        <div v-if="isSortableRegister" class="sort-controls" role="group" aria-label="Sort register">
+        <div v-if="hasSortControls" class="sort-controls" role="group" aria-label="Sort register">
           <div class="sort-field">
             <label class="field-label sort-label" for="register-sort-by">Sort by</label>
             <select id="register-sort-by" v-model="sortKey" class="filter-select sort-select"
@@ -161,7 +161,7 @@
                 <th v-for="column in columns" :key="column.key" :aria-sort="ariaSort(column.key)">
                   <button v-if="sortHeaderKey(column.key)" type="button" class="sort-header-button"
                     :aria-label="`Sort by ${column.title}`"
-                    @click="toggleHeaderSort(String(sortHeaderKey(column.key)))">{{ column.title }}</button>
+                    @click="toggleHeaderSort(column.key)">{{ column.title }}</button>
                   <template v-else>{{ column.title }}</template>
                 </th>
                 <th><span class="sr-only">Open record</span></th>
@@ -234,7 +234,7 @@ import ModelImage from '../../components/ModelImage.vue'
 import PaginationBar from '../../components/PaginationBar.vue'
 import { ApiError } from '../../api/client'
 import type {
-  AirfieldResponse, BatteryResponse, ModelResponse, PilotResponse,
+  AirfieldResponse, BatteryResponse, FlightListSort, ListSortOrder, ModelResponse, PilotResponse,
 } from '../../api/types'
 import { flightlogApi } from '../../services/flightlogApi'
 import { useAuthStore } from '../../stores/auth'
@@ -253,10 +253,47 @@ type Column = { key: string; title: string; mono?: boolean }
 type ModelFilterKey = 'name' | 'type' | 'status' | 'minSizeMm' | 'maxSizeMm' | 'minWeightGrams' | 'maxWeightGrams'
 type ModelFilterValues = Partial<Record<ModelFilterKey, string>>
 type SortKey = 'flightCount' | 'totalDurationSeconds' | 'averageDurationSeconds' | 'lastFlightDate' | 'usagePerPilot'
+  | 'pilotName' | 'modelName' | 'takeoffAt' | 'durationSeconds' | 'takeoffLandingCount'
+  | 'name' | 'cellCount' | 'capacity' | 'cycles' | 'healthScore' | 'status'
+  | 'latitude' | 'longitude' | 'elevationMeters' | 'visibility' | 'madbId'
 const pilotSortKeys = new Set<SortKey>(['flightCount', 'totalDurationSeconds', 'averageDurationSeconds',
   'lastFlightDate'])
 const modelSortKeys = new Set<SortKey>(['flightCount', 'totalDurationSeconds', 'averageDurationSeconds',
   'usagePerPilot'])
+const flightSortKeys = new Set<SortKey>(['pilotName', 'modelName', 'takeoffAt', 'durationSeconds',
+  'takeoffLandingCount'])
+const batterySortKeys = new Set<SortKey>(['name', 'cellCount', 'capacity', 'cycles', 'healthScore', 'status'])
+const airfieldSortKeys = new Set<SortKey>(['name', 'latitude', 'longitude', 'elevationMeters', 'visibility',
+  'madbId'])
+const sortKeysByKind: Record<ResourceKind, Set<SortKey>> = {
+  pilots: pilotSortKeys,
+  models: modelSortKeys,
+  flights: flightSortKeys,
+  batteries: batterySortKeys,
+  airfields: airfieldSortKeys,
+}
+const columnSortKeyMaps: Record<ResourceKind, Record<string, SortKey>> = {
+  pilots: {
+    flightCount: 'flightCount', totalDurationSeconds: 'totalDurationSeconds',
+    averageDurationSeconds: 'averageDurationSeconds', lastFlightDate: 'lastFlightDate',
+  },
+  models: {
+    flightCount: 'flightCount', totalDurationSeconds: 'totalDurationSeconds',
+    averageDurationSeconds: 'averageDurationSeconds', usagePerPilot: 'usagePerPilot',
+  },
+  flights: {
+    pilotId: 'pilotName', modelId: 'modelName', takeoffAt: 'takeoffAt',
+    durationSeconds: 'durationSeconds', takeoffLandingCount: 'takeoffLandingCount',
+  },
+  batteries: {
+    name: 'name', cellCount: 'cellCount', capacity: 'capacity', cycles: 'cycles',
+    health: 'healthScore', status: 'status',
+  },
+  airfields: {
+    name: 'name', latitude: 'latitude', longitude: 'longitude', elevationMeters: 'elevationMeters',
+    visibility: 'visibility', madbId: 'madbId',
+  },
+}
 
 const modelFilterKeys: ModelFilterKey[] = [
   'name', 'type', 'status', 'minSizeMm', 'maxSizeMm', 'minWeightGrams', 'maxWeightGrams',
@@ -326,9 +363,8 @@ const kind = computed(() => (route.meta.resource ?? 'pilots') as ResourceKind)
 const batteryHealthView = ref(false)
 const batteryHealthMode = computed(() => kind.value === 'batteries' && batteryHealthView.value)
 const columns = computed(() => columnMap[kind.value])
-const isSortableRegister = computed(() => kind.value === 'pilots' || kind.value === 'models')
-const showToolbarNote = computed(() => kind.value !== 'flights'
-  && !(isSortableRegister.value && sortKey.value !== ''))
+const hasSortControls = computed(() => kind.value === 'pilots' || kind.value === 'models')
+const showToolbarNote = computed(() => kind.value !== 'flights' && sortKey.value === '')
 const canCreate = computed(() => auth.hasRole('ADMIN', 'PILOT'))
 const rows = ref<Row[]>([])
 const pilots = ref<PilotResponse[]>([])
@@ -528,7 +564,10 @@ async function loadListForVisit(isCurrent: () => boolean): Promise<void> {
         break
       }
       case 'airfields': {
-        const result = await flightlogApi.airfields.list(page.value)
+        const sortQuery = sortRouteQuery()
+        const result = sortKey.value === ''
+          ? await flightlogApi.airfields.list(page.value)
+          : await flightlogApi.airfields.list(page.value, 20, undefined, sortQuery)
         if (!isCurrent()) return
         rows.value = mapRows(result.content)
         setPageMeta(result)
@@ -541,6 +580,7 @@ async function loadListForVisit(isCurrent: () => boolean): Promise<void> {
           airfieldId: filters.airfieldId ? Number(filters.airfieldId) : undefined,
           batteryId: filters.batteryId ? Number(filters.batteryId) : undefined,
           fromDate: filters.fromDate || undefined, toDate: filters.toDate || undefined, page: page.value,
+          ...flightSortQuery(),
         })
         if (!isCurrent()) return
         rows.value = mapRows(result.content)
@@ -548,7 +588,10 @@ async function loadListForVisit(isCurrent: () => boolean): Promise<void> {
         break
       }
       case 'batteries': {
-        const result = await flightlogApi.batteries.list(page.value, 20, batteryQuery.value || undefined)
+        const sortQuery = sortRouteQuery()
+        const result = sortKey.value === ''
+          ? await flightlogApi.batteries.list(page.value, 20, batteryQuery.value || undefined)
+          : await flightlogApi.batteries.list(page.value, 20, batteryQuery.value || undefined, sortQuery)
         if (!isCurrent()) return
         rows.value = mapRows(result.content)
         setPageMeta(result)
@@ -632,6 +675,7 @@ async function saveFilters(): Promise<void> {
     airfieldId: filters.airfieldId || undefined, batteryId: filters.batteryId || undefined,
     fromDate: filters.fromDate || undefined, toDate: filters.toDate || undefined,
     page: page.value || undefined,
+    ...sortRouteQuery(),
   } : { page: page.value || undefined,
     ...(kind.value === 'models' ? modelFilterRouteQuery() : {}),
     ...(kind.value === 'batteries' && batteryQuery.value ? { name: batteryQuery.value } : {}),
@@ -642,17 +686,18 @@ async function saveFilters(): Promise<void> {
 }
 
 function sortRouteQuery(): Record<string, string | undefined> {
-  if (!isSortableRegister.value || sortKey.value === '') return {}
+  if (sortKey.value === '') return {}
   return { sort: sortKey.value, order: sortOrder.value }
 }
 
+function flightSortQuery(): { sort?: FlightListSort; order?: ListSortOrder } {
+  const query = sortRouteQuery()
+  if (query.sort === undefined) return {}
+  return { sort: query.sort as FlightListSort, order: query.order as ListSortOrder }
+}
+
 function restoreSort(): void {
-  const keys = kind.value === 'pilots' ? pilotSortKeys : kind.value === 'models' ? modelSortKeys : null
-  if (!keys) {
-    sortKey.value = ''
-    sortOrder.value = 'desc'
-    return
-  }
+  const keys = sortKeysByKind[kind.value]
   const rawSort = route.query.sort
   const rawOrder = route.query.order
   const sortValue = typeof rawSort === 'string' ? rawSort.trim() : ''
@@ -667,9 +712,7 @@ function restoreSort(): void {
 }
 
 function sortHeaderKey(columnKey: string): SortKey | null {
-  if (!isSortableRegister.value) return null
-  const keys = kind.value === 'pilots' ? pilotSortKeys : modelSortKeys
-  return keys.has(columnKey as SortKey) ? columnKey as SortKey : null
+  return columnSortKeyMaps[kind.value][columnKey] ?? null
 }
 
 function ariaSort(columnKey: string): 'ascending' | 'descending' | 'none' | undefined {

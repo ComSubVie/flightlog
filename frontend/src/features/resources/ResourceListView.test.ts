@@ -1740,3 +1740,514 @@ describe('pilot and model register sorting', () => {
     mounted.splice(mounted.indexOf(wrapper), 1)
   })
 })
+
+describe('register-sorting-resource-list', () => {
+  const flightRows = [
+    {
+      id: 101, pilotId: 7, modelId: 9, airfieldId: 5, takeoffAt: '2026-01-02T10:00:00Z',
+      durationSeconds: 60, takeoffLandingCount: 1, batteryIds: [3], event: 'Alpha flight',
+    },
+    {
+      id: 102, pilotId: 8, modelId: 10, airfieldId: 5, takeoffAt: '2026-01-03T10:00:00Z',
+      durationSeconds: 120, takeoffLandingCount: 2, batteryIds: [4], event: 'Bravo flight',
+    },
+  ]
+  const batteryRows = [
+    batteryRegisterRow({ id: 201, name: 'Alpha pack', cellCount: 2, capacity: 1000, cycles: 1, status: 'ACTIVE' }),
+    batteryRegisterRow({ id: 202, name: 'Bravo pack', cellCount: 3, capacity: 2200, cycles: 2, status: 'RETIRED' }),
+  ]
+  const airfieldRows = [
+    {
+      id: 301, name: 'Alpha Field', latitude: 47.1, longitude: 15.1, elevationMeters: 100,
+      types: ['CONVENTIONAL'], websiteUrl: null, madbId: 'AT100', ownerPilotId: null, visibility: 'PUBLIC',
+      canEdit: true, aeroclub: null,
+    },
+    {
+      id: 302, name: 'Bravo Field', latitude: 47.2, longitude: 15.2, elevationMeters: null,
+      types: ['CONVENTIONAL'], websiteUrl: null, madbId: null, ownerPilotId: null, visibility: 'PRIVATE',
+      canEdit: true, aeroclub: null,
+    },
+  ]
+  const pageOf = (content: unknown[]) => ({
+    ...emptyPage, content, totalElements: 25, totalPages: 3, number: 0, first: true, last: false,
+  })
+  const registerDefinitions = {
+    flights: {
+      headers: ['PILOT', 'MODEL', 'TAKEOFF', 'DURATION', 'TAKEOFFS / LANDINGS', 'BATTERIES', 'Open record'],
+      sortable: {
+        PILOT: 'pilotName', MODEL: 'modelName', TAKEOFF: 'takeoffAt',
+        DURATION: 'durationSeconds', 'TAKEOFFS / LANDINGS': 'takeoffLandingCount',
+      },
+    },
+    batteries: {
+      headers: ['BATTERY', 'PILOTS', 'CELLS', 'CAPACITY', 'LIFETIME CYCLES', 'HEALTH', 'STATUS', 'Open record'],
+      sortable: {
+        BATTERY: 'name', CELLS: 'cellCount', CAPACITY: 'capacity', 'LIFETIME CYCLES': 'cycles',
+        HEALTH: 'healthScore', STATUS: 'status',
+      },
+    },
+    airfields: {
+      headers: ['AIRFIELD', 'LATITUDE', 'LONGITUDE', 'ELEVATION', 'FLYING TYPES', 'VISIBILITY', 'WEBSITE',
+        'MADB', 'Open record'],
+      sortable: {
+        AIRFIELD: 'name', LATITUDE: 'latitude', LONGITUDE: 'longitude', ELEVATION: 'elevationMeters',
+        VISIBILITY: 'visibility', MADB: 'madbId',
+      },
+    },
+  } as const
+
+  function headerCells(wrapper: ReturnType<typeof trackedMount>) {
+    return wrapper.findAll('.data-table thead th').map((header) => ({
+      text: header.text(),
+      ariaSort: header.attributes('aria-sort'),
+      button: header.find('button.sort-header-button'),
+    }))
+  }
+
+  function assertDefaultHeaders(wrapper: ReturnType<typeof trackedMount>, kind: keyof typeof registerDefinitions) {
+    const definition = registerDefinitions[kind]
+    const cells = headerCells(wrapper)
+    expect(cells.map((cell) => cell.text), kind).toEqual(definition.headers)
+    for (const cell of cells) {
+      if (cell.text in definition.sortable) {
+        expect(cell.button.exists(), `${kind} ${cell.text}`).toBe(true)
+        expect(cell.button.attributes('aria-label')).toBe(`Sort by ${cell.text}`)
+        expect(cell.button.attributes('type')).toBe('button')
+        expect(cell.button.element.tagName).toBe('BUTTON')
+        expect(cell.ariaSort, `${kind} ${cell.text}`).toBe('none')
+      } else {
+        expect(cell.button.exists(), `${kind} ${cell.text}`).toBe(false)
+        expect(cell.ariaSort, `${kind} ${cell.text}`).toBeUndefined()
+      }
+    }
+  }
+
+  function configureRegister(kind: keyof typeof registerDefinitions): void {
+    route.meta.resource = kind
+    mocks.role = 'ADMIN'
+    mocks.listPilots.mockResolvedValue({
+      ...emptyPage,
+      content: [{ id: 7, name: 'Alpha Pilot' }, { id: 8, name: 'Bravo Pilot' }],
+      totalElements: 2,
+      totalPages: 1,
+    })
+    if (kind === 'flights') {
+      mocks.listFlights.mockImplementation((filters: Record<string, unknown> = {}) =>
+        Promise.resolve(pageOf(
+          filters.sort && filters.order === 'asc'
+            ? [flightRows[0], flightRows[1]]
+            : filters.sort ? [flightRows[1], flightRows[0]] : [flightRows[0], flightRows[1]],
+        )))
+    } else if (kind === 'batteries') {
+      mocks.listBatteries.mockImplementation((_page: number, _size: number, _name: string | undefined,
+        filters: Record<string, unknown> = {}) =>
+        Promise.resolve(pageOf(
+          filters.sort && filters.order === 'asc'
+            ? [batteryRows[0], batteryRows[1]]
+            : filters.sort ? [batteryRows[1], batteryRows[0]] : [batteryRows[0], batteryRows[1]],
+        )))
+    } else {
+      mocks.listAirfields.mockImplementation((_page: number, _size: number, _pilotId: number | undefined,
+        filters: Record<string, unknown> = {}) =>
+        Promise.resolve(pageOf(
+          filters.sort && filters.order === 'asc'
+            ? [airfieldRows[0], airfieldRows[1]]
+            : filters.sort ? [airfieldRows[1], airfieldRows[0]] : [airfieldRows[0], airfieldRows[1]],
+        )))
+    }
+  }
+
+  it.each(['flights', 'batteries', 'airfields'] as const)(
+    'renders exact headers, sortable header buttons, and no sort controls for %s',
+    async (kind) => {
+      route.fullPath = `/${kind}`
+      route.query = {}
+      configureRegister(kind)
+      const wrapper = trackedMount()
+      await flushPromises()
+      assertDefaultHeaders(wrapper, kind)
+      expect(wrapper.find('.sort-controls').exists()).toBe(false)
+      expect(wrapper.find('#register-sort-by').exists()).toBe(false)
+      expect(wrapper.find('#register-sort-direction').exists()).toBe(false)
+      if (kind === 'flights') {
+        expect(wrapper.find('.table-toolbar-note').exists()).toBe(false)
+      } else {
+        expect(wrapper.get('.table-toolbar-note').text()).toBe('Sorted by most recently added')
+      }
+      wrapper.unmount()
+      mounted.splice(mounted.indexOf(wrapper), 1)
+    },
+  )
+
+  it('sorts flights from active filters with page reset, rows, aria-sort, query, focus, pagination, and filter Apply', async () => {
+    route.meta.resource = 'flights'
+    route.fullPath = '/flights?page=2&pilotId=7&modelId=9&airfieldId=5&batteryId=3&fromDate=2026-01-01&toDate=2026-01-31'
+    route.query = {
+      page: '2', pilotId: '7', modelId: '9', airfieldId: '5', batteryId: '3',
+      fromDate: '2026-01-01', toDate: '2026-01-31',
+    }
+    configureRegister('flights')
+    const wrapper = trackedMount(true)
+    await flushPromises()
+    expect(mocks.listFlights).toHaveBeenLastCalledWith(expect.objectContaining({
+      pilotId: 7, modelId: 9, airfieldId: 5, batteryId: 3,
+      fromDate: '2026-01-01', toDate: '2026-01-31', page: 2,
+    }))
+    const initialFilters = mocks.listFlights.mock.calls[mocks.listFlights.mock.calls.length - 1][0]
+    expect(initialFilters).not.toHaveProperty('sort')
+    expect(initialFilters).not.toHaveProperty('order')
+    mocks.replace.mockClear()
+    mocks.listFlights.mockClear()
+
+    await headerCells(wrapper).find((cell) => cell.text === 'TAKEOFF')!.button.trigger('click')
+    await flushPromises()
+    expect(mocks.listFlights).toHaveBeenLastCalledWith(expect.objectContaining({
+      pilotId: 7, modelId: 9, airfieldId: 5, batteryId: 3,
+      fromDate: '2026-01-01', toDate: '2026-01-31', page: 0, sort: 'takeoffAt', order: 'desc',
+    }))
+    expect(mocks.replace).toHaveBeenLastCalledWith({
+      query: {
+        pilotId: '7', modelId: '9', airfieldId: '5', batteryId: '3',
+        fromDate: '2026-01-01', toDate: '2026-01-31', page: undefined,
+        sort: 'takeoffAt', order: 'desc',
+      },
+    })
+    expect(headerCells(wrapper).find((cell) => cell.text === 'TAKEOFF')?.ariaSort).toBe('descending')
+    expect(wrapper.findAll('.data-table tbody tr')[0].text()).toContain('Bravo flight')
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Sort by TAKEOFF')
+
+    await headerCells(wrapper).find((cell) => cell.text === 'TAKEOFF')!.button.trigger('click')
+    await flushPromises()
+    expect(mocks.listFlights).toHaveBeenLastCalledWith(expect.objectContaining({
+      page: 0, sort: 'takeoffAt', order: 'asc',
+    }))
+    expect(headerCells(wrapper).find((cell) => cell.text === 'TAKEOFF')?.ariaSort).toBe('ascending')
+    expect(wrapper.findAll('.data-table tbody tr')[0].text()).toContain('Alpha flight')
+
+    await headerCells(wrapper).find((cell) => cell.text === 'PILOT')!.button.trigger('click')
+    await flushPromises()
+    expect(mocks.listFlights).toHaveBeenLastCalledWith(expect.objectContaining({
+      page: 0, sort: 'pilotName', order: 'desc',
+    }))
+    expect(headerCells(wrapper).find((cell) => cell.text === 'PILOT')?.ariaSort).toBe('descending')
+    expect(headerCells(wrapper).find((cell) => cell.text === 'TAKEOFF')?.ariaSort).toBe('none')
+
+    mocks.replace.mockClear()
+    mocks.listFlights.mockClear()
+    await wrapper.get('button[aria-label="Next page"]').trigger('click')
+    await flushPromises()
+    expect(mocks.listFlights).toHaveBeenLastCalledWith(expect.objectContaining({
+      page: 1, sort: 'pilotName', order: 'desc', pilotId: 7, batteryId: 3,
+    }))
+    expect(mocks.replace).toHaveBeenLastCalledWith({
+      query: expect.objectContaining({
+        page: 1, sort: 'pilotName', order: 'desc',
+        pilotId: '7', modelId: '9', airfieldId: '5', batteryId: '3',
+      }),
+    })
+
+    mocks.replace.mockClear()
+    mocks.listFlights.mockClear()
+    await wrapper.get('select[aria-label="Filter by battery"]').setValue('')
+    await wrapper.get('button.filter-apply').trigger('click')
+    await flushPromises()
+    const appliedFilters = mocks.listFlights.mock.calls[mocks.listFlights.mock.calls.length - 1][0]
+    expect(appliedFilters).toEqual(expect.objectContaining({
+      pilotId: 7, page: 0, sort: 'pilotName', order: 'desc',
+    }))
+    expect(appliedFilters.batteryId).toBeUndefined()
+    expect(mocks.replace).toHaveBeenLastCalledWith({
+      query: expect.objectContaining({
+        pilotId: '7', sort: 'pilotName', order: 'desc', batteryId: undefined, page: undefined,
+      }),
+    })
+    wrapper.unmount()
+    mounted.splice(mounted.indexOf(wrapper), 1)
+  })
+
+  it('sorts batteries with the name search kept across sort, Apply, and pagination', async () => {
+    route.meta.resource = 'batteries'
+    route.fullPath = '/batteries?name=Alpha&page=1'
+    route.query = { name: 'Alpha', page: '1' }
+    configureRegister('batteries')
+    const wrapper = trackedMount(true)
+    await flushPromises()
+    expect(mocks.listBatteries).toHaveBeenLastCalledWith(1, 20, 'Alpha')
+    mocks.replace.mockClear()
+    mocks.listBatteries.mockClear()
+
+    await headerCells(wrapper).find((cell) => cell.text === 'BATTERY')!.button.trigger('click')
+    await flushPromises()
+    expect(mocks.listBatteries).toHaveBeenLastCalledWith(0, 20, 'Alpha', { sort: 'name', order: 'desc' })
+    expect(mocks.replace).toHaveBeenLastCalledWith({
+      query: { page: undefined, name: 'Alpha', sort: 'name', order: 'desc' },
+    })
+    expect(headerCells(wrapper).find((cell) => cell.text === 'BATTERY')?.ariaSort).toBe('descending')
+    expect(wrapper.findAll('.data-table tbody tr')[0].text()).toContain('Bravo pack')
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Sort by BATTERY')
+
+    await headerCells(wrapper).find((cell) => cell.text === 'BATTERY')!.button.trigger('click')
+    await flushPromises()
+    expect(mocks.listBatteries).toHaveBeenLastCalledWith(0, 20, 'Alpha', { sort: 'name', order: 'asc' })
+    expect(headerCells(wrapper).find((cell) => cell.text === 'BATTERY')?.ariaSort).toBe('ascending')
+    expect(wrapper.findAll('.data-table tbody tr')[0].text()).toContain('Alpha pack')
+
+    await headerCells(wrapper).find((cell) => cell.text === 'CAPACITY')!.button.trigger('click')
+    await flushPromises()
+    expect(mocks.listBatteries).toHaveBeenLastCalledWith(0, 20, 'Alpha', { sort: 'capacity', order: 'desc' })
+    expect(headerCells(wrapper).find((cell) => cell.text === 'CAPACITY')?.ariaSort).toBe('descending')
+    expect(headerCells(wrapper).find((cell) => cell.text === 'BATTERY')?.ariaSort).toBe('none')
+
+    mocks.replace.mockClear()
+    mocks.listBatteries.mockClear()
+    const searchForm = wrapper.get('form[role="search"][aria-label="Search batteries"]')
+    await searchForm.get('input').setValue('  Beta  ')
+    await searchForm.trigger('submit')
+    await flushPromises()
+    expect(mocks.listBatteries).toHaveBeenLastCalledWith(0, 20, 'Beta', { sort: 'capacity', order: 'desc' })
+    expect(mocks.replace).toHaveBeenLastCalledWith({
+      query: { page: undefined, name: 'Beta', sort: 'capacity', order: 'desc' },
+    })
+
+    mocks.replace.mockClear()
+    mocks.listBatteries.mockClear()
+    await wrapper.get('button[aria-label="Next page"]').trigger('click')
+    await flushPromises()
+    expect(mocks.listBatteries).toHaveBeenLastCalledWith(1, 20, 'Beta', { sort: 'capacity', order: 'desc' })
+    expect(mocks.replace).toHaveBeenLastCalledWith({
+      query: { page: 1, name: 'Beta', sort: 'capacity', order: 'desc' },
+    })
+    wrapper.unmount()
+    mounted.splice(mounted.indexOf(wrapper), 1)
+  })
+
+  it('sorts airfields through sortable headers and keeps the sort across pagination', async () => {
+    route.fullPath = '/airfields'
+    route.query = {}
+    configureRegister('airfields')
+    const wrapper = trackedMount(true)
+    await flushPromises()
+    expect(mocks.listAirfields).toHaveBeenLastCalledWith(0)
+    mocks.replace.mockClear()
+    mocks.listAirfields.mockClear()
+
+    await headerCells(wrapper).find((cell) => cell.text === 'AIRFIELD')!.button.trigger('click')
+    await flushPromises()
+    expect(mocks.listAirfields).toHaveBeenLastCalledWith(0, 20, undefined, { sort: 'name', order: 'desc' })
+    expect(mocks.replace).toHaveBeenLastCalledWith({
+      query: { page: undefined, sort: 'name', order: 'desc' },
+    })
+    expect(headerCells(wrapper).find((cell) => cell.text === 'AIRFIELD')?.ariaSort).toBe('descending')
+    expect(wrapper.findAll('.data-table tbody tr')[0].text()).toContain('Bravo Field')
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Sort by AIRFIELD')
+
+    await headerCells(wrapper).find((cell) => cell.text === 'AIRFIELD')!.button.trigger('click')
+    await flushPromises()
+    expect(mocks.listAirfields).toHaveBeenLastCalledWith(0, 20, undefined, { sort: 'name', order: 'asc' })
+    expect(headerCells(wrapper).find((cell) => cell.text === 'AIRFIELD')?.ariaSort).toBe('ascending')
+    expect(wrapper.findAll('.data-table tbody tr')[0].text()).toContain('Alpha Field')
+
+    await headerCells(wrapper).find((cell) => cell.text === 'VISIBILITY')!.button.trigger('click')
+    await flushPromises()
+    expect(mocks.listAirfields).toHaveBeenLastCalledWith(0, 20, undefined, {
+      sort: 'visibility', order: 'desc',
+    })
+    expect(headerCells(wrapper).find((cell) => cell.text === 'VISIBILITY')?.ariaSort).toBe('descending')
+    expect(headerCells(wrapper).find((cell) => cell.text === 'AIRFIELD')?.ariaSort).toBe('none')
+
+    route.query = { sort: 'visibility', order: 'desc' }
+    mocks.replace.mockClear()
+    mocks.listAirfields.mockClear()
+    await wrapper.get('button[aria-label="Next page"]').trigger('click')
+    await flushPromises()
+    expect(mocks.listAirfields).toHaveBeenLastCalledWith(1, 20, undefined, {
+      sort: 'visibility', order: 'desc',
+    })
+    expect(mocks.replace).toHaveBeenLastCalledWith({
+      query: { page: 1, sort: 'visibility', order: 'desc' },
+    })
+    wrapper.unmount()
+    mounted.splice(mounted.indexOf(wrapper), 1)
+  })
+
+  it('restores valid sort queries, preserves them on detail links, and ignores other-register, blank, and invalid values', async () => {
+    route.meta.resource = 'flights'
+    route.fullPath = '/flights?sort=pilotName&order=asc&page=1'
+    route.query = { sort: 'pilotName', order: 'asc', page: '1' }
+    configureRegister('flights')
+    let wrapper = trackedMountWithRouteLinks()
+    await flushPromises()
+    expect(mocks.listFlights).toHaveBeenLastCalledWith(expect.objectContaining({
+      page: 1, sort: 'pilotName', order: 'asc',
+    }))
+    expect(headerCells(wrapper).find((cell) => cell.text === 'PILOT')?.ariaSort).toBe('ascending')
+    expect(JSON.parse(wrapper.get('.data-table tbody tr a.table-link').attributes('data-to') ?? '{}').query)
+      .toEqual(route.query)
+    wrapper.unmount()
+    mounted.splice(mounted.indexOf(wrapper), 1)
+
+    route.fullPath = '/flights?sort=healthScore&order=asc'
+    route.query = { sort: 'healthScore', order: 'asc' }
+    mocks.listFlights.mockClear()
+    wrapper = trackedMount()
+    await flushPromises()
+    const ignoredFlightFilters = mocks.listFlights.mock.calls[mocks.listFlights.mock.calls.length - 1][0]
+    expect(ignoredFlightFilters).not.toHaveProperty('sort')
+    expect(ignoredFlightFilters).not.toHaveProperty('order')
+    expect(headerCells(wrapper).find((cell) => cell.text === 'PILOT')?.ariaSort).toBe('none')
+    wrapper.unmount()
+    mounted.splice(mounted.indexOf(wrapper), 1)
+
+    route.fullPath = '/flights?sort=   &order=asc'
+    route.query = { sort: '   ', order: 'asc' }
+    mocks.listFlights.mockClear()
+    wrapper = trackedMount()
+    await flushPromises()
+    const blankFlightFilters = mocks.listFlights.mock.calls[mocks.listFlights.mock.calls.length - 1][0]
+    expect(blankFlightFilters).not.toHaveProperty('sort')
+    expect(blankFlightFilters).not.toHaveProperty('order')
+    wrapper.unmount()
+    mounted.splice(mounted.indexOf(wrapper), 1)
+
+    route.fullPath = '/flights?sort=pilotName&order=sideways'
+    route.query = { sort: 'pilotName', order: 'sideways' }
+    mocks.listFlights.mockClear()
+    wrapper = trackedMount()
+    await flushPromises()
+    expect(mocks.listFlights).toHaveBeenLastCalledWith(expect.objectContaining({
+      sort: 'pilotName', order: 'desc',
+    }))
+    wrapper.unmount()
+    mounted.splice(mounted.indexOf(wrapper), 1)
+
+    route.meta.resource = 'batteries'
+    route.fullPath = '/batteries?name=Alpha&sort=healthScore&order=asc&page=1'
+    route.query = { name: 'Alpha', sort: 'healthScore', order: 'asc', page: '1' }
+    configureRegister('batteries')
+    wrapper = trackedMountWithRouteLinks()
+    await flushPromises()
+    expect(mocks.listBatteries).toHaveBeenLastCalledWith(1, 20, 'Alpha',
+      { sort: 'healthScore', order: 'asc' })
+    expect(headerCells(wrapper).find((cell) => cell.text === 'HEALTH')?.ariaSort).toBe('ascending')
+    expect(JSON.parse(wrapper.get('.data-table tbody tr a.table-link').attributes('data-to') ?? '{}').query)
+      .toEqual(route.query)
+    wrapper.unmount()
+    mounted.splice(mounted.indexOf(wrapper), 1)
+
+    route.fullPath = '/batteries?sort=takeoffAt&order=asc'
+    route.query = { sort: 'takeoffAt', order: 'asc' }
+    mocks.listBatteries.mockClear()
+    wrapper = trackedMount()
+    await flushPromises()
+    expect(mocks.listBatteries).toHaveBeenLastCalledWith(0, 20, undefined)
+    expect(headerCells(wrapper).find((cell) => cell.text === 'BATTERY')?.ariaSort).toBe('none')
+    wrapper.unmount()
+    mounted.splice(mounted.indexOf(wrapper), 1)
+
+    route.fullPath = '/batteries?sort=capacity&order=up'
+    route.query = { sort: 'capacity', order: 'up' }
+    mocks.listBatteries.mockClear()
+    wrapper = trackedMount()
+    await flushPromises()
+    expect(mocks.listBatteries).toHaveBeenLastCalledWith(0, 20, undefined,
+      { sort: 'capacity', order: 'desc' })
+    wrapper.unmount()
+    mounted.splice(mounted.indexOf(wrapper), 1)
+
+    route.meta.resource = 'airfields'
+    route.fullPath = '/airfields?sort=madbId&order=desc&page=1'
+    route.query = { sort: 'madbId', order: 'desc', page: '1' }
+    configureRegister('airfields')
+    wrapper = trackedMountWithRouteLinks()
+    await flushPromises()
+    expect(mocks.listAirfields).toHaveBeenLastCalledWith(1, 20, undefined,
+      { sort: 'madbId', order: 'desc' })
+    expect(headerCells(wrapper).find((cell) => cell.text === 'MADB')?.ariaSort).toBe('descending')
+    expect(JSON.parse(wrapper.get('.data-table tbody tr a.table-link').attributes('data-to') ?? '{}').query)
+      .toEqual(route.query)
+    wrapper.unmount()
+    mounted.splice(mounted.indexOf(wrapper), 1)
+
+    route.fullPath = '/airfields?sort=status'
+    route.query = { sort: 'status' }
+    mocks.listAirfields.mockClear()
+    wrapper = trackedMount()
+    await flushPromises()
+    expect(mocks.listAirfields).toHaveBeenLastCalledWith(0)
+    expect(headerCells(wrapper).find((cell) => cell.text === 'AIRFIELD')?.ariaSort).toBe('none')
+    wrapper.unmount()
+    mounted.splice(mounted.indexOf(wrapper), 1)
+
+    route.fullPath = '/airfields?sort=name&order=up'
+    route.query = { sort: 'name', order: 'up' }
+    mocks.listAirfields.mockClear()
+    wrapper = trackedMount()
+    await flushPromises()
+    expect(mocks.listAirfields).toHaveBeenLastCalledWith(0, 20, undefined,
+      { sort: 'name', order: 'desc' })
+    wrapper.unmount()
+    mounted.splice(mounted.indexOf(wrapper), 1)
+  })
+
+  it('handles loading, sort error with retry, and stale sort responses for flights', async () => {
+    route.meta.resource = 'flights'
+    route.fullPath = '/flights'
+    route.query = {}
+    configureRegister('flights')
+    const initial = deferred<ReturnType<typeof pageOf>>()
+    mocks.listFlights.mockReset().mockReturnValueOnce(initial.promise)
+    const wrapper = trackedMount()
+    expect(wrapper.get('.async-state').text()).toContain('Loading records')
+    initial.resolve(pageOf(flightRows))
+    await flushPromises()
+    expect(wrapper.get('.table-shell').text()).toContain('Alpha flight')
+
+    mocks.replace.mockClear()
+    mocks.listFlights.mockReset().mockRejectedValueOnce(new Error('offline'))
+    await headerCells(wrapper).find((cell) => cell.text === 'TAKEOFF')!.button.trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('Unable to load records.')
+    expect(mocks.replace).toHaveBeenLastCalledWith({
+      query: { page: undefined, sort: 'takeoffAt', order: 'desc' },
+    })
+    mocks.listFlights.mockResolvedValueOnce(pageOf([flightRows[1], flightRows[0]]))
+    await wrapper.get('.async-state button').trigger('click')
+    await flushPromises()
+    expect(mocks.listFlights).toHaveBeenLastCalledWith(expect.objectContaining({
+      page: 0, sort: 'takeoffAt', order: 'desc',
+    }))
+    expect(headerCells(wrapper).find((cell) => cell.text === 'TAKEOFF')?.ariaSort).toBe('descending')
+    expect(wrapper.findAll('.data-table tbody tr')[0].text()).toContain('Bravo flight')
+
+    const stalePending = deferred<ReturnType<typeof pageOf>>()
+    const freshPage = pageOf([{
+      ...flightRows[0], id: 103, event: 'Fresh flight',
+    }])
+    const stalePage = pageOf([{
+      ...flightRows[1], id: 104, event: 'Stale flight',
+    }])
+    mocks.listFlights.mockReset().mockImplementation((filters: Record<string, unknown> = {}) =>
+      filters.order === 'desc' ? stalePending.promise : Promise.resolve(freshPage))
+    const durationButton = headerCells(wrapper).find((cell) => cell.text === 'DURATION')!.button
+    const durationElement = durationButton.element as HTMLButtonElement
+    await durationButton.trigger('click')
+    await flushPromises()
+    expect(mocks.listFlights).toHaveBeenCalledTimes(1)
+    expect(mocks.listFlights).toHaveBeenLastCalledWith(expect.objectContaining({
+      sort: 'durationSeconds', order: 'desc',
+    }))
+    durationElement.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await flushPromises()
+    expect(mocks.listFlights).toHaveBeenCalledTimes(2)
+    expect(mocks.listFlights).toHaveBeenLastCalledWith(expect.objectContaining({
+      sort: 'durationSeconds', order: 'asc',
+    }))
+    expect(wrapper.get('.table-shell').text()).toContain('Fresh flight')
+    stalePending.resolve(stalePage)
+    await flushPromises()
+    expect(wrapper.get('.table-shell').text()).toContain('Fresh flight')
+    expect(wrapper.get('.table-shell').text()).not.toContain('Stale flight')
+    wrapper.unmount()
+    mounted.splice(mounted.indexOf(wrapper), 1)
+  })
+})
