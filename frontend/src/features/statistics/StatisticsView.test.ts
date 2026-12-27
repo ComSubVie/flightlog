@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { defineComponent, h, reactive } from 'vue'
+import { defineComponent, h, nextTick, reactive } from 'vue'
 import { RouterView, createMemoryHistory, createRouter, useRoute } from 'vue-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../api/client'
@@ -966,5 +966,156 @@ describe('AppLayout keyed statistics route', () => {
     await flushPromises()
     expect(detailMounts).toEqual(['1', '2'])
     expect(wrapper.get('[data-detail]').text()).toBe('Detail 2')
+  })
+})
+
+describe('StatisticsView chart tooltips', () => {
+  it('chart-tooltip-component-statistics', async () => {
+    const wrapper = await mountView()
+    const emitPointer = async (element: Element, type: 'pointerenter' | 'pointerleave') => {
+      element.dispatchEvent(new Event(type))
+      await nextTick()
+    }
+    const emitFocus = async (element: Element) => {
+      element.dispatchEvent(new FocusEvent('focus'))
+      await nextTick()
+    }
+    const emitBlur = async (element: Element) => {
+      element.dispatchEvent(new FocusEvent('blur'))
+      await nextTick()
+    }
+    const emitKey = async (element: Element, key: string) => {
+      element.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+      await nextTick()
+    }
+    const emitEscape = async () => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+      await nextTick()
+    }
+    const tooltipState = (figure: ReturnType<typeof chartFigure>) => {
+      const tooltip = figure.get('.chart-tooltip')
+      return {
+        hidden: tooltip.attributes('hidden') !== undefined,
+        heading: tooltip.find('.chart-tooltip-heading').exists()
+          ? tooltip.get('.chart-tooltip-heading').text() : '',
+        rows: tooltip.findAll('.chart-tooltip-row').map((row) => ({
+          label: row.get('dt').text(),
+          value: row.get('dd').text(),
+        })),
+      }
+    }
+
+    expect(wrapper.findAll('figure[data-chart-title]')).toHaveLength(7)
+    for (const title of CHART_TITLES) {
+      const figure = chartFigure(wrapper, title)
+      const capId = figure.attributes('aria-labelledby')
+      expect(figure.get('figcaption').text()).toBe(title)
+      expect(figure.get(`#${capId}`).text()).toBe(title)
+      expect(figure.get('.chart-legend').attributes('aria-label')).toBe(`Legend for ${title}`)
+      expect(figure.get('details summary').text()).toBe(`Show data table for ${title}`)
+      expect(figure.get('table').attributes('aria-label')).toBe(`${title} data table`)
+      expect(figure.get('table caption').text()).toBe(`${title} data`)
+      const svg = figure.get('svg')
+      expect(svg.attributes('role')).toBe('img')
+      expect(figure.findAll('svg title')).toHaveLength(1)
+      expect(figure.findAll('svg > title')).toHaveLength(1)
+      expect(figure.findAll('svg > desc')).toHaveLength(1)
+      expect(figure.findAll('svg rect title, svg circle title, svg polygon title, svg path title'))
+        .toHaveLength(0)
+      const tooltip = figure.get('.chart-tooltip')
+      expect(tooltip.attributes('hidden')).toBeDefined()
+      expect(tooltip.attributes('style')).toContain('pointer-events: none')
+      expect(tooltip.findAll('button, input, select, textarea, a, [tabindex]')).toHaveLength(0)
+    }
+
+    const heatmap = chartFigure(wrapper, FLIGHT_STATISTICS_CHART_TITLES.calendarHeatmap)
+    const heatmapRows = heatmap.findAll('tbody tr').map((row) =>
+      [...row.findAll('th, td')].map((cell) => cell.text()))
+    const grid = heatmap.get('svg .heatmap-grid')
+    expect(grid.attributes('tabindex')).toBe('0')
+    expect(heatmap.findAll('svg [tabindex]')).toHaveLength(1)
+    expect(heatmap.findAll('svg rect.heatmap-cell')
+      .every((cell) => cell.attributes('tabindex') === undefined)).toBe(true)
+    await emitFocus(grid.element)
+    expect(tooltipState(heatmap)).toEqual({
+      hidden: false,
+      heading: heatmapRows[0][0],
+      rows: [{ label: 'Flights', value: heatmapRows[0][1] }],
+    })
+    expect(grid.attributes('aria-label')).toBe(`${heatmapRows[0][0]}, Flights: ${heatmapRows[0][1]}`)
+    expect(heatmap.find('.chart-focus-ring').exists()).toBe(true)
+    await emitKey(grid.element, 'ArrowRight')
+    expect(tooltipState(heatmap).heading).toBe(heatmapRows[1][0])
+    expect(grid.attributes('aria-label')).toBe(`${heatmapRows[1][0]}, Flights: ${heatmapRows[1][1]}`)
+    await emitKey(grid.element, 'ArrowUp')
+    expect(tooltipState(heatmap).heading).toBe(heatmapRows[1][0])
+    await emitKey(grid.element, 'ArrowLeft')
+    expect(tooltipState(heatmap).heading).toBe(heatmapRows[0][0])
+    await emitEscape()
+    expect(tooltipState(heatmap).hidden).toBe(true)
+    expect(heatmap.find('.chart-focus-ring').exists()).toBe(true)
+    await emitBlur(grid.element)
+
+    const barTitles = [
+      FLIGHT_STATISTICS_CHART_TITLES.monthlyFlights,
+      FLIGHT_STATISTICS_CHART_TITLES.monthlyFlightHours,
+      FLIGHT_STATISTICS_CHART_TITLES.durationDistribution,
+      FLIGHT_STATISTICS_CHART_TITLES.weekdayFlights,
+      FLIGHT_STATISTICS_CHART_TITLES.hourFlights,
+      FLIGHT_STATISTICS_CHART_TITLES.monthFlights,
+    ] as const
+    for (const title of barTitles) {
+      const figure = chartFigure(wrapper, title)
+      const legend = figure.get('.chart-legend-item span:not(.legend-marker)').text()
+      const headers = figure.findAll('thead th').map((cell) => cell.text())
+      const columnIndex = headers.indexOf(legend)
+      expect(columnIndex).toBeGreaterThan(0)
+      const tableRows = figure.findAll('tbody tr').map((row) =>
+        [...row.findAll('th, td')].map((cell) => cell.text()))
+      const bars = figure.findAll('svg rect.chart-bar')
+      expect(bars.length).toBeGreaterThan(0)
+      expect(tableRows).toHaveLength(bars.length)
+      expect(figure.findAll('svg [tabindex]')).toHaveLength(bars.length)
+      for (const [index, bar] of bars.entries()) {
+        const row = tableRows[index]
+        expect(bar.attributes('tabindex')).toBe('0')
+        expect(bar.attributes('role')).toBe('img')
+        expect(bar.attributes('aria-label'))
+          .toBe(`${row[0]}, ${legend}: ${row[columnIndex]}`)
+      }
+      const representativeIndex = Math.max(0, tableRows.findIndex((row) =>
+        !['0', '0.0 h', '—'].includes(row[columnIndex])))
+      const representative = bars[representativeIndex]
+      const row = tableRows[representativeIndex]
+      await emitPointer(representative.element, 'pointerenter')
+      let content = tooltipState(figure)
+      expect(content.hidden).toBe(false)
+      expect(content.heading).toBe(row[0])
+      expect(content.rows).toEqual([{ label: legend, value: row[columnIndex] }])
+      await emitPointer(representative.element, 'pointerleave')
+      expect(tooltipState(figure).hidden).toBe(true)
+      await emitFocus(representative.element)
+      content = tooltipState(figure)
+      expect(content.hidden).toBe(false)
+      expect(content.rows).toEqual([{ label: legend, value: row[columnIndex] }])
+      expect(figure.find('.chart-focus-ring').exists()).toBe(true)
+      await emitEscape()
+      expect(tooltipState(figure).hidden).toBe(true)
+      expect(figure.find('.chart-focus-ring').exists()).toBe(true)
+      await emitBlur(representative.element)
+      expect(figure.find('.chart-focus-ring').exists()).toBe(false)
+      expect(tooltipState(figure).hidden).toBe(true)
+    }
+
+    mocks.statistics.mockResolvedValue(zeroStatistics())
+    const empty = await mountView()
+    for (const title of CHART_TITLES) {
+      const figure = chartFigure(empty, title)
+      expect(figure.findAll('svg [tabindex]')).toHaveLength(0)
+      expect(figure.get('.chart-empty').attributes('role')).toBe('status')
+      expect(figure.get('.chart-empty').text()).toBe('No values are available for this chart.')
+      expect(tooltipState(figure).hidden).toBe(true)
+      expect(figure.find('.chart-focus-ring').exists()).toBe(false)
+    }
   })
 })

@@ -1,5 +1,7 @@
 import { mount } from '@vue/test-utils'
+import { nextTick } from 'vue'
 import { describe, expect, it } from 'vitest'
+import { positionChartTooltip } from '../../components/chartTooltip'
 import FlightTimeline from './FlightTimeline.vue'
 import { FLIGHT_STATISTICS_CHART_TITLES, type StatisticsTimeline } from './flightStatistics'
 
@@ -74,6 +76,43 @@ function expectNoNonFiniteSvgGeometry(figure: ReturnType<typeof figureByTitle>) 
       if (value !== undefined) expect(Number.isFinite(Number(value)), `${attribute}=${value}`).toBe(true)
     }
   }
+}
+
+function tooltipState(figure: ReturnType<typeof figureByTitle>) {
+  const tooltip = figure.get('.chart-tooltip')
+  return {
+    hidden: tooltip.attributes('hidden') !== undefined,
+    heading: tooltip.find('.chart-tooltip-heading').exists() ? tooltip.get('.chart-tooltip-heading').text() : '',
+    rows: tooltip.findAll('.chart-tooltip-row').map((row) => ({
+      label: row.get('dt').text(),
+      value: row.get('dd').text(),
+    })),
+  }
+}
+
+async function emitPointer(element: Element, type: 'pointerenter' | 'pointerleave') {
+  element.dispatchEvent(new Event(type))
+  await nextTick()
+}
+
+async function emitFocus(element: Element) {
+  element.dispatchEvent(new FocusEvent('focus'))
+  await nextTick()
+}
+
+async function emitBlur(element: Element) {
+  element.dispatchEvent(new FocusEvent('blur'))
+  await nextTick()
+}
+
+async function emitKey(element: Element, key: string) {
+  element.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+  await nextTick()
+}
+
+async function emitEscape() {
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+  await nextTick()
 }
 
 describe('FlightTimeline shared F2 component', () => {
@@ -162,5 +201,209 @@ describe('FlightTimeline shared F2 component', () => {
       expectNoNonFiniteSvgGeometry(figureByTitle(equal, title))
     }
     expect(figureByTitle(equal, 'Monthly flight hours').findAll('svg rect.chart-bar')).toHaveLength(2)
+  })
+
+  it('chart-tooltip-component-heatmap-bars', async () => {
+    const arrowTimeline: StatisticsTimeline = {
+      daily: Array.from({ length: 10 }, (_, index) => ({
+        date: `2024-01-${String(index + 1).padStart(2, '0')}`,
+        flights: index + 1,
+      })),
+      monthly: [
+        { year: 2023, month: 12, flights: 1, totalDurationSeconds: 3600 },
+        { year: 2024, month: 1, flights: 10, totalDurationSeconds: 100 },
+      ],
+    }
+    const wrapper = mountTimeline(arrowTimeline)
+    const heatmap = figureByTitle(wrapper, 'Flight calendar heatmap')
+
+    const tooltip = heatmap.get('.chart-tooltip')
+    expect(tooltip.attributes('hidden')).toBeDefined()
+    expect(tooltip.attributes('style')).toContain('pointer-events: none')
+    expect(tooltip.findAll('button, input, select, textarea, a, [tabindex]')).toHaveLength(0)
+    expect(heatmap.findAll('svg title')).toHaveLength(1)
+    expect(heatmap.get('svg > title').text()).toBe('Flight calendar heatmap')
+    expect(heatmap.get('svg > desc').text().trim().length).toBeGreaterThan(0)
+    expect(heatmap.findAll('svg rect title, svg rect.heatmap-cell title')).toHaveLength(0)
+
+    const grid = heatmap.get('svg .heatmap-grid')
+    const cells = heatmap.findAll('svg rect.heatmap-cell')
+    expect(grid.attributes('tabindex')).toBe('0')
+    expect(grid.attributes('role')).toBe('img')
+    expect(heatmap.findAll('svg [tabindex]')).toHaveLength(1)
+    expect(cells).toHaveLength(10)
+    expect(cells.every((cell) => cell.attributes('tabindex') === undefined)).toBe(true)
+    const tableRows = heatmap.findAll('tbody tr').map((row) =>
+      [...row.findAll('th, td')].map((cell) => cell.text()))
+    expect(tableRows[0]).toEqual(['2024-01-01', '1'])
+    expect(tableRows[7]).toEqual(['2024-01-08', '8'])
+
+    await emitFocus(grid.element)
+    let content = tooltipState(heatmap)
+    expect(content.hidden).toBe(false)
+    expect(content.heading).toBe(tableRows[0][0])
+    expect(content.rows).toEqual([{ label: 'Flights', value: tableRows[0][1] }])
+    expect(grid.attributes('aria-label')).toBe('2024-01-01, Flights: 1')
+    expect(heatmap.find('.chart-focus-ring').exists()).toBe(true)
+
+    await emitKey(grid.element, 'ArrowRight')
+    content = tooltipState(heatmap)
+    expect(content.heading).toBe(tableRows[1][0])
+    expect(content.rows).toEqual([{ label: 'Flights', value: tableRows[1][1] }])
+    expect(grid.attributes('aria-label')).toBe('2024-01-02, Flights: 2')
+    expect(heatmap.find('.chart-focus-ring').attributes('x'))
+      .toBe(String(Number(cells[1].attributes('x')) - 1))
+
+    await emitKey(grid.element, 'ArrowLeft')
+    expect(tooltipState(heatmap).heading).toBe(tableRows[0][0])
+
+    await emitKey(grid.element, 'ArrowDown')
+    content = tooltipState(heatmap)
+    expect(content.heading).toBe(tableRows[7][0])
+    expect(content.rows).toEqual([{ label: 'Flights', value: tableRows[7][1] }])
+    expect(grid.attributes('aria-label')).toBe('2024-01-08, Flights: 8')
+    expect(heatmap.find('.chart-focus-ring').attributes('x'))
+      .toBe(String(Number(cells[7].attributes('x')) - 1))
+
+    await emitKey(grid.element, 'ArrowUp')
+    expect(tooltipState(heatmap).heading).toBe(tableRows[0][0])
+
+    const activeBeforeEscape = document.activeElement
+    await emitEscape()
+    expect(tooltipState(heatmap).hidden).toBe(true)
+    expect(document.activeElement).toBe(activeBeforeEscape)
+    expect(heatmap.find('.chart-focus-ring').exists()).toBe(true)
+    await emitKey(grid.element, 'ArrowRight')
+    expect(grid.attributes('aria-label')).toBe('2024-01-02, Flights: 2')
+    expect(tooltipState(heatmap).hidden).toBe(true)
+
+    await emitBlur(grid.element)
+    expect(heatmap.find('.chart-focus-ring').exists()).toBe(false)
+
+    const hoverCell = cells[4].element
+    await emitPointer(hoverCell, 'pointerenter')
+    content = tooltipState(heatmap)
+    expect(content.hidden).toBe(false)
+    expect(content.heading).toBe(tableRows[4][0])
+    expect(content.rows).toEqual([{ label: 'Flights', value: tableRows[4][1] }])
+    expect(heatmap.find('.chart-focus-ring').exists()).toBe(false)
+    await emitPointer(hoverCell, 'pointerleave')
+    expect(tooltipState(heatmap).hidden).toBe(true)
+
+    for (const [title, expectedHeading] of [
+      ['Monthly flights', '2024-01'],
+      ['Monthly flight hours', '2023-12'],
+    ] as const) {
+      const figure = figureByTitle(wrapper, title)
+      const bar = figure.findAll('svg rect.chart-bar')
+        .find((candidate) => candidate.attributes('data-key') === expectedHeading)!
+      expect(bar).toBeDefined()
+      expect(figure.findAll('svg title')).toHaveLength(1)
+      expect(figure.findAll('svg rect title')).toHaveLength(0)
+      const legend = figure.get('.chart-legend-item span:not(.legend-marker)').text()
+      const rows = new Map(figure.findAll('tbody tr').map((row) => {
+        const values = [...row.findAll('th, td')].map((cell) => cell.text())
+        return [values[0], values]
+      }))
+      const headers = figure.findAll('thead th').map((cell) => cell.text())
+      const tableRow = rows.get(expectedHeading)!
+      expect(tableRow).toBeDefined()
+      expect(bar.attributes('tabindex')).toBe('0')
+      expect(bar.attributes('role')).toBe('img')
+      expect(figure.findAll('svg [tabindex]')).toHaveLength(2)
+
+      const checkTooltip = () => {
+        const tip = tooltipState(figure)
+        expect(tip.hidden).toBe(false)
+        expect(tip.heading).toBe(tableRow[0])
+        expect(tip.rows).toHaveLength(1)
+        expect(tip.rows[0].label).toBe(legend)
+        const columnIndex = headers.indexOf(tip.rows[0].label)
+        expect(columnIndex).toBeGreaterThan(0)
+        expect(tip.rows[0].value).toBe(tableRow[columnIndex])
+        return tip
+      }
+
+      await emitPointer(bar.element, 'pointerenter')
+      const hoverTip = checkTooltip()
+      expect(bar.attributes('aria-label'))
+        .toBe(`${tableRow[0]}, ${legend}: ${tableRow[headers.indexOf(legend)]}`)
+      await emitPointer(bar.element, 'pointerleave')
+      expect(tooltipState(figure).hidden).toBe(true)
+
+      expect(figure.find('.chart-focus-ring').exists()).toBe(false)
+      await emitFocus(bar.element)
+      checkTooltip()
+      expect(figure.find('.chart-focus-ring').exists()).toBe(true)
+      expect(hoverTip.rows).toEqual(tooltipState(figure).rows)
+      await emitEscape()
+      expect(tooltipState(figure).hidden).toBe(true)
+      expect(figure.find('.chart-focus-ring').exists()).toBe(true)
+      await emitBlur(bar.element)
+      expect(figure.find('.chart-focus-ring').exists()).toBe(false)
+      expect(tooltipState(figure).hidden).toBe(true)
+
+      const otherBar = figure.findAll('svg rect.chart-bar')
+        .find((candidate) => candidate !== bar)!
+      await emitPointer(otherBar.element, 'pointerenter')
+      expect(tooltipState(figure).hidden).toBe(false)
+      await emitPointer(otherBar.element, 'pointerleave')
+      expect(tooltipState(figure).hidden).toBe(true)
+    }
+
+    const canvas = { width: 300, height: 200 }
+    const tooltipSize = { width: 120, height: 40 }
+    for (const anchor of [
+      { left: 10, top: 10, width: 20, height: 20 },
+      { left: 270, top: 150, width: 20, height: 20 },
+      { left: 0, top: 0, width: 20, height: 20 },
+      { left: 140, top: 90, width: 20, height: 20 },
+    ]) {
+      const position = positionChartTooltip({ canvas, tooltip: tooltipSize, anchor })
+      expect(position.left).toBeGreaterThanOrEqual(0)
+      expect(position.top).toBeGreaterThanOrEqual(0)
+      expect(position.left + tooltipSize.width).toBeLessThanOrEqual(canvas.width)
+      expect(position.top + tooltipSize.height).toBeLessThanOrEqual(canvas.height)
+    }
+
+    const heatmapCanvas = figureByTitle(wrapper, 'Flight calendar heatmap').get('.chart-canvas')
+    expect(Number.parseFloat((heatmapCanvas.element as HTMLElement).style.minHeight))
+      .toBeGreaterThanOrEqual(48)
+
+    const shortCanvas = { width: 300, height: 30 }
+    const shortPosition = positionChartTooltip({
+      canvas: shortCanvas,
+      tooltip: tooltipSize,
+      anchor: { left: 140, top: 10, width: 20, height: 20 },
+    })
+    expect(shortPosition.left).toBeGreaterThanOrEqual(0)
+    expect(shortPosition.left + tooltipSize.width).toBeLessThanOrEqual(shortCanvas.width)
+    expect(shortPosition.top).toBe(0)
+
+    const heatmapCanvasSize = { width: 300, height: 52 }
+    const heatmapTooltipSize = { width: 120, height: 47 }
+    for (const anchor of [
+      { left: 0, top: 0, width: 20, height: 2 },
+      { left: 280, top: 10, width: 20, height: 2 },
+    ]) {
+      const position = positionChartTooltip({
+        canvas: heatmapCanvasSize,
+        tooltip: heatmapTooltipSize,
+        anchor,
+      })
+      expect(position.left).toBeGreaterThanOrEqual(0)
+      expect(position.top).toBeGreaterThanOrEqual(0)
+      expect(position.left + heatmapTooltipSize.width).toBeLessThanOrEqual(heatmapCanvasSize.width)
+      expect(position.top + heatmapTooltipSize.height).toBeLessThanOrEqual(heatmapCanvasSize.height)
+    }
+
+    const emptyWrapper = mountTimeline(emptyTimeline)
+    for (const title of [FLIGHT_STATISTICS_CHART_TITLES.calendarHeatmap,
+      FLIGHT_STATISTICS_CHART_TITLES.monthlyFlights, FLIGHT_STATISTICS_CHART_TITLES.monthlyFlightHours]) {
+      const figure = figureByTitle(emptyWrapper, title)
+      expect(figure.findAll('svg [tabindex]')).toHaveLength(0)
+      expect(tooltipState(figure).hidden).toBe(true)
+      expect(figure.find('.chart-focus-ring').exists()).toBe(false)
+    }
   })
 })

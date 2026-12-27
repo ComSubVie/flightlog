@@ -159,7 +159,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Feature-T44](tickets/done/Feature-T44.md) | done | Show flight counts and total flight time for pilots and models | 2026-12-24 | 36300422 |
 | [Feature-T45](tickets/done/Feature-T45.md) | done | Add the flight statistics page, API, filters, and dashboard statistics | 2026-12-24 | 69919651 |
 | [Feature-T46](tickets/done/Feature-T46.md) | done | Show pilot and model flight statistics and sort pilot and model registers | 2026-12-25 | 219063270 |
-| [Feature-T47](tickets/Feature-T47.md) | to-do | Add mouseover information to all charts |  |  |
+| [Feature-T47](tickets/done/Feature-T47.md) | done | Add mouseover information to all charts | 2026-12-27 |  |
 | [Feature-T48](tickets/Feature-T48.md) | to-do | Add page number navigation to paginated lists |  |  |
 | [Feature-T49](tickets/Feature-T49.md) | to-do | Add sorting to the flights, batteries, and airfields registers |  |  |
 | [Feature-T50](tickets/done/Feature-T50.md) | done | Show hours in long flight durations | 2026-12-26 |  |

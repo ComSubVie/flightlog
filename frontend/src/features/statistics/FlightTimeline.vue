@@ -9,19 +9,22 @@
           <span>{{ FLIGHT_STATISTICS_LEGENDS.flightsPerDay }}</span>
         </li>
       </ul>
-      <div class="chart-canvas">
+      <div class="chart-canvas" :style="heatmapCanvasStyle">
         <svg class="chart-svg" :viewBox="`0 0 ${heatmap.width} ${heatmap.height}`" role="img"
           :aria-labelledby="`${titleId} ${descriptionId}`" preserveAspectRatio="xMidYMid meet">
           <title :id="titleId">{{ FLIGHT_STATISTICS_CHART_TITLES.calendarHeatmap }}</title>
           <desc :id="descriptionId">{{ FLIGHT_STATISTICS_CHART_DESCRIPTIONS.calendarHeatmap }}</desc>
-          <g v-if="!empty">
+          <g v-if="!empty" class="heatmap-grid" tabindex="0" role="img" :aria-label="gridAriaLabel"
+            @focus="handleGridFocus" @blur="handleGridBlur" @keydown="handleGridKeydown">
             <rect v-for="cell in heatmap.cells" :key="cell.date" class="heatmap-cell" :data-date="cell.date"
               :data-flights="cell.flights" :data-level="cell.level" :x="cell.x" :y="cell.y"
-              :width="CALENDAR_CELL_SIZE" :height="CALENDAR_CELL_SIZE" :fill="HEATMAP_FILLS[cell.level]">
-              <title>{{ utcDateLabel(cell.date) }}: {{ formatPlainInteger(cell.flights) }}</title>
-            </rect>
+              :width="CALENDAR_CELL_SIZE" :height="CALENDAR_CELL_SIZE" :fill="HEATMAP_FILLS[cell.level]"
+              @pointerenter="handleCellPointerEnter(cell, $event)" @pointerleave="handleCellPointerLeave(cell)" />
+            <rect v-if="gridFocused && inspectedCell" class="chart-focus-ring" :x="inspectedCell.x - 1"
+              :y="inspectedCell.y - 1" :width="CALENDAR_CELL_SIZE + 2" :height="CALENDAR_CELL_SIZE + 2" />
           </g>
         </svg>
+        <ChartTooltip :content="tooltipContent" :anchor="tooltipAnchor" />
         <p v-if="empty" class="chart-empty" role="status">No values are available for this chart.</p>
       </div>
       <details class="chart-data">
@@ -71,7 +74,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, useId } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue'
+import ChartTooltip from '../../components/ChartTooltip.vue'
+import {
+  chartTooltipAriaLabel,
+  heatmapTooltipContent,
+  useChartTooltip,
+  type ChartTooltipContent,
+} from '../../components/chartTooltip'
 import StatisticsBarChart from './StatisticsBarChart.vue'
 import {
   CALENDAR_CELL_SIZE,
@@ -85,12 +95,16 @@ import {
   formatPlainInteger,
   utcDateLabel,
   utcMonthLabel,
+  type CalendarCellGeometry,
   type StatisticsTimeline,
 } from './flightStatistics'
 
 const props = defineProps<{ timeline: StatisticsTimeline }>()
 
 const HEATMAP_FILLS = ['#edf0ec', '#d4e0d2', '#98c17c', '#527360', '#2f4637']
+// The widest calendar heatmap can scale its SVG shorter than the tooltip.
+// Keep the canvas tall enough for the tooltip heading and one row.
+const heatmapCanvasStyle = { minHeight: '52px' }
 
 const uid = useId()
 const titleId = `flight-timeline-title-${uid}`
@@ -100,6 +114,117 @@ const captionId = `flight-timeline-caption-${uid}`
 const heatmap = computed(() => calendarHeatmapGeometry(props.timeline.daily))
 const empty = computed(() => heatmap.value.cells.length === 0
   || heatmap.value.cells.every((cell) => cell.flights === 0))
+
+const {
+  content: tooltipContent,
+  anchor: tooltipAnchor,
+  pointerEnter: tooltipPointerEnter,
+  pointerLeave: tooltipPointerLeave,
+  focus: tooltipFocus,
+  blur: tooltipBlur,
+  refresh: tooltipRefresh,
+  dismiss: tooltipDismiss,
+  reset: tooltipReset,
+} = useChartTooltip(`flight-timeline-${uid}`)
+
+const inspectedIndex = ref(0)
+const gridFocused = ref(false)
+const safeInspectedIndex = computed(() => (heatmap.value.cells.length === 0
+  ? 0
+  : Math.min(inspectedIndex.value, heatmap.value.cells.length - 1)))
+const inspectedCell = computed(() => heatmap.value.cells[safeInspectedIndex.value] ?? null)
+const inspectedContent = computed<ChartTooltipContent | null>(() => {
+  const cell = inspectedCell.value
+  if (!cell) return null
+  return heatmapTooltipContent(utcDateLabel(cell.date), formatPlainInteger(cell.flights))
+})
+const gridAriaLabel = computed(() => (inspectedContent.value
+  ? chartTooltipAriaLabel(inspectedContent.value)
+  : ''))
+const cellIndexByDate = computed(() => {
+  const map = new Map<string, number>()
+  heatmap.value.cells.forEach((cell, index) => map.set(cell.date, index))
+  return map
+})
+
+function shiftUtcDate(date: string, days: number): string | null {
+  const parsed = Date.parse(`${date}T00:00:00Z`)
+  if (Number.isNaN(parsed)) return null
+  return new Date(parsed + days * 86_400_000).toISOString().slice(0, 10)
+}
+
+function gridCellElement(grid: Element, cell: CalendarCellGeometry | null): Element {
+  if (!cell) return grid
+  return grid.querySelector(`rect.heatmap-cell[data-date="${cell.date}"]`) ?? grid
+}
+
+function cellContent(cell: CalendarCellGeometry): ChartTooltipContent {
+  return heatmapTooltipContent(utcDateLabel(cell.date), formatPlainInteger(cell.flights))
+}
+
+function handleGridFocus(event: FocusEvent) {
+  if (empty.value || heatmap.value.cells.length === 0) return
+  inspectedIndex.value = 0
+  const content = inspectedContent.value
+  if (content && event.currentTarget instanceof Element) {
+    gridFocused.value = true
+    tooltipFocus('grid', content, gridCellElement(event.currentTarget, inspectedCell.value))
+  }
+}
+
+function handleGridBlur() {
+  gridFocused.value = false
+  tooltipBlur('grid')
+}
+
+function handleGridKeydown(event: KeyboardEvent) {
+  const cell = inspectedCell.value
+  if (!cell || empty.value) return
+  let nextIndex: number | null = null
+  if (event.key === 'ArrowRight') {
+    if (safeInspectedIndex.value + 1 < heatmap.value.cells.length) {
+      nextIndex = safeInspectedIndex.value + 1
+    }
+  } else if (event.key === 'ArrowLeft') {
+    if (safeInspectedIndex.value > 0) nextIndex = safeInspectedIndex.value - 1
+  } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+    const targetDate = shiftUtcDate(cell.date, event.key === 'ArrowDown' ? 7 : -7)
+    if (targetDate) {
+      const targetIndex = cellIndexByDate.value.get(targetDate)
+      if (targetIndex !== undefined) nextIndex = targetIndex
+    }
+  }
+  if (nextIndex === null) return
+  event.preventDefault()
+  inspectedIndex.value = nextIndex
+  const content = inspectedContent.value
+  if (content && event.currentTarget instanceof Element) {
+    tooltipRefresh('grid', content, gridCellElement(event.currentTarget, inspectedCell.value))
+  }
+}
+
+function handleCellPointerEnter(cell: CalendarCellGeometry, event: PointerEvent) {
+  if (event.currentTarget instanceof Element) {
+    tooltipPointerEnter(`cell-${cell.date}`, cellContent(cell), event.currentTarget)
+  }
+}
+
+function handleCellPointerLeave(cell: CalendarCellGeometry) {
+  tooltipPointerLeave(`cell-${cell.date}`)
+}
+
+function handleDocumentKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') tooltipDismiss()
+}
+
+onMounted(() => {
+  document.addEventListener('keydown', handleDocumentKeydown)
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('keydown', handleDocumentKeydown)
+  tooltipReset()
+})
 
 const monthlyFlightColumns = [
   { key: 'month', label: 'Month' },
@@ -201,6 +326,18 @@ const monthlyHourRows = computed(() => props.timeline.monthly.map((entry) => ({
   width: 100%;
   height: auto;
   overflow: hidden;
+}
+.heatmap-grid {
+  outline: none;
+}
+.heatmap-cell {
+  cursor: default;
+}
+.chart-focus-ring {
+  fill: none;
+  stroke: #e86a45;
+  stroke-width: 2;
+  pointer-events: none;
 }
 .chart-empty {
   margin: 10px 0 0;
