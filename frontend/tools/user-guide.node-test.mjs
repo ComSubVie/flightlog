@@ -1604,6 +1604,40 @@ test("ADMIN fixed-dialog and PILOT/VIEWER discontiguous-region captures keep det
     },
     "viewer-battery-record-desktop must compose its task regions as discontiguous safe-scope tiles.",
   );
+  // pilot-battery-record-desktop composes the same heading, detail grid,
+  // health charts, and charge list as discontiguous safe-scope tiles so each
+  // tile fits the viewport. This metadata assertion must fail against the
+  // pre-fix four-element crop union definition.
+  const pilotBatteryRecord = CAPTURE_INVENTORY.find(
+    (capture) => capture.name === "pilot-battery-record-desktop",
+  );
+  assert.ok(
+    pilotBatteryRecord,
+    "pilot-battery-record-desktop must remain in the capture inventory.",
+  );
+  assert.deepEqual(
+    {
+      scope: pilotBatteryRecord.scope,
+      target: pilotBatteryRecord.target,
+      crop: pilotBatteryRecord.crop,
+      documentRegionCapture: pilotBatteryRecord.documentRegionCapture,
+      role: pilotBatteryRecord.role,
+      route: pilotBatteryRecord.route,
+      scenario: pilotBatteryRecord.scenario,
+      guides: pilotBatteryRecord.guides,
+    },
+    {
+      scope: "safe",
+      target: ".charge-list",
+      crop: [".detail-heading", ".detail-grid", ".battery-detail-health", ".charge-list"],
+      documentRegionCapture: true,
+      role: "PILOT",
+      route: "/batteries/:id",
+      scenario: "battery charge and retirement",
+      guides: ["pilot"],
+    },
+    "pilot-battery-record-desktop must compose its task regions as discontiguous safe-scope tiles.",
+  );
   const pilotMaintenanceCaptureCall =
     'capture("pilot-maintenance-form", setup.guideModelName)';
   const pilotCommentAssignment =
@@ -2101,6 +2135,10 @@ viewer-battery-record-desktop|VIEWER|/batteries/:id|permitted charged battery re
       ],
     ],
     ["viewer-comment-form", [".comment-form"]],
+    [
+      "pilot-battery-record-desktop",
+      [".detail-heading", ".detail-grid", ".battery-detail-health", ".charge-list"],
+    ],
     [
       "viewer-battery-record-desktop",
       [".detail-heading", ".detail-grid", ".battery-detail-health", ".charge-list"],

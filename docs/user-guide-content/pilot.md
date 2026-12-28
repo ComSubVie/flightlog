@@ -48,7 +48,7 @@ Administrators can back up batteries with complete version-1 JSON, including a s
 
 {{capture:pilot-batteries-register-desktop|PILOT Batteries workspace showing the retired synthetic battery, its status, and cycle count.}}
 
-{{capture:pilot-battery-record-desktop|PILOT battery workspace showing its health summary and charts, saved charge history, and retired state without a charge action.}}
+{{capture:pilot-battery-record-desktop|PILOT battery record context showing the battery details, health summary and charts, saved charge history, and retired state without a charge action.}}
 
 ## Record and correct a flight
 
