@@ -3078,6 +3078,8 @@ test("full application captures allow only isolated synthetic accounts and exclu
     "synthetic-bootstrap",
     "flightlog-check-abc-pilot",
     "flightlog-check-abc-viewer",
+    "flightlog-check-abc-role-user",
+    "flightlog-check-abc-delete-user",
   ];
   const allowedAccounts = {
     sessionUsername: "synthetic-bootstrap",
@@ -3168,6 +3170,69 @@ test("full application captures allow only isolated synthetic accounts and exclu
         },
       ),
     /unverified bootstrap account identity/u,
+  );
+});
+
+test("scenario capture allowlist includes every synthetic setup account", async () => {
+  const browserRunner = await readFile(
+    new URL("./browser-check.mjs", import.meta.url),
+    "utf8",
+  );
+  const setupStart = browserRunner.indexOf(
+    "async function createSyntheticSetup(",
+  );
+  const setupEnd = browserRunner.indexOf(
+    "\nasync function assertShell(",
+    setupStart,
+  );
+  assert.ok(
+    setupStart >= 0 && setupEnd > setupStart,
+    "createSyntheticSetup was not found in browser-check.mjs.",
+  );
+  const setupSource = browserRunner.slice(setupStart, setupEnd);
+  const setupReturnStart = setupSource.indexOf("  return {\n    admin: {");
+  assert.ok(
+    setupReturnStart >= 0,
+    "The createSyntheticSetup account return object was not found.",
+  );
+  const setupAccountKeys = [
+    ...setupSource
+      .slice(setupReturnStart)
+      .matchAll(/^    (\w+): \{[ \t\n]*username:/gmu),
+  ].map((match) => match[1]);
+  assert.deepEqual(setupAccountKeys, [
+    "admin",
+    "pilot",
+    "viewer",
+    "guideAdmin",
+    "disposable",
+  ]);
+  const captureStart = browserRunner.indexOf(
+    "const capture = (name, identity, { namedControl } = {}) => {",
+  );
+  const captureEnd = browserRunner.indexOf(
+    "\n  const waitHeading =",
+    captureStart,
+  );
+  assert.ok(
+    captureStart >= 0 && captureEnd > captureStart,
+    "The scenario-level capture helper was not found in browser-check.mjs.",
+  );
+  const captureSource = browserRunner.slice(captureStart, captureEnd);
+  const allowlistMatch = captureSource.match(
+    /syntheticUsernames:\s*\[([\s\S]*?)\]/u,
+  );
+  assert.ok(
+    allowlistMatch,
+    "The scenario-level capture allowlist was not found in browser-check.mjs.",
+  );
+  const allowlist = [
+    ...allowlistMatch[1].matchAll(/setup\.([A-Za-z0-9_]+)\.username/gu),
+  ].map((match) => `setup.${match[1]}.username`);
+  assert.deepEqual(
+    [...allowlist].sort(),
+    setupAccountKeys.map((key) => `setup.${key}.username`).sort(),
+    "The scenario-level capture allowlist must include every synthetic setup account.",
   );
 });
 
