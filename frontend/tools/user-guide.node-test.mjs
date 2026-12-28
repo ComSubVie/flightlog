@@ -1570,6 +1570,40 @@ test("ADMIN fixed-dialog and PILOT/VIEWER discontiguous-region captures keep det
     },
     "pilot-maintenance-form must compose the detail heading and maintenance form under safe privacy scope.",
   );
+  // viewer-battery-record-desktop composes its heading, detail grid, health
+  // charts, and charge list as discontiguous safe-scope tiles so each tile fits
+  // the viewport. This metadata assertion must fail against the pre-fix
+  // four-element crop union definition.
+  const viewerBatteryRecord = CAPTURE_INVENTORY.find(
+    (capture) => capture.name === "viewer-battery-record-desktop",
+  );
+  assert.ok(
+    viewerBatteryRecord,
+    "viewer-battery-record-desktop must remain in the capture inventory.",
+  );
+  assert.deepEqual(
+    {
+      scope: viewerBatteryRecord.scope,
+      target: viewerBatteryRecord.target,
+      crop: viewerBatteryRecord.crop,
+      documentRegionCapture: viewerBatteryRecord.documentRegionCapture,
+      role: viewerBatteryRecord.role,
+      route: viewerBatteryRecord.route,
+      scenario: viewerBatteryRecord.scenario,
+      guides: viewerBatteryRecord.guides,
+    },
+    {
+      scope: "safe",
+      target: ".charge-list",
+      crop: [".detail-heading", ".detail-grid", ".battery-detail-health", ".charge-list"],
+      documentRegionCapture: true,
+      role: "VIEWER",
+      route: "/batteries/:id",
+      scenario: "permitted charged battery record",
+      guides: ["viewer"],
+    },
+    "viewer-battery-record-desktop must compose its task regions as discontiguous safe-scope tiles.",
+  );
   const pilotMaintenanceCaptureCall =
     'capture("pilot-maintenance-form", setup.guideModelName)';
   const pilotCommentAssignment =
@@ -2067,6 +2101,10 @@ viewer-battery-record-desktop|VIEWER|/batteries/:id|permitted charged battery re
       ],
     ],
     ["viewer-comment-form", [".comment-form"]],
+    [
+      "viewer-battery-record-desktop",
+      [".detail-heading", ".detail-grid", ".battery-detail-health", ".charge-list"],
+    ],
   ]);
   for (const [name, crop] of privacyCrops) {
     const [capture] = CAPTURE_INVENTORY.filter((item) => item.name === name);
