@@ -12,6 +12,9 @@ Use these documents to learn about the system and its role guides:
 - [Administrator guide](docs/user-guide-content/admin.md)
 - [Pilot guide](docs/user-guide-content/pilot.md)
 - [Viewer guide](docs/user-guide-content/viewer.md)
+- [Backend setup](backend/README.md)
+- [Frontend setup](frontend/README.md)
+- [Tools](tools/README.md)
 
 ## Build, test and run
 
