@@ -108,15 +108,15 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Dev-T45](tickets/done/Dev-T45.md) | done | Link orphaned authored documentation from the repository index | 2026-12-20 | 6065158 |
 | [Dev-T46](tickets/done/Dev-T46.md) | done | Add navigation structure to dense battery-health requirement blocks | 2026-12-20 | 7642009 |
 | [Dev-T47](tickets/done/Dev-T47.md) | done | Convert Markdown flight logs to flight-import CSV and summaries | 2026-12-22 | 19034785 |
-| [Dev-T48](tickets/done/Dev-T48.md) | done | Reconcile the frontend feature-layout guidance with the statistics feature | 2026-12-28 |  |
-| [Dev-T49](tickets/done/Dev-T49.md) | done | Move source line numbers out of link destinations in three learning topics | 2026-12-28 |  |
-| [Dev-T50](tickets/done/Dev-T50.md) | done | Link the component README files from the documentation index | 2026-12-28 |  |
-| [Dev-T51](tickets/done/Dev-T51.md) | done | Split dense requirement blocks in specifications for navigation | 2026-12-28 |  |
-| [Dev-T52](tickets/done/Dev-T52.md) | done | Include the synthetic disposable setup account in guide capture account allowlists | 2026-12-28 |  |
-| [Dev-T53](tickets/done/Dev-T53.md) | done | Restore the PILOT maintenance form guide capture identity and viewer comment prerequisite | 2026-12-28 |  |
-| [Dev-T54](tickets/done/Dev-T54.md) | done | Fit the PILOT battery record guide capture within the viewport | 2026-12-28 |  |
-| [Dev-T55](tickets/done/Dev-T55.md) | done | Restore the ADMIN JSON merge preview guide capture identity | 2026-12-28 |  |
-| [Dev-T56](tickets/done/Dev-T56.md) | done | Fit the VIEWER battery record guide capture within the viewport | 2026-12-28 |  |
+| [Dev-T48](tickets/done/Dev-T48.md) | done | Reconcile the frontend feature-layout guidance with the statistics feature | 2026-12-28 | 6638743 |
+| [Dev-T49](tickets/done/Dev-T49.md) | done | Move source line numbers out of link destinations in three learning topics | 2026-12-28 | 12207686 |
+| [Dev-T50](tickets/done/Dev-T50.md) | done | Link the component README files from the documentation index | 2026-12-28 | 5604391 |
+| [Dev-T51](tickets/done/Dev-T51.md) | done | Split dense requirement blocks in specifications for navigation | 2026-12-28 | 14704399 |
+| [Dev-T52](tickets/done/Dev-T52.md) | done | Include the synthetic disposable setup account in guide capture account allowlists | 2026-12-28 | 12874138 |
+| [Dev-T53](tickets/done/Dev-T53.md) | done | Restore the PILOT maintenance form guide capture identity and viewer comment prerequisite | 2026-12-28 | 20137096 |
+| [Dev-T54](tickets/done/Dev-T54.md) | done | Fit the PILOT battery record guide capture within the viewport | 2026-12-28 | 12123206 |
+| [Dev-T55](tickets/done/Dev-T55.md) | done | Restore the ADMIN JSON merge preview guide capture identity | 2026-12-28 | 14349569 |
+| [Dev-T56](tickets/done/Dev-T56.md) | done | Fit the VIEWER battery record guide capture within the viewport | 2026-12-28 | 10745784 |
 
 ### Features
 
@@ -266,8 +266,8 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 | Group         | Recorded tickets | Tokens     |
 | ------------- | ---------------- | ---------- |
 | Bugs          | 14               | 219833057  |
-| Development   | 18               | 315310589  |
+| Development   | 27               | 424695601  |
 | Features      | 23               | 1645973974 |
 | Optimizations | 3                | 52345683   |
 | Agents        | 31               | 491240229  |
-| Total         | 89               | 2724703532 |
+| Total         | 98               | 2834088544 |

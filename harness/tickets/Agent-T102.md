@@ -1,7 +1,5 @@
 # Agent-T102. Reconcile role-core word counts with recorded targets and the item 3 measurements
 
-Draft from Compliance-05-20261227-2157: needs Ticket Author refinement before implementation
-
 When writing or editing human-written prose, follow the shared Simple English rule in `CLAUDE.md`.
 
 ## Execution profile
@@ -10,15 +8,7 @@ When writing or editing human-written prose, follow the shared Simple English ru
 {
   "lane": "full",
   "changeClass": "standard",
-  "paths": [
-    "harness/roles/orchestrator.md",
-    "harness/roles/evaluator.md",
-    "harness/roles/implementor.md",
-    "harness/roles/procedures/orchestrator/tool-run.md",
-    "harness/roles/procedures/evaluator/tool-run.md",
-    "harness/roles/procedures/implementor/tool-run.md",
-    "harness/token-usage-backlog.md"
-  ],
+  "paths": ["harness/token-usage-backlog.md"],
   "checks": [
     {
       "cwd": ".",
@@ -27,6 +17,19 @@ When writing or editing human-written prose, follow the shared Simple English ru
     {
       "cwd": ".",
       "argv": ["java", "harness/gates/preflight.java", "--self-test"]
+    },
+    {
+      "cwd": ".",
+      "argv": [
+        "wc",
+        "-w",
+        "harness/roles/orchestrator.md",
+        "harness/roles/procedures/orchestrator/tool-run.md",
+        "harness/roles/evaluator.md",
+        "harness/roles/procedures/evaluator/tool-run.md",
+        "harness/roles/implementor.md",
+        "harness/roles/procedures/implementor/tool-run.md"
+      ]
     }
   ]
 }
@@ -34,7 +37,7 @@ When writing or editing human-written prose, follow the shared Simple English ru
 
 ## Intent
 
-Item 3 of `harness/token-usage-backlog.md` records post-implementation `wc -w` measurements and targets for the Orchestrator, Evaluator, and Implementor cores and their core-plus-`tool-run.md` totals. The recorded values no longer match the current role files. Three target checks now fail: Orchestrator core plus `tool-run.md`, Evaluator core, and Implementor core and core plus `tool-run.md`. This ticket records the competing statements and the decision the owner must make before implementation.
+Item 3 of `harness/token-usage-backlog.md` records post-implementation `wc -w` measurements and targets for the Orchestrator, Evaluator, and Implementor cores and their core-plus-`tool-run.md` totals. The recorded values no longer match the current role files. Four target checks now fail: Orchestrator core plus `tool-run.md`, Evaluator core, Implementor core, and Implementor core plus `tool-run.md`. On 2026-12-28 the owner chose Option B: approve updated word targets and record fresh measurements, rather than tightening the role contracts.
 
 ### Source
 
@@ -42,12 +45,12 @@ Source: Run `Compliance-05-20261227-2157`, report `## Findings` entry 1, at revi
 
 ## Scope and contract
 
-- Competing statements: item 3 records 6,703 and 8,492 for Orchestrator, 3,384 and 3,737 for Evaluator, and 3,377 and 4,000 for Implementor against targets of 7,200 and 8,500, 3,400 and 4,000, and 3,400 and 4,000. The current `wc -w` values are 6,752 and 8,629, 3,483 and 3,904, and 3,588 and 4,279. The Orchestrator core-plus-`tool-run.md` total, the Evaluator core, the Implementor core, and the Implementor core-plus-`tool-run.md` total exceed their recorded targets.
-- Required owner decision: choose either meaning-preserving tightening of the role contracts to meet the recorded targets, or an owner-approved change to the recorded word targets. Do not prescribe or implement an answer before the owner records the choice in this ticket.
-- If the owner chooses tightening, keep every rule's meaning. Do not drop, weaken, or move a shared rule to a procedure to meet a target. Confirm the core and every selected procedure still agree, and keep every affected paragraph opening, quoted phrase, limiting word, and verification step.
-- After the chosen repair, update item 3 in both `Remaining original recommendations` and `Concrete gaps and safety conditions` in `harness/token-usage-backlog.md` with fresh `wc -w` measurements. Preserve the existing measurement history and the owner decision that the Archiver, Learner, and Lightweight contracts stay unsplit. Keep unrelated rows and sections unchanged.
-- Do not change the target values without the recorded owner decision.
-- Prerequisites: The owner decision between tightening to the recorded targets and approving new word targets.
+- Competing statements: item 3 records 6,703 and 8,492 for Orchestrator, 3,384 and 3,737 for Evaluator, and 3,377 and 4,000 for Implementor against targets of 7,200 and 8,500, 3,400 and 4,000, and 3,400 and 4,000. At authoring HEAD `3f7dc70087372469860a59e914e2aaceb04079d2` on 2026-12-28, `wc -w` returned 6,752 for `harness/roles/orchestrator.md` and 1,928 for `harness/roles/procedures/orchestrator/tool-run.md` (total 8,680), 3,538 for `harness/roles/evaluator.md` and 433 for `harness/roles/procedures/evaluator/tool-run.md` (total 3,971), and 3,644 for `harness/roles/implementor.md` and 691 for `harness/roles/procedures/implementor/tool-run.md` (total 4,335). In the current working tree after pending lesson edits, the same measurements are Orchestrator core 6,917 and total 9,024, Evaluator core 3,538 and total 3,971, and Implementor core 3,644 and total 4,384. These are authoring-time snapshots only, not current acceptance facts; the Implementor must measure fresh at the ticket branch baseline before updating item 3.
+- Owner decision recorded on 2026-12-28: Option B. Approve these updated targets: Orchestrator core 7,200 and core plus `tool-run.md` 9,100; Evaluator core 3,600 and core plus `tool-run.md` 4,000; Implementor core 3,700 and core plus `tool-run.md` 4,450.
+- Do not tighten, edit, or move rules in the role cores or their `tool-run.md` procedures. Keep every role contract and procedure unchanged, and update only the item 3 measurements and targets in the two named rows of `harness/token-usage-backlog.md`.
+- If the fresh ticket-branch baseline measurement exceeds any owner-approved target, stop for owner disposition instead of editing the role contracts or changing the approved targets. Record any difference between the fresh baseline and the authoring snapshots in the handoff and verdict.
+- Update item 3 in both `Remaining original recommendations` and `Concrete gaps and safety conditions` in `harness/token-usage-backlog.md` with the fresh `wc -w` measurements and the owner-approved targets above. Preserve the existing measurement history and the owner decision that the Archiver, Learner, and Lightweight contracts stay unsplit. Keep unrelated rows and sections unchanged.
+- Prerequisites: None; the owner decision and exact approved target values are recorded above.
 
 ### Lesson provenance
 
@@ -67,12 +70,6 @@ Additional Orchestrator-closeout-only paths:
 
 Additional implementation paths:
 
-- `harness/roles/orchestrator.md`
-- `harness/roles/evaluator.md`
-- `harness/roles/implementor.md`
-- `harness/roles/procedures/orchestrator/tool-run.md`
-- `harness/roles/procedures/evaluator/tool-run.md`
-- `harness/roles/procedures/implementor/tool-run.md`
 - `harness/token-usage-backlog.md`
 
 Every path is an exact declarable path in `harness/gates/commit-scope.java`; no gate extension is needed.
@@ -83,15 +80,15 @@ For full execution, the Evaluator reruns the applicable checks.
 
 Durable automated tests:
 
-- None; this ticket changes role-contract documentation and a tracking note only, with no application behavior change.
+- None; this ticket changes only the tracking note in `harness/token-usage-backlog.md` and has no application behavior change.
 
 Standard project checks:
 
-- Documentation-only or harness-only change: no backend or frontend application build or test applies.
-- Harness change: from the repository root, run `java harness/gates/commit-scope.java --self-test` and `java harness/gates/preflight.java --self-test`; each must exit 0.
-- Measurement check: run `wc -w` on `harness/roles/orchestrator.md`, `harness/roles/procedures/orchestrator/tool-run.md`, `harness/roles/evaluator.md`, `harness/roles/procedures/evaluator/tool-run.md`, `harness/roles/implementor.md`, and `harness/roles/procedures/implementor/tool-run.md`. Compare the six values and three totals with the recorded targets and with both item 3 rows in `harness/token-usage-backlog.md`. Confirm the final values match the recorded measurements, every target is met or the owner-approved target change is recorded, and unrelated backlog rows and sections are unchanged.
-- Rule review if tightening is chosen: compare each changed paragraph with the baseline for removed or reworded limiting words such as `explicitly`, `exactly`, `only`, `before`, `until`, and `still`, every verification step, every quoted phrase, and every paragraph opening named in the ticket.
-- Before committing Markdown, confirm `frontend/node_modules/.bin/prettier` is available, run `make -o install format-markdown FILES="<exact repo-relative Markdown paths in the commit>"` from the repository root, review the exact changed-file list, and run `git diff --check` and `git diff --cached --check`.
+- Documentation-only change: no backend or frontend application build or test applies. The role contracts and procedures stay unchanged.
+- Harness checks: from the repository root, run `java harness/gates/commit-scope.java --self-test` and `java harness/gates/preflight.java --self-test`; each must exit 0. These commands are in the execution profile `checks`, which also retains `wc -w` output.
+- Measurement check: run `wc -w` on `harness/roles/orchestrator.md`, `harness/roles/procedures/orchestrator/tool-run.md`, `harness/roles/evaluator.md`, `harness/roles/procedures/evaluator/tool-run.md`, `harness/roles/implementor.md`, and `harness/roles/procedures/implementor/tool-run.md`. Compare the six values and three totals with the approved targets and with both item 3 rows in `harness/token-usage-backlog.md`. Confirm the final values match the measurements recorded in item 3, every approved target is met, and unrelated backlog rows and sections are unchanged. Record any difference between the fresh branch-baseline values and the authoring snapshots.
+- Confirm the implementation commit changes only `harness/token-usage-backlog.md` using pinned commit endpoints: `git diff --name-only <baseline>..<implementation-commit>`; do not use the bare worktree `git diff --name-only`.
+- Markdown change: confirm the repository-local `frontend/node_modules/.bin/prettier` is available. The tool-managed check runs one automatic formatting command per check attempt: `format-markdown` in write mode for an uncommitted Markdown change before the commit, or `format-markdown-check` in read-only mode on a committed tree. Require the applicable formatting log from each check attempt to exit 0 and do not require both logs in one attempt. Run `git diff --check` and `git diff --cached --check`; both must pass.
 
 ## One-time manual verification
 
@@ -99,10 +96,9 @@ None. The owner decision is recorded in this ticket, and the measurement and dif
 
 ## Acceptance criteria
 
-- The owner decision between tightening to the recorded targets and approving new word targets is recorded in this ticket before implementation starts.
-- `wc -w` values for the three cores and their `tool-run.md` procedures match the recorded item 3 values in both backlog rows, and every recorded target check is met or covered by the recorded owner-approved target change.
-- No rule is dropped, weakened, or moved to a procedure to meet a target, and each core and its selected procedures agree.
-- Only the declared paths change, the gate self-tests and Markdown checks pass, and behavior outside the declared scope remains unchanged.
+- The owner decision Option B and its exact approved targets are recorded in this ticket: Orchestrator core 7,200 and total 9,100; Evaluator core 3,600 and total 4,000; Implementor core 3,700 and total 4,450.
+- The Implementor measures fresh at the ticket branch baseline and records any difference from the authoring snapshots. Final `wc -w` values for the three cores and their `tool-run.md` procedures match the values recorded in both item 3 backlog rows, and every approved target is met.
+- All role cores, procedures, rules, and other backlog rows remain unchanged. Only `harness/token-usage-backlog.md` changes, the gate self-tests and Markdown checks pass, and behavior outside the declared scope remains unchanged.
 
 ## Optional: Specification changes
 

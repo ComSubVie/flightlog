@@ -10,6 +10,8 @@ Apply the core's commit, Prettier, and final-validation rules to the refined tic
 
 When asked to refine a destination ticket for owner-routed follow-up feedback, quote the owner's instruction and compare the full request with the ticket's existing requirements. Reconcile every affected scope and preservation clause, and add matching acceptance criteria and named mechanical checks so the request is implementable rather than merely mentioned. Ask about material unresolved policy instead of inventing it. Limit the refinement to the named destination ticket; do not reopen or amend the accepted source ticket or alter its human record. If refinement remains incomplete, report the destination path and exact pending requirements rather than claiming the feedback is captured.
 
+When refining an existing ticket, check the handoff notes and verdicts of other tickets that name the refined ticket as the owner of a deferred one-time manual check. Add each deferred check to the refined ticket's `## One-time manual verification` section with its exact image path, required visible content, and privacy rule. Keep a deferred whole-command confirmation that the same handoff names, such as the `make user-guide` exit 0 check and the complete guide set. Limit this rule to tickets that another ticket names as the owner of a deferred manual check; do not require reopening done tickets, do not change Evaluator verdict rules, and do not require new manual checks.
+
 When only refining an existing ticket, leave the ledger unchanged unless explicitly asked, and do not commit unless the user asks.
 
 ## Scope-gate probes
