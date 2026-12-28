@@ -110,7 +110,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Dev-T47](tickets/done/Dev-T47.md) | done | Convert Markdown flight logs to flight-import CSV and summaries | 2026-12-22 | 19034785 |
 | [Dev-T48](tickets/Dev-T48.md) | to-do | Reconcile the frontend feature-layout guidance with the statistics feature |  |  |
 | [Dev-T49](tickets/Dev-T49.md) | to-do | Move source line numbers out of link destinations in three learning topics |  |  |
-| [Dev-T50](tickets/Dev-T50.md) | to-do | Link the component README files from the documentation index |  |  |
+| [Dev-T50](tickets/done/Dev-T50.md) | done | Link the component README files from the documentation index | 2026-12-28 |  |
 | [Dev-T51](tickets/Dev-T51.md) | to-do | Split dense requirement blocks in specifications for navigation |  |  |
 | [Dev-T52](tickets/done/Dev-T52.md) | done | Include the synthetic disposable setup account in guide capture account allowlists | 2026-12-28 |  |
 | [Dev-T53](tickets/done/Dev-T53.md) | done | Restore the PILOT maintenance form guide capture identity and viewer comment prerequisite | 2026-12-28 |  |
