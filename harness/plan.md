@@ -242,7 +242,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Agent-T99](tickets/done/Agent-T99.md) | done | Harden bounded audit command evidence and exclusion rules | 2026-12-21 | 10692235 |
 | [Agent-T100](tickets/done/Agent-T100.md) | done | Align recurring Compliance check definitions and follow-up repair rules | 2026-12-21 | 23189360 |
 | [Agent-T101](tickets/done/Agent-T101.md) | done | Separate declaration-only corrections from technical rejection | 2026-12-22 | 19814809 |
-| [Agent-T102](tickets/Agent-T102.md) | to-do | Reconcile role-core word counts with recorded targets and the item 3 measurements |  |  |
+| [Agent-T102](tickets/done/Agent-T102.md) | done | Reconcile role-core word counts with recorded targets and the item 3 measurements | 2026-12-28 |  |
 
 Use the [Ticket Author role](roles/ticket-author.md) to create or refine one bounded ticket. Use the [Orchestrator role](roles/orchestrator.md) to run implementation and evaluation.
 
