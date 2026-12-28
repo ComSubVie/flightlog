@@ -116,7 +116,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Dev-T53](tickets/Dev-T53.md) | awaiting-human | Restore the PILOT maintenance form guide capture identity and viewer comment prerequisite |  |  |
 | [Dev-T54](tickets/Dev-T54.md) | to-do | Fit the PILOT battery record guide capture within the viewport |  |  |
 | [Dev-T55](tickets/Dev-T55.md) | to-do | Restore the ADMIN JSON merge preview guide capture identity |  |  |
-| [Dev-T56](tickets/Dev-T56.md) | to-do | Fit the VIEWER battery record guide capture within the viewport |  |  |
+| [Dev-T56](tickets/done/Dev-T56.md) | done | Fit the VIEWER battery record guide capture within the viewport | 2026-12-28 |  |
 
 ### Features
 
