@@ -56,6 +56,8 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Bug-T28](tickets/done/Bug-T28.md) | done | Deduplicate and group flight-import association mismatches in the combined message | 2026-12-24 | 9932899 |
 | [Bug-T29](tickets/done/Bug-T29.md) | done | Align chart typography with the surrounding text | 2026-12-25 | 31059230 |
 | [Bug-T30](tickets/done/Bug-T30.md) | done | Align model detail activity charts with pilot detail charts | 2026-12-25 | 13747191 |
+| [Bug-T31](tickets/Bug-T31.md) | to-do | Let the reverse proxy accept the documented 64 MiB transfer files |  |  |
+| [Bug-T32](tickets/Bug-T32.md) | to-do | Update the stale battery-import override assertion in the user-guide node test |  |  |
 
 ### Development
 
@@ -117,6 +119,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Dev-T54](tickets/done/Dev-T54.md) | done | Fit the PILOT battery record guide capture within the viewport | 2026-12-28 | 12123206 |
 | [Dev-T55](tickets/done/Dev-T55.md) | done | Restore the ADMIN JSON merge preview guide capture identity | 2026-12-28 | 14349569 |
 | [Dev-T56](tickets/done/Dev-T56.md) | done | Fit the VIEWER battery record guide capture within the viewport | 2026-12-28 | 10745784 |
+| [Dev-T57](tickets/Dev-T57.md) | to-do | Document the English-locale user-guide command and host-locale rendering |  |  |
 
 ### Features
 
@@ -254,12 +257,12 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 
 | Check | Cadence | Last run | Result | Run | Description |
 | --- | --- | --- | --- | --- | --- |
-| [Compliance-01](checks/Compliance-01.md) | Monthly and after SPEC or developer-guide changes | 2026-12-27T21:11:11+0100 | findings: 1 fixed, 1 decision needed (ticketed Dev-T48) | Compliance-01-20261227-2111 | Specification and guideline consistency |
-| [Compliance-02](checks/Compliance-02.md) | After API changes and at least monthly | 2026-12-27T21:19:12+0100 | clean | Compliance-02-20261227-2119 | OpenAPI contract and generated-type compliance |
-| [Compliance-03](checks/Compliance-03.md) | After any agent, gate, ticket-template, or plan-workflow change and at least monthly | 2026-12-27T21:35:18+0100 | clean | Compliance-03-20261227-2135 | Agent role and harness consistency |
-| [Compliance-04](checks/Compliance-04.md) | Weekly and after documentation moves or renames | 2026-12-27T21:49:10+0100 | findings: 1 ticketed (Dev-T49) | Compliance-04-20261227-2149 | Markdown links and formatting |
-| [Compliance-05](checks/Compliance-05.md) | Quarterly and before each planning session | 2026-12-27T21:57:30+0100 | findings: 1 fixed, 2 ticketed (Dev-T50, Dev-T51), 1 decision needed (ticketed Agent-T102), 1 duplicate (Dev-T48) | Compliance-05-20261227-2157 | Authored documentation health and staleness |
-| [Compliance-07](checks/Compliance-07.md) | After Dev-T2 is accepted, after guide-generator changes, and before releases that include guide changes | 2026-12-27T22:11:47+0100 | findings: 4 ticketed (Dev-T52, Dev-T53, Dev-T54, Dev-T55) | Compliance-07-20261227-2211 | Generated user-guide completeness, accuracy, and privacy |
+| [Compliance-01](checks/Compliance-01.md) | Monthly and after SPEC or developer-guide changes | 2026-12-28T22:30:07+0100 | findings: 1 ticketed (Bug-T31) | Compliance-01-20261228-2230 | Specification and guideline consistency |
+| [Compliance-02](checks/Compliance-02.md) | After API changes and at least monthly | 2026-12-28T22:41:28+0100 | clean | Compliance-02-20261228-2241 | OpenAPI contract and generated-type compliance |
+| [Compliance-03](checks/Compliance-03.md) | After any agent, gate, ticket-template, or plan-workflow change and at least monthly | 2026-12-28T22:48:23+0100 | findings: 1 fixed | Compliance-03-20261228-2248 | Agent role and harness consistency |
+| [Compliance-04](checks/Compliance-04.md) | Weekly and after documentation moves or renames | 2026-12-28T22:58:55+0100 | clean | Compliance-04-20261228-2258 | Markdown links and formatting |
+| [Compliance-05](checks/Compliance-05.md) | Quarterly and before each planning session | 2026-12-28T23:06:11+0100 | findings: 1 fixed, 1 duplicate (Bug-T31) | Compliance-05-20261228-2306 | Authored documentation health and staleness |
+| [Compliance-07](checks/Compliance-07.md) | After Dev-T2 is accepted, after guide-generator changes, and before releases that include guide changes | 2026-12-28T23:15:04+0100 | findings: 2 ticketed (Bug-T32, Dev-T57) | Compliance-07-20261228-2315 | Generated user-guide completeness, accuracy, and privacy |
 
 ## Ticket token usage
 
