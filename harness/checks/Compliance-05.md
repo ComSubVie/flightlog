@@ -22,7 +22,7 @@ Project documentation can become stale, orphaned, contradictory, or detached fro
 5. Orphaned authored Markdown, ticket specifications, and compliance definitions that are not discoverable from `README.md`, `harness/plan.md`, or an in-scope document that serves as an index.
 6. Duplicated rules with unclear ownership or contradictory statements across specifications, developer guides, harness roles, templates, and checks.
 7. Agent roles and templates that cite commands, gates, paths, or status terms that no longer exist or no longer match the implemented workflow.
-8. Authored documents whose length or structure makes important requirements difficult to find; report the concrete navigation or maintenance risk rather than size alone.
+8. Authored documents whose length or structure makes important requirements difficult to find; report the concrete navigation or maintenance risk rather than size alone. The scan covers every in-scope authored Markdown file from the bounded discovery list, not only the primary documents, and the report gives the measured source-line length and the rule groups mixed in each reported block.
 
 ## Finding and fix rules
 
@@ -37,6 +37,7 @@ Project documentation can become stale, orphaned, contradictory, or detached fro
 - To check whether a path cited in an inspected document exists in the tracked tree or history, query only the exact cited path: `git ls-files -- '<exact path>'`, `git log --all -- '<exact path>'`, and `test -e '<exact path>'`. Do not pipe an unfiltered `git ls-files` to `grep`, and do not use a name pattern in `git log --all`.
 - Do not use unbounded content, inventory, diff, or filesystem commands that can traverse `docs/user-guide/` or archived run evidence. Record any excluded or unverified scope explicitly.
 - Verify every reported feature, command, status, or link against its owning source. Documentation inspection alone does not establish runtime behavior.
+- Record the bounded command and its complete result for the topic 8 scan.
 - Do not run a user-guide generation command.
 
 ## Report requirements

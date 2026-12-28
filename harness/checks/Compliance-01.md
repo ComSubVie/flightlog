@@ -22,13 +22,13 @@ The shared product specification owns common behavior; backend and frontend SPEC
 4. Model type/image and airfield coordinate behavior across all three SPEC files.
 5. Backend and frontend verification, API generation, and generated-file tracking instructions against the actual build scripts.
 6. Consistency within each document, including duplicate or outdated rules.
-   - Compare feature and package layouts explicitly named in the developer guides with the matching source-tree directories. Limit this check to layouts the guides prescribe, and do not direct the Auditor to choose whether code or guidance should change.
+   - Compare feature and package layouts explicitly named in the developer guides with the matching source-tree directories. Limit this check to layouts the guides prescribe. When a guide's layout list omits a source directory that implements a user-facing page, route, or endpoint defined by an approved SPEC file, treat the omission as a stale documentation list and let the Auditor add the missing directory name to the guide list under the stale path list repair. Do not direct the Auditor to choose whether code or guidance should change for every other layout mismatch, such as a guide that names directories absent from the tree or an extra directory with no approved-SPEC page or endpoint. Do not direct the Auditor to move or rename application code.
 7. Architecture views and their text against current source and runtime configuration, including system boundaries, roles, running parts, data stores, internal components, and external interactions. Check Mermaid diagram content as well as prose, and distinguish direct browser requests and user-initiated links from server-side integrations.
 
 ## Finding and fix rules
 
 - A finding is a contradiction between approved documents or a statement falsified by a bounded, reproducible repository fact.
-- Fix only a trivial typo or a stale command, path, script name, or example confirmed by the owning manifest or the repository tree. Contradictory behavior or uncertain product policy requires a ticket or a decision-needed report; do not choose a policy.
+- Fix only a trivial typo or a stale command, path, script name, example, count, name, or documented dependency, tool, or format version confirmed by the owning manifest, build file, runtime configuration, or the repository tree; repair only a value with one correct form in the owning manifest or source. Contradictory behavior or uncertain product policy requires a ticket or a decision-needed report; do not choose a policy.
 
 ## Commands and verification
 

@@ -1,7 +1,5 @@
 # Dev-T52. Include the synthetic disposable setup account in guide capture account allowlists
 
-Draft from Compliance-07-20261227-2211: needs Ticket Author refinement before implementation
-
 When writing or editing human-written prose, follow the shared Simple English rule in `CLAUDE.md`.
 
 ## Execution profile
@@ -28,11 +26,11 @@ Source: Run `Compliance-07-20261227-2211`, report `## Findings` entry 1, at revi
 
 ## Scope and contract
 
-- Include every synthetic account created by `createSyntheticSetup` in the scenario-level capture allowlist, including the disposable account, so legitimate synthetic accounts pass while any other account identity is still rejected.
-- Keep the existing privacy rejection for unknown, non-synthetic, credential, and forbidden identity text unchanged.
-- Do not edit application code, the privacy guard behavior, or the capture inventory names and routes.
-- Do not change guide content in `docs/user-guide-content/` for this repair.
-- Prerequisites: None.
+- In `frontend/tools/browser-check.mjs`, make the scenario-level `capture` helper pass the complete synthetic account set to `captureGuideState`: the configured bootstrap administrator and every account created by `createSyntheticSetup`, namely `setup.pilot.username`, `setup.viewer.username`, `setup.guideAdmin.username`, and `setup.disposable.username`. The complete set must include the disposable `flightlog-check-<nonce>-delete-user` account.
+- Keep the existing synthetic-account assertion behavior: a complete `/users` capture accepts exactly the isolated synthetic set, while any unknown, non-synthetic, credential, or forbidden identity is still rejected. Do not weaken or bypass the privacy guards.
+- Do not change account creation in `createSyntheticSetup`, `CAPTURE_INVENTORY`, `GUIDE_CAPTURE_MAP`, capture names, routes, crops, or `docs/user-guide-content/`. Do not edit application code or tests outside the declared paths.
+- Dev-T52 shares `frontend/tools/browser-check.mjs` and `frontend/tools/user-guide.node-test.mjs` with open Dev-T53, Dev-T54, and Dev-T55. Implement this ticket before or after that cluster without overlapping uncommitted edits. Until those three tickets are resolved, `make user-guide` can still fail on their separately ticketed scenarios; this ticket's acceptance covers the two ADMIN `/users` scenarios and not a complete guide-set replacement.
+- Prerequisites: None for the allowlist repair. A local `.env` bootstrap administrator configuration and local Chrome are needed for the `make user-guide` integration check, as documented in `README.md`.
 
 ### Lesson provenance
 
@@ -63,21 +61,28 @@ For full execution, the Evaluator reruns the applicable checks.
 
 Durable automated tests:
 
-- Add a `frontend/tools/user-guide.node-test.mjs` test that passes the actual synthetic setup account set, including the disposable account, through the capture account assertion, and a negative case that still rejects an account outside that set with the current error message.
-- Run `cd frontend && node --test tools/user-guide.node-test.mjs`; all tests must pass.
-- Run `FLIGHTLOG_BROWSER_EVIDENCE_DIR=<fresh access-controlled directory> make user-guide` from the repository root with the local bootstrap admin configuration; `ADMIN: change account role` and `ADMIN: assign pilot manager` must pass and the two `/users` captures must be created.
-- Before committing Markdown, confirm `frontend/node_modules/.bin/prettier` is available, run `make -o install format-markdown FILES="<exact changed Markdown paths>"` from the repository root, review the changed files, and run `git diff --check` and `git diff --cached --check`.
+- Update the existing `full application captures allow only isolated synthetic accounts and exclude private data` test in `frontend/tools/user-guide.node-test.mjs` so its synthetic account set includes the bootstrap administrator and all four `createSyntheticSetup` accounts, including the guide-admin and disposable accounts (`flightlog-check-abc-role-user` and `flightlog-check-abc-delete-user`). Assert that a complete `/users` account list with that set passes `assertSyntheticApplicationAccounts`, while keeping the existing negative cases for an unknown account, an unverified bootstrap account, and an incomplete account list.
+- Add a regression assertion in `frontend/tools/user-guide.node-test.mjs` that fails when the scenario-level `capture` allowlist in `frontend/tools/browser-check.mjs` omits `setup.disposable.username` or any other synthetic account from `createSyntheticSetup`. The assertion must fail against the pre-fix four-account allowlist.
+- From `frontend/`, run `node --test tools/user-guide.node-test.mjs`; all tests must pass.
+
+Standard project checks:
+
+- Frontend change: from `frontend/`, run `npm run typecheck`, `npm test`, and `npm run build`; all must pass. `npm test` includes `tools/user-guide.node-test.mjs`.
+- Guide-generation integration check: from the repository root, run `make user-guide` with no prestarted services and the local `.env` bootstrap administrator configuration. Confirm the output reports `ADMIN: change account role: PASS` and `ADMIN: assign pilot manager: PASS` and reports no `unexpected or non-synthetic account identity` error for either scenario. While Dev-T53, Dev-T54, or Dev-T55 remains open, the command can still exit nonzero on their separately ticketed scenarios and leave `docs/user-guide/` unchanged; record those failures separately and do not attribute them to this ticket. `make user-guide` is not listed in `Execution profile.checks` while those related tickets remain open because it can still exit nonzero for their scenarios; the automatic frontend test run covers the new node regression. After those tickets are resolved, rerun `make user-guide` and confirm it exits 0 and produces the complete guide set. Do not stage or commit `docs/user-guide/`.
+- If retained browser diagnostics are needed, use `FLIGHTLOG_BROWSER_EVIDENCE_DIR=<fresh access-controlled absolute directory> make user-guide` as documented in `README.md`; that variable is optional and cannot replace the required `make user-guide` run.
+- Confirm only `frontend/tools/browser-check.mjs` and `frontend/tools/user-guide.node-test.mjs` change with `git diff --name-only`. Run `git diff --check` and `git diff --cached --check`. No Markdown files change, so Markdown formatting does not apply.
 
 ## One-time manual verification
 
-Inspect the regenerated `admin-users-access-desktop.png` and `admin-manager-assignments-desktop.png` in a fresh guide run: the synthetic member account rows and the Mara Feldner manager assignment must be readable and must show no real account identity or credentials.
+After Dev-T53, Dev-T54, and Dev-T55 are resolved and `make user-guide` completes, inspect `docs/user-guide/admin-users-access-desktop.png` and `docs/user-guide/admin-manager-assignments-desktop.png`: the synthetic member account rows and Mara Feldner's manager assignment must be readable, and the images must show no real account identity or credentials. These are ignored generated paths, not implementation-commit paths.
 
 ## Acceptance criteria
 
-- `make user-guide` no longer fails the `admin-users-access-desktop` and `admin-manager-assignments-desktop` captures for the synthetic account identity assertion.
-- The capture account assertion still rejects an account identity outside the synthetic setup set.
-- The privacy checks and generated guide content are unchanged except for the repaired captures.
-- Markdown formatting and whitespace checks pass, and the implementation diff changes only the declared paths.
+- The scenario-level capture allowlist includes the configured bootstrap administrator and every account created by `createSyntheticSetup`, including `setup.guideAdmin.username` and `setup.disposable.username`.
+- The updated `frontend/tools/user-guide.node-test.mjs` tests pass, including a regression that fails against the pre-fix four-account allowlist, while still rejecting an account identity outside the synthetic setup set.
+- `make user-guide` reports `ADMIN: change account role: PASS` and `ADMIN: assign pilot manager: PASS` without the synthetic-account identity error. When the related guide-capture tickets are still open, failures limited to their scenarios are recorded separately and are not attributed to this change.
+- Privacy guards, capture inventory and mapping, routes, roles, guide content, and application behavior outside the declared paths remain unchanged.
+- Frontend typecheck, tests, build, and whitespace checks pass, and the implementation diff changes only the declared paths.
 
 ## Optional: Specification changes
 

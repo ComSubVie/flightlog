@@ -12,7 +12,7 @@ Trivial documentation defects include:
 - broken relative links, anchors, and file paths where the target exists under a different name or location you can verify;
 - Markdown formatting (heading levels, list and table syntax, code fence languages, trailing whitespace, and final newlines);
 - a documented command, path, script name, or example that you verified is stale against `frontend/package.json`, `backend/build.gradle`, `Makefile`, or the repository tree;
-- counts or names that you verified against source (for example seeded account names).
+- counts or names that you verified against source (for example seeded account names), and a documented dependency, tool, or format version that you verified against the owning manifest, build file, or runtime configuration; repair only a value with one correct form in the owning manifest or source.
 
 The Auditor may also repair broken relative links and anchors, Markdown formatting (heading, list, table, and fence syntax, trailing whitespace, and final newlines), and verified stale paths or command names in files under `harness/tickets/`, `harness/tickets/done/`, and `harness/roles/`.
 

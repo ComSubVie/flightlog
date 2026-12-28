@@ -86,7 +86,7 @@ test("amendment-evidence-freshness", () => {
 
   fails(
     cli(fx, "closeout", run, oldApproval),
-    /approval must be exactly/,
+    /approval must be exactly.*differing fields: ticketHash \(expected "[0-9a-f]+", received "[0-9a-f]+"\)/,
   );
   assertNoCloseoutArtifacts(fx, run, amendmentCommit);
 
@@ -95,7 +95,7 @@ test("amendment-evidence-freshness", () => {
   });
   fails(
     cli(fx, "closeout", run, wrongHashApproval),
-    /approval must be exactly/,
+    /approval must be exactly.*differing fields: ticketHash \(expected "[0-9a-f]+", received "f{64}"\)/,
   );
   assertNoCloseoutArtifacts(fx, run, amendmentCommit);
 
@@ -105,7 +105,7 @@ test("amendment-evidence-freshness", () => {
   });
   fails(
     cli(fx, "closeout", run, wrongImplementationApproval),
-    /approval must be exactly/,
+    /approval must be exactly.*differing fields: sha \(expected "[0-9a-f]+", received "[0-9a-f]+"\)/,
   );
   assertNoCloseoutArtifacts(fx, run, amendmentCommit);
 

@@ -221,7 +221,10 @@ test("tool-revision-cycle-binding", () => {
       reviewer: "evaluator",
     }),
   );
-  fails(cli(fx, "closeout", run, `${run}/approval.json`), /approval must be exactly/);
+  fails(
+    cli(fx, "closeout", run, `${run}/approval.json`),
+    /approval must be exactly.*differing fields: sha/,
+  );
   const finalApproval = approvalFor(fx, run, finalSha);
   ok(cli(fx, "closeout", run, finalApproval));
 
@@ -462,7 +465,10 @@ test("tool-revision-cycle-record-check", () => {
     verdict: "pass",
     reviewer: "evaluator",
   }));
-  fails(cli(fx, "tool-record-check", run), /approval conflicts/);
+  fails(
+    cli(fx, "tool-record-check", run),
+    /approval conflicts.*differing fields: sha/,
+  );
   write(fx, `${run}/approval.json`, JSON.stringify({
     ticket: "Dev-T1",
     ticketHash: state(fx, run).ticketHash,

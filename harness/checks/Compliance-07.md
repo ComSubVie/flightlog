@@ -18,7 +18,7 @@ Generated user guides must describe the current FlightLog UI accurately, demonst
 3. Capture evidence: screenshots come from the real running application at the claimed route, state, and role; relevant controls and outcomes are visible, readable, and not obscured by loading states, dialogs, or clipping.
 4. Privacy: generated text, screenshots, logs, and links contain no credentials, tokens, private user data, or non-synthetic records; documented examples use safe synthetic values.
 5. Integrity: guide links, image references, headings, and alternative text resolve and correspond to the referenced content; generated output is not hand-edited or tracked.
-6. Reproducibility and failure behavior: the documented command creates complete output from the stated clean local setup, reports failures explicitly, cleans up processes it starts, and does not leave partial output or overwrite a prior valid guide set on failure.
+6. Reproducibility and failure behavior: the documented generation command creates complete output from the stated clean local setup, reports failures explicitly, cleans up processes it starts, and does not leave partial output or overwrite a prior valid guide set on failure. `make user-guide` is the host command and `make user-guide-container` is the Dev-T24 English-locale command; use the container target when the Docker daemon is available, and when it is unavailable run the host command, record the host locale, report the Docker blocker, and mark English-locale rendering not covered. A missing prerequisite or failed generation is not a clean result.
 7. Scope isolation: generation and verification do not change tracked application behavior or unrelated files; the output subtree remains ignored and is not included in commits.
 
 ## Finding and fix rules
@@ -30,14 +30,14 @@ Generated user guides must describe the current FlightLog UI accurately, demonst
 
 ## Commands and verification
 
-- First verify Dev-T2 is accepted and identify the documented generation command. Use the isolated local setup and real browser specified by that command; do not assume an application service is already running.
-- Record the exact command, browser and app readiness evidence, generated paths, and whether tracked files changed. Restrict commands and filesystem inspection to the explicit authored inputs and `docs/user-guide/`; do not stage or commit generated output.
+- First verify Dev-T2 is accepted and identify the documented generation command: `make user-guide` is the host command and `make user-guide-container` is the Dev-T24 English-locale command. Use the container target when the Docker daemon is available; when it is unavailable, run the host command, record the host locale, report the Docker blocker, and mark English-locale rendering not covered. Use the isolated local setup and real browser specified by the command; do not assume an application service is already running.
+- Record the exact command, browser and app readiness evidence, generated paths, and whether tracked files changed. Restrict generated-output writes and staging to `docs/user-guide/`; read-only inspection may cover the files named in `## Inspect` and the implementation sources needed for topics 2 and 3. Do not stage or commit generated output.
 - Compare each guide claim and capture with the matching role journey and current frontend behavior. Report manual presentation or language judgments separately from automated assertions.
 - Do not claim a route, role, screenshot, privacy condition, or cleanup behavior passed unless it was actually checked.
 
 ## Report requirements
 
-Record the Dev-T2 acceptance reference, start revision, exact commands, browser and application setup, all generated guide and image paths, and a topic-by-topic result. For each screenshot, identify its guide, role, route or journey checkpoint, and visible expected state. State explicitly that `docs/user-guide/` was generated and inspected for this check only and was not staged or committed.
+Record the Dev-T2 acceptance reference, start revision, exact commands, browser and application setup, all generated guide and image paths, and a topic-by-topic result. For each screenshot, identify its guide, role, route or journey checkpoint, and visible expected state. State explicitly that `docs/user-guide/` was generated and inspected for this check only and was not staged or committed. When generation failed, record that `docs/user-guide/` was not regenerated in this run, give the prior output's timestamps and hashes, state that the prior output was inspected for this check only and was not staged or committed, and mark any prior-image per-screenshot list as stale and unverified or omit it.
 
 ## Cadence
 

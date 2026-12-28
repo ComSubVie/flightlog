@@ -86,16 +86,41 @@ test("approval is exact, revision-bound and required after implementation commit
     verdict: "pass",
     reviewer: "evaluator",
   };
-  for (const [name, value] of [
-    ["wrong-ticket.json", { ...good, ticket: "Dev-T2" }],
-    ["wrong-ticket-hash.json", { ...good, ticketHash: "0".repeat(64) }],
-    ["wrong-sha.json", { ...good, sha: baseline }],
-    ["wrong-verdict.json", { ...good, verdict: "revise" }],
-    ["extra-field.json", { ...good, extra: true }],
+  for (const [name, value, pattern] of [
+    [
+      "wrong-ticket.json",
+      { ...good, ticket: "Dev-T2" },
+      /approval must be exactly.*differing fields: ticket \(expected "Dev-T1", received "Dev-T2"\)/,
+    ],
+    [
+      "wrong-ticket-hash.json",
+      { ...good, ticketHash: "0".repeat(64) },
+      /approval must be exactly.*differing fields: ticketHash \(expected "[0-9a-f]+", received "0{64}"\)/,
+    ],
+    [
+      "wrong-sha.json",
+      { ...good, sha: baseline },
+      /approval must be exactly.*differing fields: sha \(expected "[0-9a-f]+", received "[0-9a-f]+"\)/,
+    ],
+    [
+      "wrong-verdict.json",
+      { ...good, verdict: "revise" },
+      /approval must be exactly.*differing fields: verdict \(expected "pass", received "revise"\)/,
+    ],
+    [
+      "extra-field.json",
+      { ...good, extra: true },
+      /approval must be exactly.*unexpected keys: extra/,
+    ],
+    [
+      "missing-reviewer.json",
+      { ...good, reviewer: undefined },
+      /approval must be exactly.*missing keys: reviewer/,
+    ],
   ]) {
     fails(
       cli(fx, "closeout", run, approvalFor(fx, run, implementation, value)),
-      /approval must be exactly/,
+      pattern,
     );
     assertNoCloseout(fx, run, implementation);
   }

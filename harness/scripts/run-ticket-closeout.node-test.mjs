@@ -242,7 +242,7 @@ test("full lane requires an exact evaluator approval and repairs relative links"
   };
   fails(
     cli(fx, "closeout", run, approve("a1.json", { ...good, sha: "abc" })),
-    /approval must be exactly/,
+    /approval must be exactly.*differing fields: sha \(expected "[0-9a-f]+", received "abc"\)/,
   );
   fails(
     cli(
@@ -251,11 +251,11 @@ test("full lane requires an exact evaluator approval and repairs relative links"
       run,
       approve("a2.json", { ...good, verdict: "revise" }),
     ),
-    /approval must be exactly/,
+    /approval must be exactly.*differing fields: verdict \(expected "pass", received "revise"\)/,
   );
   fails(
     cli(fx, "closeout", run, approve("a3.json", { ...good, extra: 1 })),
-    /approval must be exactly/,
+    /approval must be exactly.*unexpected keys: extra/,
   );
   write(fx, "harness/runs/outside.json", JSON.stringify(good));
   fails(

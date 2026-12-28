@@ -2187,7 +2187,9 @@ function toolRecordCheck(arg) {
       die("tool-managed approval.json is not valid JSON");
     }
     if (!validateApprovalObject(s, approval, activeHash)) {
-      die("tool-managed approval conflicts with run state");
+      die(
+        `tool-managed approval conflicts with run state; ${approvalExpectation(s, activeHash, approval)}`,
+      );
     }
     const finalVerdict = passVerdicts.get(s.passes.at(-1)?.number);
     if (finalVerdict && approval.verdict !== finalVerdict) {
@@ -4899,7 +4901,11 @@ function check(runArg) {
           cwd: "backend",
           argv: ["./gradlew", "checkstyleMain"],
         },
-        { name: "backend-test", cwd: "backend", argv: ["./gradlew", "test"] },
+        {
+          name: "backend-test",
+          cwd: "backend",
+          argv: ["./gradlew", "cleanTest", "test"],
+        },
       );
     }
     if (nonMarkdown.some((p) => p.startsWith("frontend/"))) {
@@ -5019,12 +5025,28 @@ function checkTopics(runArg) {
       );
     }
     checkedTopics(ctx, { ...s, check: priorCheck });
-    s.check = null;
     s.stage = "check-topics";
-    s.counts.checkAttempts += 1;
-    save(ctx);
     const binding = verifyBinding(ctx);
     const activeHash = binding.activeHash;
+    const approvalPath = path.join(ctx.dir, "approval.json");
+    const approvalStat = fs.lstatSync(approvalPath, {
+      throwIfNoEntry: false,
+    });
+    if (!approvalStat?.isFile() || approvalStat.isSymbolicLink()) {
+      die("check-topics requires a regular approval.json in the run folder");
+    }
+    let approval;
+    try {
+      approval = JSON.parse(fs.readFileSync(approvalPath, "utf8"));
+    } catch {
+      die("approval.json is not valid JSON");
+    }
+    if (!validateApprovalObject(s, approval, activeHash)) {
+      die(approvalExpectation(s, activeHash, approval));
+    }
+    s.check = null;
+    s.counts.checkAttempts += 1;
+    save(ctx);
     verifyGateExtensions(s);
     if (priorCheck.ticketHash !== activeHash) {
       die(
@@ -5068,22 +5090,6 @@ function checkTopics(runArg) {
     }
     if (fingerprint() !== before) {
       die("check-topics formatting changed repository inputs");
-    }
-    const approvalPath = path.join(ctx.dir, "approval.json");
-    const approvalStat = fs.lstatSync(approvalPath, {
-      throwIfNoEntry: false,
-    });
-    if (!approvalStat?.isFile() || approvalStat.isSymbolicLink()) {
-      die("check-topics requires a regular approval.json in the run folder");
-    }
-    let approval;
-    try {
-      approval = JSON.parse(fs.readFileSync(approvalPath, "utf8"));
-    } catch {
-      die("approval.json is not valid JSON");
-    }
-    if (!validateApprovalObject(s, approval, activeHash)) {
-      die(approvalExpectation(s, activeHash));
     }
     let attempt = 1;
     let dir;
@@ -5843,8 +5849,57 @@ function validateApprovalObject(s, approval, activeHash) {
   );
 }
 
-function approvalExpectation(s, activeHash) {
-  return `approval must be exactly {ticket: "${s.ticketId}", ticketHash: "${activeHash}", sha: "${s.implementation?.sha}", verdict: "pass", reviewer: "evaluator"}`;
+function approvalExpectation(s, activeHash, approval) {
+  const expected = {
+    ticket: s.ticketId,
+    ticketHash: activeHash,
+    sha: s.implementation?.sha,
+    verdict: "pass",
+    reviewer: "evaluator",
+  };
+  const prefix = `approval must be exactly {ticket: "${expected.ticket}", ticketHash: "${expected.ticketHash}", sha: "${expected.sha}", verdict: "pass", reviewer: "evaluator"}`;
+  if (approval === undefined) {
+    return prefix;
+  }
+  if (!approval || typeof approval !== "object" || Array.isArray(approval)) {
+    return `${prefix}; received value is not an approval object`;
+  }
+  const receivedKeys = Object.keys(approval);
+  const missing = APPROVAL_KEYS.filter(
+    (key) => !Object.prototype.hasOwnProperty.call(approval, key),
+  );
+  const unexpected = receivedKeys.filter(
+    (key) => !APPROVAL_KEYS.includes(key),
+  );
+  const receivedValue = (value) =>
+    value === undefined ? "undefined" : JSON.stringify(value);
+  const differing = APPROVAL_KEYS.filter(
+    (key) =>
+      Object.prototype.hasOwnProperty.call(approval, key) &&
+      approval[key] !== expected[key],
+  );
+  const details = [
+    `received keys: ${
+      receivedKeys.length > 0 ? receivedKeys.join(", ") : "none"
+    }`,
+  ];
+  if (missing.length > 0) {
+    details.push(`missing keys: ${missing.join(", ")}`);
+  }
+  if (unexpected.length > 0) {
+    details.push(`unexpected keys: ${unexpected.join(", ")}`);
+  }
+  if (differing.length > 0) {
+    details.push(
+      `differing fields: ${differing
+        .map(
+          (key) =>
+            `${key} (expected ${receivedValue(expected[key])}, received ${receivedValue(approval[key])})`,
+        )
+        .join(", ")}`,
+    );
+  }
+  return `${prefix}; ${details.join("; ")}`;
 }
 
 function readApproval(ctx, arg, activeHash) {
@@ -5865,7 +5920,7 @@ function readApproval(ctx, arg, activeHash) {
   }
   const s = ctx.state;
   if (!validateApprovalObject(s, approval, activeHash)) {
-    die(approvalExpectation(s, activeHash));
+    die(approvalExpectation(s, activeHash, approval));
   }
 }
 

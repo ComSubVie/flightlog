@@ -54,7 +54,7 @@ Follow the shared [commit message contract](../commit-messages.md) for commits y
 
 ## Ledger
 
-After the run, update only the check's row in the `## Compliance checks` table: set `Last run` to the exact audit start timestamp supplied by the Orchestrator for an orchestrated check, or the per-check start timestamp captured after branch verification for a standalone check, including its time zone; do not take a later timestamp. Set `Result` to the outcome and finding counts (for example `findings: 3 ticketed, 1 fixed`) and `Run` to the run ID. Commit the ledger change together with the follow-up tickets and their rows on the shared compliance branch, separately from the documentation-fix commit. Do not commit the run folder.
+After the run, update only the check's row in the `## Compliance checks` table: set `Last run` to the exact audit start timestamp supplied by the Orchestrator for an orchestrated check, or the per-check start timestamp captured after branch verification for a standalone check, including its time zone; do not take a later timestamp. Set `Result` to the outcome and finding counts (for example `findings: 3 ticketed, 1 fixed`); use `clean` when the outcome is clean and there are no findings or follow-ups, and set `Run` to the run ID. Commit the ledger change together with the follow-up tickets and their rows on the shared compliance branch, separately from the documentation-fix commit. Do not commit the run folder.
 
 ## Return
 

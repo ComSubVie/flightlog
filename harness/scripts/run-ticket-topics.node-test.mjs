@@ -86,18 +86,28 @@ test("check-topics rejects changed inputs, invalid paths, missing approval and u
     const marker = path.join(data.fx, TOPIC_PROFILE_MARKER);
     fs.rmSync(marker, { force: true });
     write(data.fx, "learnings/topic.md", "# Valid topic\n");
-    return { ...data, marker };
+    const before = state(data.fx, data.run);
+    return {
+      ...data,
+      marker,
+      beforeCheck: before.check,
+      beforeAttempts: before.counts.checkAttempts,
+    };
   };
   const assertRejected = (
     result,
     pattern,
-    { fx, run, marker },
+    { fx, run, marker, beforeCheck, beforeAttempts },
     { checkNull = true } = {},
   ) => {
     fails(result, pattern);
     assert.ok(!fs.existsSync(marker), "profile command must not run");
     if (checkNull) {
       assert.equal(state(fx, run).check, null);
+    } else {
+      const after = state(fx, run);
+      assert.deepEqual(after.check, beforeCheck);
+      assert.equal(after.counts.checkAttempts, beforeAttempts);
     }
     assert.notEqual(state(fx, run).outcome, "done");
     assert.ok(fs.existsSync(path.join(fx, "harness/tickets/Dev-T1.md")));
@@ -109,7 +119,16 @@ test("check-topics rejects changed inputs, invalid paths, missing approval and u
     cli(missingApproval.fx, "check-topics", missingApproval.run),
     /approval\.json/,
     missingApproval,
+    { checkNull: false },
   );
+  approvalFor(
+    missingApproval.fx,
+    missingApproval.run,
+    missingApproval.implementation,
+  );
+  ok(cli(missingApproval.fx, "check-topics", missingApproval.run));
+  assert.equal(state(missingApproval.fx, missingApproval.run).check.ok, true);
+  assert.ok(!fs.existsSync(missingApproval.marker));
 
   const wrongApproval = fresh();
   approvalFor(wrongApproval.fx, wrongApproval.run, wrongApproval.implementation, {
@@ -117,9 +136,14 @@ test("check-topics rejects changed inputs, invalid paths, missing approval and u
   });
   assertRejected(
     cli(wrongApproval.fx, "check-topics", wrongApproval.run),
-    /approval must be exactly/,
+    /approval must be exactly.*received keys: ticket, ticketHash, sha, verdict, reviewer.*differing fields: sha \(expected "[0-9a-f]+", received "0{40}"\)/,
     wrongApproval,
+    { checkNull: false },
   );
+  approvalFor(wrongApproval.fx, wrongApproval.run, wrongApproval.implementation);
+  ok(cli(wrongApproval.fx, "check-topics", wrongApproval.run));
+  assert.equal(state(wrongApproval.fx, wrongApproval.run).check.ok, true);
+  assert.ok(!fs.existsSync(wrongApproval.marker));
 
   const changedNonTopic = fresh();
   approvalFor(changedNonTopic.fx, changedNonTopic.run, changedNonTopic.implementation);
