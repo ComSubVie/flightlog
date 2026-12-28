@@ -1,7 +1,5 @@
 # Dev-T50. Link the component README files from the documentation index
 
-Draft from Compliance-05-20261227-2157: needs Ticket Author refinement before implementation
-
 When writing or editing human-written prose, follow the shared Simple English rule in `CLAUDE.md`.
 
 ## Execution profile
@@ -25,8 +23,8 @@ Source: Run `Compliance-05-20261227-2157`, report `## Findings` entry 3, at revi
 
 ## Scope and contract
 
-- Add one inline relative Markdown link in the `## Documentation` section of `README.md` for each of `backend/README.md`, `frontend/README.md`, and `tools/README.md`. Use short labels such as `Backend setup`, `Frontend setup`, and `Tools`.
-- Keep every existing `README.md` link, section, command, and claim unchanged. The `README.md` diff may add only the three links and required blank lines or list structure.
+- In `README.md`, append three list items to the existing `## Documentation` list in this exact order: `- [Backend setup](backend/README.md)`, `- [Frontend setup](frontend/README.md)`, and `- [Tools](tools/README.md)`. Each link is an inline relative Markdown link to a tracked file at the repository root.
+- Keep every existing `README.md` line, link, section, heading, command, and claim unchanged, including the `## Agent ticket workflows` section and the existing four `## Documentation` links. The `README.md` diff may add only those three list items and no other text or whitespace changes.
 - Do not modify `backend/README.md`, `frontend/README.md`, `tools/README.md`, any other document, any code or test file, or any harness file.
 - Do not move, rename, delete, archive, or restructure any document. This ticket only makes the three files discoverable.
 - Prerequisites: None.
@@ -59,23 +57,23 @@ For full execution, the Evaluator reruns the applicable checks.
 
 Durable automated tests:
 
-- None; this ticket changes documentation links only and has no application behavior change.
+- None; this ticket changes documentation links only and has no application behavior change to test.
 
 Standard project checks:
 
 - Documentation-only change: no backend or frontend application build or test applies.
-- Confirm `README.md` has one inline relative link to each of `backend/README.md`, `frontend/README.md`, and `tools/README.md`. From the repository root, run `git grep -n -E '\]\((backend/README|frontend/README|tools/README)\.md\)' -- README.md`; it must return one link for each target. Run `git ls-files --error-unmatch -- 'backend/README.md' 'frontend/README.md' 'tools/README.md'`; it must exit 0.
-- Confirm the implementation diff changes only `README.md` and that the three target files keep their paths and content.
-- Before committing Markdown, confirm `frontend/node_modules/.bin/prettier` is available, run `make -o install format-markdown FILES="README.md"` from the repository root, review the changed file, and run `git diff --check` and `git diff --cached --check`.
+- Confirm the exact three list items and labels in `README.md`: from the repository root, run `git grep -n -F -e '- [Backend setup](backend/README.md)' -e '- [Frontend setup](frontend/README.md)' -e '- [Tools](tools/README.md)' -- README.md`; it must return exactly one match for each item in the `## Documentation` section. Also run `git grep -n -E '\]\((backend/README|frontend/README|tools/README)\.md\)' -- README.md` and confirm it returns exactly one link for each target. Run `git ls-files --error-unmatch -- 'backend/README.md' 'frontend/README.md' 'tools/README.md'`; it must exit 0.
+- Confirm the implementation diff changes only `README.md` and adds only the three list items with no deletions or other edits: `git diff --name-only` must list only `README.md`, and `git diff --numstat -- README.md` must show `3` added lines and `0` deleted lines. Confirm `backend/README.md`, `frontend/README.md`, and `tools/README.md` keep their paths and content.
+- Markdown change: confirm the repository-local `frontend/node_modules/.bin/prettier` is available. The tool-managed check formats and checks the changed `README.md` path automatically; require both formatting logs to exit 0. Run `git diff --check` and `git diff --cached --check`; both must pass.
 
 ## One-time manual verification
 
-None. Link targets are checked against the current repository tree.
+None. The tracked link targets and exact link text are checked against the current repository tree.
 
 ## Acceptance criteria
 
-- `README.md` contains inline relative Markdown links to `backend/README.md`, `frontend/README.md`, and `tools/README.md`, and each target is a tracked file that resolves from the repository root.
-- Compared with the implementation baseline, `README.md` keeps every existing section, command, and claim, and adds only the three links and required Markdown structure.
+- `README.md` appends `- [Backend setup](backend/README.md)`, `- [Frontend setup](frontend/README.md)`, and `- [Tools](tools/README.md)` to the existing `## Documentation` list in that order, and each target is a tracked file that resolves from the repository root.
+- Compared with the implementation baseline, `README.md` keeps every existing line, link, section, command, and claim unchanged, and adds only the three list items.
 - The three target documents keep their paths and content.
 - Markdown formatting and whitespace checks pass, and the implementation diff changes only `README.md`.
 - Behavior outside the declared scope remains unchanged.
