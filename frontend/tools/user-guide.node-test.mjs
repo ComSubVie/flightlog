@@ -2121,6 +2121,116 @@ viewer-battery-record-desktop|VIEWER|/batteries/:id|permitted charged battery re
   }
 });
 
+test("ADMIN JSON preview captures fit inside the taller guide viewport and restore the baseline viewport", async () => {
+  const browserRunner = await readFile(
+    new URL("./browser-check.mjs", import.meta.url),
+    "utf8",
+  );
+  const scenarioStart = browserRunner.indexOf(
+    'await scenario("ADMIN", "preview JSON Merge and Replace", async () => {',
+  );
+  const scenarioEnd = browserRunner.indexOf(
+    'await scenario("ADMIN", "backup-replace-ui", async () => {',
+    scenarioStart,
+  );
+  assert.ok(
+    scenarioStart >= 0,
+    "The ADMIN preview JSON Merge and Replace scenario was not found in browser-check.mjs.",
+  );
+  assert.ok(
+    scenarioEnd > scenarioStart,
+    "The ADMIN backup-replace-ui scenario must follow the ADMIN preview JSON Merge and Replace scenario.",
+  );
+  const previewScenario = browserRunner.slice(scenarioStart, scenarioEnd);
+  const raiseViewport = "await setBrowserViewport(cdp, 1280, 1400, signal);";
+  const restoreViewport = "await setBrowserViewport(cdp, 1280, 900, signal);";
+  const mergeCapture =
+    'capture("admin-json-merge-preview", "Validated merge preview")';
+  const replaceCapture =
+    'capture("admin-json-replace-preview", "Validated replace preview")';
+  const raiseIndex = previewScenario.indexOf(raiseViewport);
+  const mergeIndex = previewScenario.indexOf(mergeCapture);
+  const replaceIndex = previewScenario.indexOf(replaceCapture);
+  const restoreIndex = previewScenario.indexOf(restoreViewport);
+  assert.ok(
+    raiseIndex >= 0,
+    "The ADMIN preview scenario must raise the viewport to 1280x1400 before capturing the JSON previews.",
+  );
+  assert.ok(
+    mergeIndex >= 0,
+    "The admin-json-merge-preview capture call was not found in the ADMIN preview scenario.",
+  );
+  assert.ok(
+    replaceIndex >= 0,
+    "The admin-json-replace-preview capture call was not found in the ADMIN preview scenario.",
+  );
+  assert.ok(
+    restoreIndex >= 0,
+    "The ADMIN preview scenario must restore the 1280x900 viewport after capturing the JSON previews.",
+  );
+  assert.ok(
+    raiseIndex < mergeIndex,
+    "The 1280x1400 viewport must be set before the admin-json-merge-preview capture.",
+  );
+  assert.ok(
+    mergeIndex < restoreIndex && replaceIndex < restoreIndex,
+    "Both JSON preview captures must run before the 1280x900 viewport is restored.",
+  );
+  const finallyRestoreMatch = previewScenario.match(
+    /finally\s*\{[^}]*await setBrowserViewport\(cdp, 1280, 900, signal\);[^}]*\}/u,
+  );
+  assert.ok(
+    finallyRestoreMatch,
+    "The 1280x900 viewport restore must appear inside a finally block.",
+  );
+  const finallyStart = previewScenario.indexOf(finallyRestoreMatch[0]);
+  assert.ok(
+    restoreIndex >= finallyStart &&
+      restoreIndex < finallyStart + finallyRestoreMatch[0].length,
+    "The 1280x900 viewport restore must appear inside the finally block.",
+  );
+  for (const [name, scenario] of [
+    ["admin-json-merge-preview", "JSON merge preview"],
+    ["admin-json-replace-preview", "JSON replace preview"],
+  ]) {
+    const capture = CAPTURE_INVENTORY.find((entry) => entry.name === name);
+    assert.ok(capture, `${name} must exist in CAPTURE_INVENTORY.`);
+    assert.equal(
+      capture.scope,
+      "workspace",
+      `${name} must keep the workspace scope.`,
+    );
+    assert.equal(
+      capture.target,
+      ".backup-import .preview-result",
+      `${name} must keep its workspace target.`,
+    );
+    assert.equal(capture.crop, undefined, `${name} must not declare a crop.`);
+    assert.equal(
+      capture.documentRegionCapture,
+      undefined,
+      `${name} must not declare documentRegionCapture.`,
+    );
+    assert.deepEqual(
+      {
+        name: capture.name,
+        role: capture.role,
+        route: capture.route,
+        scenario: capture.scenario,
+        guides: capture.guides,
+      },
+      {
+        name,
+        role: "ADMIN",
+        route: "/data-transfer",
+        scenario,
+        guides: ["admin"],
+      },
+      `${name} must keep its exact role, route, scenario, and guide mapping.`,
+    );
+  }
+});
+
 test("PILOT and VIEWER Airfields journeys check role controls after their registers load", async () => {
   const browserRunner = await readFile(
     new URL("./browser-check.mjs", import.meta.url),

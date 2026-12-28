@@ -37181,104 +37181,109 @@ async function runRealScenarios(
         signal,
         "The ADMIN JSON Merge preview result was not rendered.",
       );
-      await capture("admin-json-merge-preview", "Validated merge preview");
-      if (
-        apiEvents.some(
-          (event) =>
-            event.type === "request" &&
-            event.sequence > mergePreviewStart &&
-            event.method === "POST" &&
-            event.pathname === "/api/data-transfers/backup/import",
-        )
-      ) {
-        throw new Error(
-          "The ADMIN Merge preview unexpectedly committed an import.",
-        );
-      }
-      await clickText(cdp, "Cancel", {
-        selector: ".backup-import .preview-result button.button-secondary",
-        exact: true,
-      });
-      await waitForBrowser(
-        cdp,
-        '!document.querySelector(".backup-import .preview-result")',
-        signal,
-        "The ADMIN JSON Merge preview did not close on Cancel.",
-      );
-
-      await selectOption(
-        cdp,
-        "#backup-mode",
-        "Replace all application data",
-        signal,
-        { exact: true },
-      );
-      await waitForVisible(
-        cdp,
-        '.backup-import [role="note"]',
-        "ADMIN destructive Replace warning",
-        signal,
-      );
-      const replacePreviewStart = browser.apiEventSequence;
-      await clickText(cdp, "Preview replace", {
-        selector: ".backup-import button.button-primary",
-        exact: true,
-      });
-      const replacePreview = await waitForApiEvent(
-        browser,
-        (event) =>
-          event.type === "response" &&
-          event.method === "POST" &&
-          event.pathname === "/api/data-transfers/backup/preview" &&
-          event.startedAtSequence > replacePreviewStart,
-        signal,
-        "The ADMIN JSON Replace preview did not complete.",
-      );
-      if (replacePreview.status !== 200) {
-        throw new Error(
-          `The ADMIN JSON Replace preview returned HTTP ${replacePreview.status}.`,
-        );
-      }
-      await waitForBrowser(
-        cdp,
-        'document.querySelector(".backup-import .preview-result")?.innerText.includes("Validated replace preview")',
-        signal,
-        "The ADMIN JSON Replace preview result was not rendered.",
-      );
-      if (
-        await browserEvaluate(
+      try {
+        await setBrowserViewport(cdp, 1280, 1400, signal);
+        await capture("admin-json-merge-preview", "Validated merge preview");
+        if (
+          apiEvents.some(
+            (event) =>
+              event.type === "request" &&
+              event.sequence > mergePreviewStart &&
+              event.method === "POST" &&
+              event.pathname === "/api/data-transfers/backup/import",
+          )
+        ) {
+          throw new Error(
+            "The ADMIN Merge preview unexpectedly committed an import.",
+          );
+        }
+        await clickText(cdp, "Cancel", {
+          selector: ".backup-import .preview-result button.button-secondary",
+          exact: true,
+        });
+        await waitForBrowser(
           cdp,
-          'document.querySelector(".backup-import .preview-result button.button-primary")?.disabled !== true',
-        )
-      ) {
-        throw new Error(
-          "The ADMIN JSON Replace preview did not keep commit disabled before separate confirmation.",
+          '!document.querySelector(".backup-import .preview-result")',
+          signal,
+          "The ADMIN JSON Merge preview did not close on Cancel.",
         );
-      }
-      await capture("admin-json-replace-preview", "Validated replace preview");
-      if (
-        apiEvents.some(
+
+        await selectOption(
+          cdp,
+          "#backup-mode",
+          "Replace all application data",
+          signal,
+          { exact: true },
+        );
+        await waitForVisible(
+          cdp,
+          '.backup-import [role="note"]',
+          "ADMIN destructive Replace warning",
+          signal,
+        );
+        const replacePreviewStart = browser.apiEventSequence;
+        await clickText(cdp, "Preview replace", {
+          selector: ".backup-import button.button-primary",
+          exact: true,
+        });
+        const replacePreview = await waitForApiEvent(
+          browser,
           (event) =>
-            event.type === "request" &&
-            event.sequence > replacePreviewStart &&
+            event.type === "response" &&
             event.method === "POST" &&
-            event.pathname === "/api/data-transfers/backup/import",
-        )
-      ) {
-        throw new Error(
-          "The ADMIN Replace preview unexpectedly committed an import.",
+            event.pathname === "/api/data-transfers/backup/preview" &&
+            event.startedAtSequence > replacePreviewStart,
+          signal,
+          "The ADMIN JSON Replace preview did not complete.",
         );
+        if (replacePreview.status !== 200) {
+          throw new Error(
+            `The ADMIN JSON Replace preview returned HTTP ${replacePreview.status}.`,
+          );
+        }
+        await waitForBrowser(
+          cdp,
+          'document.querySelector(".backup-import .preview-result")?.innerText.includes("Validated replace preview")',
+          signal,
+          "The ADMIN JSON Replace preview result was not rendered.",
+        );
+        if (
+          await browserEvaluate(
+            cdp,
+            'document.querySelector(".backup-import .preview-result button.button-primary")?.disabled !== true',
+          )
+        ) {
+          throw new Error(
+            "The ADMIN JSON Replace preview did not keep commit disabled before separate confirmation.",
+          );
+        }
+        await capture("admin-json-replace-preview", "Validated replace preview");
+        if (
+          apiEvents.some(
+            (event) =>
+              event.type === "request" &&
+              event.sequence > replacePreviewStart &&
+              event.method === "POST" &&
+              event.pathname === "/api/data-transfers/backup/import",
+          )
+        ) {
+          throw new Error(
+            "The ADMIN Replace preview unexpectedly committed an import.",
+          );
+        }
+        await clickText(cdp, "Cancel", {
+          selector: ".backup-import .preview-result button.button-secondary",
+          exact: true,
+        });
+        await waitForBrowser(
+          cdp,
+          '!document.querySelector(".backup-import .preview-result")',
+          signal,
+          "The ADMIN JSON Replace preview did not close on Cancel.",
+        );
+      } finally {
+        await setBrowserViewport(cdp, 1280, 900, signal);
       }
-      await clickText(cdp, "Cancel", {
-        selector: ".backup-import .preview-result button.button-secondary",
-        exact: true,
-      });
-      await waitForBrowser(
-        cdp,
-        '!document.querySelector(".backup-import .preview-result")',
-        signal,
-        "The ADMIN JSON Replace preview did not close on Cancel.",
-      );
     } finally {
       await rm(previewDirectory, { recursive: true, force: true });
     }
