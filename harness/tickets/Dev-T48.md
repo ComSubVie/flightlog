@@ -1,7 +1,5 @@
 # Dev-T48. Reconcile the frontend feature-layout guidance with the statistics feature
 
-Draft from Compliance-01-20261227-2111: needs Ticket Author refinement before implementation
-
 When writing or editing human-written prose, follow the shared Simple English rule in `CLAUDE.md`.
 
 ## Execution profile
@@ -17,7 +15,7 @@ When writing or editing human-written prose, follow the shared Simple English ru
 
 ## Intent
 
-`frontend/DEV-GUIDELINES.md` prescribes the user-facing feature directories under `frontend/src/features`. The listed directories are `auth`, `batteries`, `dashboard`, `dataTransfer`, `flights`, `maintenance`, `resources`, and `users`. The repository also contains `frontend/src/features/statistics`, which holds the `/statistics` page and its components. The developer guide and the source tree disagree about the prescribed feature layout. This ticket records the discrepancy and the required owner decision. It does not decide whether the guide list or the source layout is correct.
+`frontend/DEV-GUIDELINES.md` prescribes the user-facing feature directories under `frontend/src/features`. The listed directories are `auth`, `batteries`, `dashboard`, `dataTransfer`, `flights`, `maintenance`, `resources`, and `users`. The repository also contains `frontend/src/features/statistics`, which holds the `/statistics` page and its components. The developer guide and the source tree disagree about the prescribed feature layout. On 2026-12-28 the owner chose Option A: update the developer-guide feature list to include `statistics` rather than moving the source files.
 
 ### Source
 
@@ -25,11 +23,11 @@ Source: Run `Compliance-01-20261227-2111`, report `## Findings` entry 2, at revi
 
 ## Scope and contract
 
-- Competing statements: the developer guide prescribes eight feature directories, and the source tree contains a ninth feature directory `statistics` used by the documented `/statistics` page.
-- Required owner decision: either the owner chooses to update the feature list in `frontend/DEV-GUIDELINES.md` to include `statistics`, or the owner chooses to change the `frontend/src/features/statistics` layout so the source tree matches the guide. Do not implement either option until the owner records the choice in this ticket.
-- After the owner decides, implement only the chosen repair. If the guide changes, update only the feature list in `frontend/DEV-GUIDELINES.md` and keep every other statement and file unchanged. If the source layout changes, the Ticket Author must refine the execution profile and scope to name the exact moved paths.
-- Keep all application behavior, API contracts, generated types, and other documentation unchanged.
-- Prerequisites: The owner decision between the guide update and the source-layout change.
+- Current disagreement: `frontend/DEV-GUIDELINES.md:7` prescribes eight feature directories (`auth`, `batteries`, `dashboard`, `dataTransfer`, `flights`, `maintenance`, `resources`, and `users`), while `frontend/src/features` also contains `statistics`, which holds the `/statistics` page and shared chart and statistics helpers. `frontend/src/router/index.ts`, `frontend/src/features/dashboard/DashboardView.vue`, `frontend/src/features/resources/ResourceListView.vue`, `frontend/src/features/resources/ResourceDetailView.vue`, and `frontend/src/features/resources/ResourceStatisticsSection.vue` import files from `features/statistics`, and `docs/architecture.md:72` links directly to those files.
+- Owner decision recorded on 2026-12-28: Option A. Update the developer-guide feature list to include `statistics` and do not move, rename, or restructure any source file.
+- Change only the feature list on `frontend/DEV-GUIDELINES.md:7` to `auth`, `batteries`, `dashboard`, `dataTransfer`, `flights`, `maintenance`, `resources`, `statistics`, and `users`, keeping the surrounding sentence and every other line of the file unchanged.
+- Keep all application behavior, source files, tests, API contracts, generated types, and other documentation unchanged. Do not edit `frontend/src/features/statistics` or any import, test, router path, or `docs/architecture.md` link.
+- Prerequisites: None; the owner decision is recorded above.
 
 ### Lesson provenance
 
@@ -49,7 +47,7 @@ Additional Orchestrator-closeout-only paths:
 
 Additional implementation paths:
 
-- `frontend/DEV-GUIDELINES.md` (only if the owner chooses to update the guide; refine this list if the owner chooses the source-layout change)
+- `frontend/DEV-GUIDELINES.md`
 
 ## Mechanical checks
 
@@ -57,14 +55,14 @@ For full execution, the Evaluator reruns the applicable checks.
 
 Durable automated tests:
 
-- None; this ticket changes a developer guide only when the owner chooses the guide update, with no application behavior change. Do not add tests.
+- None; this ticket changes a developer guide only and has no application behavior change. Do not add tests.
 
 Standard project checks:
 
-- Documentation-only change when the owner chooses the guide update: no backend or frontend application builds or tests apply, and no harness gate self-test applies unless the change touches a harness gate, role, template, or `harness/plan.md`.
-- `feature-layout-review`: list `frontend/src/features` and compare the returned directory set with the feature list in `frontend/DEV-GUIDELINES.md`. Confirm the chosen option removes the disagreement between the guide and the tree.
-- `changed-path-scope`: confirm the implementation commit changes only the paths named by the owner decision.
-- `markdown-format-and-diff-check`: before committing Markdown, confirm `frontend/node_modules/.bin/prettier` is available and run `make -o install format-markdown FILES="<exact repo-relative Markdown paths>"` from the repository root; review the exact changed-file list and run `git diff --check` and `git diff --cached --check`.
+- Documentation-only change: no backend or frontend application builds or tests apply, and no harness gate self-test applies unless the change touches a harness gate, role, template, or `harness/plan.md`.
+- `feature-layout-review`: list `frontend/src/features` and compare the returned directory set with the feature list in `frontend/DEV-GUIDELINES.md:7`. Confirm the guide lists the nine actual feature directories including `statistics`.
+- `changed-path-scope`: confirm the implementation diff changes only `frontend/DEV-GUIDELINES.md` and changes only the feature list on line 7.
+- `markdown-format-and-diff-check`: before committing Markdown, confirm `frontend/node_modules/.bin/prettier` is available and run `make -o install format-markdown FILES="frontend/DEV-GUIDELINES.md"` from the repository root; review the changed-file list and run `git diff --check` and `git diff --cached --check`.
 
 ## One-time manual verification
 
@@ -72,9 +70,8 @@ None. The owner decision is recorded in this ticket, and the feature directory c
 
 ## Acceptance criteria
 
-- The owner decision between updating the guide feature list and changing the source feature layout is recorded in this ticket before implementation starts.
-- The chosen repair makes the feature list in `frontend/DEV-GUIDELINES.md` and the actual `frontend/src/features` directories agree. `feature-layout-review` verifies this.
-- No application behavior, API contract, generated type, or other documentation changes beyond the paths named by the owner decision. `changed-path-scope` verifies this.
+- The owner decision Option A is recorded in this ticket, and the feature list in `frontend/DEV-GUIDELINES.md:7` includes `statistics` and matches the nine actual directories under `frontend/src/features`; the only implementation diff is that list change in `frontend/DEV-GUIDELINES.md`.
+- No application behavior, source file, test, API contract, generated type, or other documentation changes beyond the single feature-list edit. `changed-path-scope` verifies this.
 - Markdown is formatted and `git diff --check` and `git diff --cached --check` pass. `markdown-format-and-diff-check` verifies this.
 
 ## Optional: Specification changes
