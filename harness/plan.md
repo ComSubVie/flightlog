@@ -256,7 +256,7 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 | Check | Cadence | Last run | Result | Run | Description |
 | --- | --- | --- | --- | --- | --- |
 | [Compliance-01](checks/Compliance-01.md) | Monthly and after SPEC or developer-guide changes | 2026-12-28T22:30:07+0100 | findings: 1 ticketed (Bug-T31) | Compliance-01-20261228-2230 | Specification and guideline consistency |
-| [Compliance-02](checks/Compliance-02.md) | After API changes and at least monthly | 2026-12-27T21:19:12+0100 | clean | Compliance-02-20261227-2119 | OpenAPI contract and generated-type compliance |
+| [Compliance-02](checks/Compliance-02.md) | After API changes and at least monthly | 2026-12-28T22:41:28+0100 | clean | Compliance-02-20261228-2241 | OpenAPI contract and generated-type compliance |
 | [Compliance-03](checks/Compliance-03.md) | After any agent, gate, ticket-template, or plan-workflow change and at least monthly | 2026-12-27T21:35:18+0100 | clean | Compliance-03-20261227-2135 | Agent role and harness consistency |
 | [Compliance-04](checks/Compliance-04.md) | Weekly and after documentation moves or renames | 2026-12-27T21:49:10+0100 | findings: 1 ticketed (Dev-T49) | Compliance-04-20261227-2149 | Markdown links and formatting |
 | [Compliance-05](checks/Compliance-05.md) | Quarterly and before each planning session | 2026-12-27T21:57:30+0100 | findings: 1 fixed, 2 ticketed (Dev-T50, Dev-T51), 1 decision needed (ticketed Agent-T102), 1 duplicate (Dev-T48) | Compliance-05-20261227-2157 | Authored documentation health and staleness |
