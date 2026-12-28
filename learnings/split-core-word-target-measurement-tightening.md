@@ -20,9 +20,12 @@ When you reword paragraphs to meet a word target, run a per-paragraph word-level
 
 When a ticket quotes an authoring baseline for a split core and a procedure, measure both files fresh with `wc -w` on the current branch before planning cuts. Earlier runs or later tickets may have changed either file, so treat the quoted baseline as a starting reference, not the current count, and record the fresh pre- and post-implementation values.
 
+When refreshing the recorded item 3 measurements as a whole sweep, re-measure every file named in the recorded rows whose last change commit postdates the recorded measurement, not only the files named by the current ticket. In FlightLog Compliance-03 run `Compliance-03-20261228-2248` (report Finding 1), commit `9817c8d5` changed `harness/roles/auditor.md` and three auditor procedures at 2026-12-28 10:38, but the 22:22 refresh commit `03ed28dc` updated only the three other split cores, leaving the Auditor core and four procedure counts stale (1,638, 649, 529, 2,439, 952 instead of 1,653, 748, 569, 2,569, 986; `orchestrated-run.md` stayed at 1,356). The Auditor fixed them in `3ca18fe033c7fdd8296335da3eda98399486391d`. Check the last commit touching each counted file with `git log -1 --format=%ad -- <path>` before recording a refresh.
+
 ## History
 
 - 2026-12-21 (FlightLog/Agent-T89, run `Agent-T89-20261221-0839`, Implementor passes 1 and 3, Evaluator pass 3 verification): initial.
 - 2026-12-21 (FlightLog/Agent-T93, run `Agent-T93-20261221-1603`, Evaluator passes 1 and 2 candidates, Implementor pass 2, Evaluator pass 2 verification, Orchestrator persistence): added word-diff, qualifier-loss, restore-commit, synonym, and headroom guidance.
 - 2026-12-21 (FlightLog/Agent-T98, run `Agent-T98-20261221-1640`, Implementor pass 1 candidate, Evaluator pass 1 verification and persistence): added duplicate-sentence deduplication guidance.
 - 2026-12-21 (FlightLog/Agent-T94, run `Agent-T94-20261221-1653`, Implementor pass 1 candidate, Evaluator pass 1 verification, Orchestrator persistence): added stale ticket-baseline and fresh-branch measurement guidance.
+- 2026-12-28 (FlightLog/Compliance-03, run `Compliance-03-20261228-2248`, Auditor pass 1 candidate verified by Orchestrator): added whole-sweep refresh-coverage guidance.
