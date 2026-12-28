@@ -113,7 +113,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Dev-T50](tickets/Dev-T50.md) | to-do | Link the component README files from the documentation index |  |  |
 | [Dev-T51](tickets/Dev-T51.md) | to-do | Split dense requirement blocks in specifications for navigation |  |  |
 | [Dev-T52](tickets/done/Dev-T52.md) | done | Include the synthetic disposable setup account in guide capture account allowlists | 2026-12-28 |  |
-| [Dev-T53](tickets/Dev-T53.md) | to-do | Restore the PILOT maintenance form guide capture identity and viewer comment prerequisite |  |  |
+| [Dev-T53](tickets/Dev-T53.md) | awaiting-human | Restore the PILOT maintenance form guide capture identity and viewer comment prerequisite |  |  |
 | [Dev-T54](tickets/Dev-T54.md) | to-do | Fit the PILOT battery record guide capture within the viewport |  |  |
 | [Dev-T55](tickets/Dev-T55.md) | to-do | Restore the ADMIN JSON merge preview guide capture identity |  |  |
 
