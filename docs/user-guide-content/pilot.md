@@ -72,7 +72,7 @@ One model cannot have overlapping flight intervals across pilots or airfields; d
 
 Open a managed model record and select **Add entry**. Enter the service date, choose whether this is a test entry, then select **Record maintenance**. Confirm the refreshed model shows the maintenance entry.
 
-{{capture:pilot-maintenance-form|PILOT model workspace with the real maintenance form and synthetic service date before submission.}}
+{{capture:pilot-maintenance-form|PILOT model detail heading with the model name and the real maintenance form with the synthetic service date before submission.}}
 
 In the model's **Comments** panel, enter a note and select **Add comment**. The saved comment appears on the record and remains after reload; comments are append-only.
 
