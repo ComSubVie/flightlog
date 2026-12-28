@@ -1316,6 +1316,10 @@ test("capture inventory is deterministic and role-specific Airfields views stay 
         name: "pilot-battery-record-desktop",
         crop: [".detail-heading", ".detail-grid", ".battery-detail-health", ".charge-list"],
       },
+      {
+        name: "pilot-maintenance-form",
+        crop: [".detail-heading", ".maintenance-form"],
+      },
       { name: "pilot-comment-form", crop: [".comment-form"] },
       {
         name: "pilot-maintenance-record-desktop",
@@ -1530,6 +1534,81 @@ test("ADMIN fixed-dialog and PILOT/VIEWER discontiguous-region captures keep det
   assert.ok(
     maintenancePrepareIndex < maintenanceCaptureIndex,
     "The PILOT maintenance date/note/comment readiness check must run before its capture.",
+  );
+
+  // pilot-maintenance-form composes the model detail heading (its model-name
+  // task identity) with the real maintenance form (the synthetic service date
+  // and Record maintenance control) as a discontiguous safe-scope capture.
+  // This metadata assertion must fail the pre-fix workspace-scope definition.
+  const pilotMaintenanceForm = CAPTURE_INVENTORY.find(
+    (capture) => capture.name === "pilot-maintenance-form",
+  );
+  assert.ok(
+    pilotMaintenanceForm,
+    "pilot-maintenance-form must remain in the capture inventory.",
+  );
+  assert.deepEqual(
+    {
+      scope: pilotMaintenanceForm.scope,
+      target: pilotMaintenanceForm.target,
+      crop: pilotMaintenanceForm.crop,
+      documentRegionCapture: pilotMaintenanceForm.documentRegionCapture,
+      role: pilotMaintenanceForm.role,
+      route: pilotMaintenanceForm.route,
+      scenario: pilotMaintenanceForm.scenario,
+      guides: pilotMaintenanceForm.guides,
+    },
+    {
+      scope: "safe",
+      target: ".maintenance-form",
+      crop: [".detail-heading", ".maintenance-form"],
+      documentRegionCapture: true,
+      role: "PILOT",
+      route: "/models/:id",
+      scenario: "maintenance creation form",
+      guides: ["pilot"],
+    },
+    "pilot-maintenance-form must compose the detail heading and maintenance form under safe privacy scope.",
+  );
+  const pilotMaintenanceCaptureCall =
+    'capture("pilot-maintenance-form", setup.guideModelName)';
+  const pilotCommentAssignment =
+    'setup.pilotComment = "Synthetic PILOT guide comment"';
+  const maintenanceSubmitCall = 'clickText(cdp, "Record maintenance")';
+  const pilotMaintenanceCaptureIndex = browserRunner.indexOf(
+    pilotMaintenanceCaptureCall,
+  );
+  const maintenanceSubmitIndex = browserRunner.indexOf(maintenanceSubmitCall);
+  const pilotCommentAssignmentIndex = browserRunner.indexOf(
+    pilotCommentAssignment,
+  );
+  const viewerCommentCheck = browserRunner.match(
+    /assertBodyIncludes\(\s*cdp,\s*setup\.pilotComment,\s*"pilot-authored synthetic model comment",?\s*\)/u,
+  );
+  const viewerCommentCheckIndex = viewerCommentCheck?.index ?? -1;
+  assert.ok(
+    pilotMaintenanceCaptureIndex >= 0 &&
+      maintenanceSubmitIndex >= 0 &&
+      pilotCommentAssignmentIndex >= 0 &&
+      viewerCommentCheckIndex >= 0,
+    "The PILOT maintenance capture, maintenance submit, PILOT comment creation, and VIEWER synthetic comment check must stay present.",
+  );
+  assert.ok(
+    pilotMaintenanceCaptureIndex < maintenanceSubmitIndex &&
+      maintenanceSubmitIndex < pilotCommentAssignmentIndex &&
+      pilotCommentAssignmentIndex < viewerCommentCheckIndex,
+    "The PILOT maintenance capture must precede maintenance submission and PILOT synthetic comment creation, which must precede the VIEWER synthetic comment check.",
+  );
+  const pilotOrderingBoundary = browserRunner.slice(
+    pilotMaintenanceCaptureIndex,
+    viewerCommentCheckIndex + viewerCommentCheck[0].length,
+  );
+  assert.ok(
+    pilotOrderingBoundary.startsWith(pilotMaintenanceCaptureCall) &&
+      pilotOrderingBoundary.includes(maintenanceSubmitCall) &&
+      pilotOrderingBoundary.includes(pilotCommentAssignment) &&
+      pilotOrderingBoundary.endsWith(viewerCommentCheck[0]),
+    "The extracted source boundary must extend from the PILOT maintenance capture through the complete VIEWER synthetic comment assertion.",
   );
 
   // viewer-comment-record now targets the whole activity row so the capture
@@ -1966,6 +2045,7 @@ viewer-battery-record-desktop|VIEWER|/batteries/:id|permitted charged battery re
   }
   const privacyCrops = new Map([
     ["pilot-battery-charge-form", [".charge-panel"]],
+    ["pilot-maintenance-form", [".detail-heading", ".maintenance-form"]],
     ["pilot-comment-form", [".comment-form"]],
     [
       "pilot-maintenance-record-desktop",

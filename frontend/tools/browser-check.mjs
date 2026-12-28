@@ -1224,8 +1224,10 @@ export const CAPTURE_INVENTORY = [
     role: "PILOT",
     route: "/models/:id",
     scenario: "maintenance creation form",
-    scope: "workspace",
+    scope: "safe",
     target: ".maintenance-form",
+    crop: [".detail-heading", ".maintenance-form"],
+    documentRegionCapture: true,
     guides: ["pilot"],
   },
   {
