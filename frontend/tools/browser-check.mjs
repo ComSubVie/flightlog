@@ -19984,6 +19984,7 @@ async function runRealScenarios(
         setup.pilot.username,
         setup.viewer.username,
         setup.guideAdmin.username,
+        setup.disposable.username,
       ],
       bootstrapUsername: setup.admin.username,
       sessionUsername: roleAccount.username,
