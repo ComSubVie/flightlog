@@ -32,7 +32,7 @@ Airfield registers and detail maps are read-only for VIEWERs. Viewers can read p
 
 {{capture:viewer-batteries-register-desktop|VIEWER Batteries workspace showing a synthetic battery and its status in the register.}}
 
-{{capture:viewer-battery-record-desktop|VIEWER battery workspace showing battery details, the health summary and charts, and permitted charge history.}}
+{{capture:viewer-battery-record-desktop|VIEWER battery record context showing the battery details, health summary and charts, and permitted charge history.}}
 
 ### Statistics
 

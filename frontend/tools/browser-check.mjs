@@ -1400,6 +1400,7 @@ export const CAPTURE_INVENTORY = [
     scope: "safe",
     target: ".charge-list",
     crop: [".detail-heading", ".detail-grid", ".battery-detail-health", ".charge-list"],
+    documentRegionCapture: true,
     guides: ["viewer"],
   },
 ];
