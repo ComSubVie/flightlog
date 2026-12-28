@@ -115,7 +115,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Dev-T52](tickets/done/Dev-T52.md) | done | Include the synthetic disposable setup account in guide capture account allowlists | 2026-12-28 |  |
 | [Dev-T53](tickets/done/Dev-T53.md) | done | Restore the PILOT maintenance form guide capture identity and viewer comment prerequisite | 2026-12-28 |  |
 | [Dev-T54](tickets/Dev-T54.md) | to-do | Fit the PILOT battery record guide capture within the viewport |  |  |
-| [Dev-T55](tickets/Dev-T55.md) | to-do | Restore the ADMIN JSON merge preview guide capture identity |  |  |
+| [Dev-T55](tickets/done/Dev-T55.md) | done | Restore the ADMIN JSON merge preview guide capture identity | 2026-12-28 |  |
 | [Dev-T56](tickets/done/Dev-T56.md) | done | Fit the VIEWER battery record guide capture within the viewport | 2026-12-28 |  |
 
 ### Features
