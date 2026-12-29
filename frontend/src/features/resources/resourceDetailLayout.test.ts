@@ -40,6 +40,7 @@ const mocks = vi.hoisted(() => ({
   retire: vi.fn(),
   getFlight: vi.fn(),
   correctFlight: vi.fn(),
+  createFlight: vi.fn(),
   listPilots: vi.fn(),
   listModels: vi.fn(),
   listAirfields: vi.fn(),
@@ -51,11 +52,17 @@ const mocks = vi.hoisted(() => ({
   listAudit: vi.fn(),
   role: 'ADMIN',
   route: { meta: { resource: 'pilots' }, params: { id: '101' }, query: {} },
+  push: vi.fn(),
+  replace: vi.fn(),
 }))
 
 vi.mock('vue-router', async (importOriginal) => {
   const actual = await importOriginal<typeof import('vue-router')>()
-  return { ...actual, useRoute: () => route, useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }
+  return {
+    ...actual,
+    useRoute: () => route,
+    useRouter: () => ({ push: mocks.push, replace: mocks.replace }),
+  }
 })
 
 vi.mock('../../services/flightlogApi', () => ({
@@ -82,7 +89,7 @@ vi.mock('../../services/flightlogApi', () => ({
       addPilot: mocks.addBatteryPilot, removePilot: mocks.removeBatteryPilot,
     },
     flights: {
-      get: mocks.getFlight, correct: mocks.correctFlight, list: mocks.listFlights,
+      get: mocks.getFlight, correct: mocks.correctFlight, create: mocks.createFlight, list: mocks.listFlights,
     },
     users: { list: mocks.listUsers },
     comments: { list: mocks.listComments, add: mocks.addComment },
@@ -242,6 +249,9 @@ beforeEach(() => {
   mocks.retire.mockReset()
   mocks.getFlight.mockReset().mockResolvedValue(flight)
   mocks.correctFlight.mockReset()
+  mocks.createFlight.mockReset()
+  mocks.push.mockReset()
+  mocks.replace.mockReset()
   mocks.listPilots.mockReset().mockResolvedValue(pageOf([pilot]))
   mocks.listModels.mockReset().mockResolvedValue(pageOf([model]))
   mocks.listAirfields.mockReset().mockResolvedValue(pageOf([airfield]))
@@ -724,6 +734,61 @@ describe('resource-detail-retained-management-controls', () => {
       expect(viewer.text()).not.toMatch(/Manage this (pilot|model|battery|flight)/)
       viewer.unmount()
     }
+  })
+})
+
+describe('flight-copy-detail', () => {
+  function copyFlightButton(wrapper: ReturnType<typeof mount>) {
+    return wrapper.find('button[aria-label="Copy flight"]')
+  }
+
+  it('shows Copy flight for ADMIN and a manager of the flight pilot and hides it for VIEWER and an unmanaged PILOT', async () => {
+    const admin = await renderDetail('flights', 104)
+    expect(copyFlightButton(admin).exists()).toBe(true)
+    expect(copyFlightButton(admin).attributes('aria-label')).toBe('Copy flight')
+    expect(copyFlightButton(admin).element.closest('.detail-heading')).not.toBeNull()
+    admin.unmount()
+
+    mocks.role = 'PILOT'
+    const manager = await renderDetail('flights', 104)
+    expect(copyFlightButton(manager).exists()).toBe(true)
+    expect(editButton(manager).exists()).toBe(true)
+    manager.unmount()
+
+    mocks.listPilots.mockResolvedValue(pageOf([
+      { ...pilot, managerIds: [] },
+      { ...pilot, id: 202, name: 'Other pilot', managerIds: [20] },
+    ]))
+    const unmanaged = await renderDetail('flights', 104)
+    expect(copyFlightButton(unmanaged).exists()).toBe(false)
+    expect(editButton(unmanaged).exists()).toBe(false)
+    unmanaged.unmount()
+
+    mocks.role = 'VIEWER'
+    const viewer = await renderDetail('flights', 104)
+    expect(copyFlightButton(viewer).exists()).toBe(false)
+    expect(editButton(viewer).exists()).toBe(false)
+  })
+
+  it('hides Copy flight while the edit dialog is open and navigates with copyFrom without a create request', async () => {
+    const wrapper = await renderDetail('flights', 104)
+    expect(copyFlightButton(wrapper).exists()).toBe(true)
+
+    await openEdit(wrapper)
+    expect(copyFlightButton(wrapper).exists()).toBe(false)
+    expect(editButton(wrapper).exists()).toBe(false)
+    await wrapper.findAll('[role="dialog"] button').find((button) => button.text() === 'Cancel')!.trigger('click')
+    await flushPromises()
+    expect(dialog(wrapper).exists()).toBe(false)
+    expect(copyFlightButton(wrapper).exists()).toBe(true)
+
+    await copyFlightButton(wrapper).trigger('click')
+    await flushPromises()
+    expect(mocks.push).toHaveBeenCalledTimes(1)
+    expect(mocks.push).toHaveBeenCalledWith({ name: 'flights', query: { copyFrom: '104' } })
+    expect(mocks.createFlight).not.toHaveBeenCalled()
+    expect(mocks.correctFlight).not.toHaveBeenCalled()
+    expect(mocks.replace).not.toHaveBeenCalled()
   })
 })
 

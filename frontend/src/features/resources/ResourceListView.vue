@@ -9,6 +9,8 @@
       </button>
     </header>
 
+    <p v-if="copyFromError" class="form-error copy-from-error" role="alert">{{ copyFromError }}</p>
+
     <section v-if="kind === 'airfields'" class="airfield-view-controls" role="group" aria-label="Airfield views">
       <button class="button" :class="airfieldMapView ? 'button-secondary' : 'button-primary'" type="button"
         :aria-pressed="!airfieldMapView" @click="setAirfieldView(false)">List</button>
@@ -217,12 +219,14 @@
         :total-elements="totalElements" @change="changePage" />
     </div>
 
-    <ResourceEditor v-if="!batteryHealthMode" :open="editorOpen" :kind="kind" @close="closeEditor" @saved="load" />
+    <ResourceEditor v-if="!batteryHealthMode" :open="editorOpen" :kind="kind" :copy-source="copySource"
+      @close="closeEditor" @saved="load" />
   </div>
 </template>
 
 <script lang="ts">
 let pendingSortHeaderLabel: string | null = null
+let pendingFlightCopySource: unknown = null
 </script>
 
 <script setup lang="ts">
@@ -234,7 +238,7 @@ import ModelImage from '../../components/ModelImage.vue'
 import PaginationBar from '../../components/PaginationBar.vue'
 import { ApiError } from '../../api/client'
 import type {
-  AirfieldResponse, BatteryResponse, FlightListSort, ListSortOrder, ModelResponse, PilotResponse,
+  AirfieldResponse, BatteryResponse, FlightListSort, FlightResponse, ListSortOrder, ModelResponse, PilotResponse,
 } from '../../api/types'
 import { flightlogApi } from '../../services/flightlogApi'
 import { useAuthStore } from '../../stores/auth'
@@ -377,6 +381,8 @@ const airfieldNames = ref(new Map<number, string>())
 const busy = ref(true)
 const error = ref('')
 const editorOpen = ref(false)
+const copySource = ref<FlightResponse | null>(null)
+const copyFromError = ref('')
 const addButton = ref<HTMLButtonElement | null>(null)
 const tableShell = ref<HTMLElement | null>(null)
 const airfieldMapView = ref(false)
@@ -397,6 +403,7 @@ const sortOrder = ref<'asc' | 'desc'>('desc')
 let listGeneration = 0
 let airfieldListGeneration = 0
 let overviewGeneration = 0
+let copyFromGeneration = 0
 let viewActive = true
 const emptyTitle = computed(() => {
   if (kind.value === 'batteries' && batteryQuery.value !== '') return 'No batteries match this search'
@@ -414,13 +421,55 @@ const overviewFallbackPoints = computed(() => overviewData.value
   .filter((field) => !isMapLatitude(field.latitude)))
 
 function openEditor(): void {
+  copySource.value = null
   editorOpen.value = true
 }
 
 async function closeEditor(): Promise<void> {
   editorOpen.value = false
+  copySource.value = null
   await nextTick()
   addButton.value?.focus()
+}
+
+function copyFromId(): number | null {
+  if (kind.value !== 'flights') return null
+  const raw = route.query.copyFrom
+  if (typeof raw !== 'string' || !/^[1-9]\d*$/u.test(raw)) return null
+  const parsed = Number(raw)
+  return Number.isSafeInteger(parsed) ? parsed : null
+}
+
+async function openCopiedFlight(): Promise<void> {
+  const flightId = copyFromId()
+  if (flightId === null) return
+  copyFromError.value = ''
+  const operation = ++copyFromGeneration
+  let copiedFlight: FlightResponse | null = null
+  try {
+    const flight = await flightlogApi.flights.get(flightId)
+    copiedFlight = flight
+    if (!viewActive || operation !== copyFromGeneration || kind.value !== 'flights') return
+    copySource.value = flight
+    editorOpen.value = true
+    pendingFlightCopySource = flight
+    const query = { ...route.query }
+    delete query.copyFrom
+    await router.replace({ query })
+    await nextTick()
+    if (pendingFlightCopySource === flight) pendingFlightCopySource = null
+  } catch (cause) {
+    if (copiedFlight && pendingFlightCopySource === copiedFlight) pendingFlightCopySource = null
+    if (!viewActive || operation !== copyFromGeneration || kind.value !== 'flights') return
+    copySource.value = null
+    copyFromError.value = cause instanceof ApiError ? cause.message : 'Unable to load the flight to copy.'
+  }
+}
+
+function consumePendingFlightCopySource(): FlightResponse | null {
+  const source = pendingFlightCopySource as FlightResponse | null
+  pendingFlightCopySource = null
+  return source
 }
 
 onBeforeUnmount(() => {
@@ -428,6 +477,7 @@ onBeforeUnmount(() => {
   listGeneration++
   airfieldListGeneration++
   overviewGeneration++
+  copyFromGeneration++
 })
 
 function mapRows<T extends object>(content: T[]): Row[] {
@@ -879,6 +929,15 @@ onMounted(() => {
   if (route.query.batteryId) filters.batteryId = String(route.query.batteryId)
   if (route.query.fromDate) filters.fromDate = String(route.query.fromDate)
   if (route.query.toDate) filters.toDate = String(route.query.toDate)
+  if (kind.value === 'flights') {
+    const pendingCopy = consumePendingFlightCopySource()
+    if (pendingCopy) {
+      copySource.value = pendingCopy
+      editorOpen.value = true
+    } else {
+      void openCopiedFlight()
+    }
+  }
   load()
 })
 

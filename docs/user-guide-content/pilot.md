@@ -56,6 +56,8 @@ After you have a managed pilot, model, charged battery, and a shared airfield, o
 
 The shared **Takeoffs and landings** count is a positive integer that starts at `1`; both takeoff and landing use this one count. Enter the takeoff time, duration, optional context fields, and optional event, then save. Optional context fields are **Purpose**, **Weather**, **Temperature (°C)**, **Wind speed (km/h)**, **Wind gust (km/h)**, **Wind direction (°)**, **Energy used (Wh)**, **Fuel used (ml)**, and **Motor run time (seconds)**; blank fields record no value. The flight form can request a weather suggestion for the selected airfield and takeoff time with **Use weather suggestion**, and you may overwrite any suggested values before saving. Confirm the flight appears in the refreshed register with the count and open the record to check its details.
 
+In the Add Flight form, **Copy last flight** fills the form from the latest flight for the selected pilot. On a flight you may manage, **Copy flight** opens a prefilled Add Flight form from that flight. Review the draft and select **Save flight** to save the new flight.
+
 {{capture:pilot-flight-create-form|PILOT Flights workspace with the real flight form, selected synthetic records, and default takeoff and landing count of one.}}
 
 {{capture:pilot-flights-register-desktop|PILOT Flights workspace showing Mara Feldner's saved flight with the DJI Mini 4 Pro Drone.}}
