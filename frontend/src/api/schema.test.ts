@@ -2621,4 +2621,152 @@ describe('generated response contract types', () => {
     }
   })
 
+  it('validates the weather suggestion response schema and tracked declarations', () => {
+    type WeatherResponse = Schemas['WeatherSuggestionResponse']
+    type WeatherQuery = NonNullable<paths['/api/weather/suggestion']['get']['parameters']['query']>
+    expectTypeOf<WeatherResponse['available']>().toEqualTypeOf<boolean>()
+    expectTypeOf<WeatherResponse['stationName']>().toEqualTypeOf<string | null>()
+    expectTypeOf<WeatherResponse['observedAt']>().toEqualTypeOf<string | null>()
+    expectTypeOf<WeatherResponse['temperatureCelsius']>().toEqualTypeOf<number | null>()
+    expectTypeOf<WeatherResponse['windSpeedKmh']>().toEqualTypeOf<number | null>()
+    expectTypeOf<WeatherResponse['windGustKmh']>().toEqualTypeOf<number | null>()
+    expectTypeOf<WeatherResponse['windDirectionDegrees']>().toEqualTypeOf<number | null>()
+    expectTypeOf<OptionalKeys<WeatherResponse>>().toEqualTypeOf<never>()
+    expectTypeOf<WeatherQuery>().toEqualTypeOf<{ airfieldId: number; takeoffAt: string }>()
+    expectTypeOf<keyof paths['/api/weather/suggestion']['get']['responses']>()
+      .toEqualTypeOf<200 | 400 | 401 | 404>()
+
+    const expectedProperties = [
+      'available', 'stationName', 'observedAt', 'temperatureCelsius', 'windSpeedKmh', 'windGustKmh',
+      'windDirectionDegrees',
+    ]
+    const descriptions: Record<string, string> = {
+      available:
+        'True when a nearby active station provided usable weather values; false when no suggestion is available, in which case every other property is null.',
+      stationName:
+        'Name of the selected active TAWES station, or null when no suggestion is available.',
+      observedAt:
+        'Observation timestamp returned by the provider, or null when no suggestion is available.',
+      temperatureCelsius:
+        'Temperature in degrees Celsius rounded half up to one decimal place, or null when the provider has no value or no suggestion is available.',
+      windSpeedKmh:
+        'Wind speed in km/h converted from m/s and rounded half up to one decimal place, or null when the provider has no value or no suggestion is available.',
+      windGustKmh:
+        'Wind gust in km/h converted from m/s and rounded half up to one decimal place, or null when the provider has no value or no suggestion is available.',
+      windDirectionDegrees:
+        'Wind direction in whole degrees from 0 through 359 rounded half up, or null when the provider has no value or no suggestion is available.',
+    }
+    const schema = openApi.components.schemas.WeatherSuggestionResponse
+    expect(Object.keys(schema.properties ?? {}).sort()).toEqual([...expectedProperties].sort())
+    expect([...(schema.required ?? [])].sort()).toEqual([...expectedProperties].sort())
+    for (const field of expectedProperties) {
+      expect(schema.properties?.[field], field).toMatchObject({ description: descriptions[field] })
+    }
+    expect(schema.properties?.available).toEqual({
+      type: 'boolean', description: descriptions.available,
+    })
+    expect(schema.properties?.stationName).toEqual({
+      type: ['string', 'null'], description: descriptions.stationName,
+    })
+    expect(schema.properties?.observedAt).toEqual({
+      type: ['string', 'null'], format: 'date-time', description: descriptions.observedAt,
+    })
+    expect(schema.properties?.temperatureCelsius).toEqual({
+      type: ['number', 'null'], description: descriptions.temperatureCelsius,
+    })
+    expect(schema.properties?.windSpeedKmh).toEqual({
+      type: ['number', 'null'], description: descriptions.windSpeedKmh,
+    })
+    expect(schema.properties?.windGustKmh).toEqual({
+      type: ['number', 'null'], description: descriptions.windGustKmh,
+    })
+    expect(schema.properties?.windDirectionDegrees).toEqual({
+      type: ['integer', 'null'], format: 'int32', description: descriptions.windDirectionDegrees,
+    })
+
+    const validate = validateComponent('WeatherSuggestionResponse')
+    const valid = {
+      available: true, stationName: 'Station One', observedAt: '2026-01-02T10:10:00+00:00',
+      temperatureCelsius: 12.3, windSpeedKmh: 4.1, windGustKmh: null, windDirectionDegrees: 0,
+    }
+    expect(validate(valid), 'complete suggestion').toBe(true)
+    expect(validate({
+      available: false, stationName: null, observedAt: null, temperatureCelsius: null,
+      windSpeedKmh: null, windGustKmh: null, windDirectionDegrees: null,
+    }), 'unavailable suggestion with explicit nulls').toBe(true)
+    const missingGust = { ...valid } as Record<string, unknown>
+    delete missingGust.windGustKmh
+    for (const [label, candidate] of [
+      ['missing wind gust', missingGust],
+      ['string available', { ...valid, available: 'true' }],
+      ['null available', { ...valid, available: null }],
+      ['invalid observedAt', { ...valid, observedAt: 'not-a-date' }],
+      ['string station name', { ...valid, stationName: 4 }],
+      ['fractional wind direction', { ...valid, windDirectionDegrees: 1.5 }],
+      ['string wind direction', { ...valid, windDirectionDegrees: '0' }],
+    ] as Array<[string, unknown]>) {
+      expect(validate(candidate), label).toBe(false)
+    }
+
+    const operation = openApi.paths['/api/weather/suggestion'].get
+    expect(operation?.operationId).toBe('getWeatherSuggestion')
+    expect(operation?.summary).toBe('Suggest flight weather and wind from a nearby station')
+    expect(operation?.description).toBe(
+      'Returns a weather and wind suggestion for a read-only airfield. The backend selects the nearest active '
+      + 'GeoSphere Austria TAWES station within 50 km of the airfield coordinates and reads the closest 10-minute '
+      + 'observation at the takeoff time. `ADMIN`, `PILOT`, and `VIEWER` callers may read it when they can read '
+      + 'the airfield. A provider failure, missing station, missing usable parameters, or malformed provider '
+      + 'response returns `200` with `available` false and every other property null. The user may overwrite '
+      + 'every suggested value before saving.')
+    expect(operation?.parameters.map((parameter) => parameter.name)).toEqual(['airfieldId', 'takeoffAt'])
+    for (const parameter of operation?.parameters ?? []) {
+      expect(parameter.in).toBe('query')
+      expect(parameter.required).toBe(true)
+    }
+    expect(operation?.parameters[0]?.description).toBe(
+      'Readable airfield identifier as a positive 64-bit integer. Missing, non-numeric, or non-positive text '
+      + 'returns 400; an unknown airfield or an airfield the caller cannot read returns 404.')
+    expect(operation?.parameters[0]?.schema).toEqual({
+      type: 'integer', format: 'int64', minimum: 1,
+    })
+    expect(operation?.parameters[1]?.description).toBe(
+      'Takeoff instant as an ISO-8601 date-time with offset. Missing or invalid text returns 400. The '
+      + 'observation uses the 10-minute UTC boundary at or before this instant.')
+    expect(operation?.parameters[1]?.schema).toEqual({ type: 'string', format: 'date-time' })
+    expect(operation?.requestBody).toBeUndefined()
+    expect(Object.keys(operation?.responses ?? {}).sort()).toEqual(['200', '400', '401', '404'])
+    expect(operation?.responses['200']?.content?.['application/json']?.schema)
+      .toEqual({ $ref: '#/components/schemas/WeatherSuggestionResponse' })
+    for (const status of ['400', '401', '404']) {
+      expect(operation?.responses[status]?.content?.['application/json']?.schema, status)
+        .toEqual({ $ref: '#/components/schemas/ApiErrorResponse' })
+    }
+    expect(operation?.responses['403']).toBeUndefined()
+    expect(operation?.responses['409']).toBeUndefined()
+
+    const tracked = readFileSync(path.resolve(process.cwd(), 'src/api/schema.d.ts'), 'utf8')
+    expect(tracked).toContain('WeatherSuggestionResponse: {')
+    expect(tracked).toContain('"/api/weather/suggestion"')
+    expect(tracked).toContain('get: operations["getWeatherSuggestion"]')
+    expect(tracked).toContain('stationName: string | null;')
+    expect(tracked).toContain('observedAt: string | null;')
+    expect(tracked).toContain('windDirectionDegrees: number | null;')
+    const declaredTypes = readFileSync(path.resolve(process.cwd(), 'src/api/types.ts'), 'utf8')
+    expect(declaredTypes).toContain('export type WeatherSuggestionResponse')
+    expect(declaredTypes).toContain('export type WeatherSuggestionQuery')
+    const temporaryDirectory = mkdtempSync(path.join(os.tmpdir(), 'flightlog-weather-schema-repeat-'))
+    try {
+      const output = path.join(temporaryDirectory, 'schema.d.ts')
+      execFileSync(process.execPath, [
+        'node_modules/openapi-typescript/bin/cli.js',
+        '../contracts/openapi.yaml',
+        '--default-non-nullable', 'false',
+        '-o', output,
+      ], { cwd: process.cwd(), stdio: 'pipe' })
+      expect(readFileSync(output, 'utf8')).toBe(tracked)
+    } finally {
+      rmSync(temporaryDirectory, { recursive: true, force: true })
+    }
+  })
+
 })

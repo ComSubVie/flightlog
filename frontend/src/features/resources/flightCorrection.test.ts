@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   listAirfields: vi.fn(),
   listComments: vi.fn(),
   listAudit: vi.fn(),
+  weatherSuggestion: vi.fn(),
   route: { meta: { resource: 'flights' }, params: { id: '10' }, query: { page: '2', pilotId: '5' } },
   role: 'PILOT',
   push: vi.fn(),
@@ -38,6 +39,7 @@ vi.mock('../../services/flightlogApi', () => ({
     comments: { list: mocks.listComments, add: vi.fn() },
     audit: { list: mocks.listAudit },
     users: { list: vi.fn() },
+    weather: { suggestion: mocks.weatherSuggestion },
   },
 }))
 
@@ -109,6 +111,7 @@ beforeEach(() => {
   mocks.push.mockReset()
   mocks.getFlight.mockReset().mockImplementation(async (id: number) => id === 11 ? otherFlight : originalFlight)
   mocks.correctFlight.mockReset().mockResolvedValue({ ...originalFlight, durationSeconds: 420, event: 'Saved event' })
+  mocks.weatherSuggestion.mockReset()
   mocks.listFlights.mockReset().mockResolvedValue(emptyPage)
   mocks.listPilots.mockReset().mockResolvedValue(pageOf([managedPilot]))
   mocks.listModels.mockReset().mockResolvedValue(emptyPage)
@@ -840,4 +843,171 @@ describe('flight correction detail view', () => {
     expect(wrapper.text()).not.toContain('stale previous-flight load failure')
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
+  it('shows the weather suggestion action in the Edit flight dialog for a managing pilot', async () => {
+    const wrapper = trackedMount()
+    await flushPromises()
+    await editButton(wrapper)!.trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('button').some((item) => item.text() === 'Use weather suggestion')).toBe(true)
+    expect(wrapper.get('.modal-panel[role="dialog"]').text()).toContain('Edit flight')
+  })
+
+  it('fills only the four weather and wind dialog fields, keeps the draft, and saves overwritten values', async () => {
+    const contextFlight = {
+      ...originalFlight,
+      weather: 'Clear skies', temperatureCelsius: 10, windSpeedKmh: 2, windGustKmh: 3,
+      windDirectionDegrees: 4, purpose: 'TRAINING', energyUsedWh: 45.5,
+    }
+    mocks.getFlight.mockResolvedValue(contextFlight)
+    mocks.correctFlight.mockImplementation(async (_id: number, request: Record<string, unknown>) => ({
+      ...contextFlight, ...request, id: contextFlight.id,
+    }))
+    mocks.weatherSuggestion.mockResolvedValueOnce({
+      available: true, stationName: 'Station One', observedAt: '2026-01-02T10:00:00+00:00',
+      temperatureCelsius: 12.3, windSpeedKmh: 4.1, windGustKmh: null, windDirectionDegrees: 0,
+    })
+    const wrapper = trackedMount()
+    await flushPromises()
+    await editButton(wrapper)!.trigger('click')
+    await flushPromises()
+    const takeoffValue = (wrapper.get('#edit-flight-takeoff').element as HTMLInputElement).value
+    await wrapper.findAll('button').find((item) => item.text() === 'Use weather suggestion')!.trigger('click')
+    await flushPromises()
+
+    expect(mocks.weatherSuggestion).toHaveBeenCalledTimes(1)
+    expect(mocks.weatherSuggestion).toHaveBeenCalledWith({
+      airfieldId: 7, takeoffAt: new Date(takeoffValue).toISOString(),
+    })
+    expect((wrapper.get('#edit-flight-temperature').element as HTMLInputElement).value).toBe('12.3')
+    expect((wrapper.get('#edit-flight-wind-speed').element as HTMLInputElement).value).toBe('4.1')
+    expect((wrapper.get('#edit-flight-wind-gust').element as HTMLInputElement).value).toBe('')
+    expect((wrapper.get('#edit-flight-wind-direction').element as HTMLInputElement).value).toBe('0')
+    expect((wrapper.get('#edit-flight-weather').element as HTMLInputElement).value).toBe('Clear skies')
+    expect((wrapper.get('#edit-flight-event').element as HTMLTextAreaElement).value).toBe('Original event')
+    expect((wrapper.get('#edit-flight-purpose').element as HTMLSelectElement).value).toBe('TRAINING')
+    expect((wrapper.get('#edit-flight-energy-used').element as HTMLInputElement).value).toBe('45.5')
+    expect(wrapper.text()).toContain('Weather suggestion from Station One. You can edit the values before saving.')
+    expect(document.activeElement).toBe(
+      wrapper.findAll('button').find((item) => item.text() === 'Use weather suggestion')!.element,
+    )
+
+    await wrapper.get('#edit-flight-temperature').setValue('15.5')
+    await wrapper.get('#edit-flight-wind-speed').setValue('5')
+    await wrapper.get('[role="dialog"] form').trigger('submit')
+    await flushPromises()
+    expect(mocks.correctFlight).toHaveBeenCalledTimes(1)
+    expect(mocks.correctFlight.mock.calls[0][1]).toMatchObject({
+      weather: 'Clear skies', temperatureCelsius: 15.5, windSpeedKmh: 5, windGustKmh: null,
+      windDirectionDegrees: 0, purpose: 'TRAINING', energyUsedWh: 45.5,
+    })
+  })
+
+  it('sends no dialog suggestion request when the flight has no readable airfield or takeoff time', async () => {
+    mocks.getFlight.mockResolvedValue({ ...originalFlight, airfieldId: null })
+    const hidden = trackedMount()
+    await flushPromises()
+    await editButton(hidden)!.trigger('click')
+    await flushPromises()
+    await hidden.findAll('button').find((item) => item.text() === 'Use weather suggestion')!.trigger('click')
+    await flushPromises()
+    expect(mocks.weatherSuggestion).not.toHaveBeenCalled()
+    expect(hidden.text()).toContain('Select an airfield and takeoff time first.')
+    hidden.unmount()
+    mounted.splice(mounted.indexOf(hidden), 1)
+
+    mocks.getFlight.mockResolvedValue(originalFlight)
+    const noTakeoff = trackedMount()
+    await flushPromises()
+    await editButton(noTakeoff)!.trigger('click')
+    await flushPromises()
+    await noTakeoff.get('#edit-flight-takeoff').setValue('')
+    await noTakeoff.findAll('button').find((item) => item.text() === 'Use weather suggestion')!.trigger('click')
+    await flushPromises()
+    expect(mocks.weatherSuggestion).not.toHaveBeenCalled()
+    expect(noTakeoff.text()).toContain('Select an airfield and takeoff time first.')
+  })
+
+  it('disables the dialog suggestion button while pending and ignores stale responses after a draft or target change', async () => {
+    let resolveSuggestion!: (value: Record<string, unknown>) => void
+    mocks.weatherSuggestion.mockImplementationOnce(() => new Promise((resolve) => {
+      resolveSuggestion = resolve
+    }))
+    const wrapper = trackedMount()
+    await flushPromises()
+    await editButton(wrapper)!.trigger('click')
+    await flushPromises()
+    const suggestionButton = () => wrapper.findAll('button')
+      .find((item) => item.text() === 'Use weather suggestion')!
+    await suggestionButton().trigger('click')
+    await flushPromises()
+    expect((suggestionButton().element as HTMLButtonElement).disabled).toBe(true)
+    await wrapper.get('#edit-flight-event').setValue('Edited while weather pending')
+    expect((suggestionButton().element as HTMLButtonElement).disabled).toBe(true)
+    await wrapper.get('#edit-flight-takeoff').setValue('2026-01-03T10:00')
+    resolveSuggestion({
+      available: true, stationName: 'Station One', observedAt: '2026-01-02T10:00:00+00:00',
+      temperatureCelsius: 12.3, windSpeedKmh: 4.1, windGustKmh: 4, windDirectionDegrees: 90,
+    })
+    await flushPromises()
+    expect((wrapper.get('#edit-flight-temperature').element as HTMLInputElement).value).toBe('')
+    expect(wrapper.text()).not.toContain('Weather suggestion from Station One.')
+
+    let resolveClose!: (value: Record<string, unknown>) => void
+    mocks.weatherSuggestion.mockImplementationOnce(() => new Promise((resolve) => {
+      resolveClose = resolve
+    }))
+    await wrapper.get('#edit-flight-takeoff').setValue(
+      (wrapper.get('#edit-flight-takeoff').element as HTMLInputElement).value || '2026-01-02T10:00',
+    )
+    await suggestionButton().trigger('click')
+    await flushPromises()
+    await button(wrapper, 'Cancel')!.trigger('click')
+    await flushPromises()
+    resolveClose({
+      available: true, stationName: 'Station One', observedAt: '2026-01-02T10:00:00+00:00',
+      temperatureCelsius: 12.3, windSpeedKmh: 4.1, windGustKmh: 4, windDirectionDegrees: 90,
+    })
+    await flushPromises()
+    expect(wrapper.find('#edit-flight-temperature').exists()).toBe(false)
+    await editButton(wrapper)!.trigger('click')
+    await flushPromises()
+    expect((wrapper.get('#edit-flight-temperature').element as HTMLInputElement).value).toBe('')
+    expect(wrapper.text()).not.toContain('Weather suggestion from Station One.')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('leaves the dialog draft unchanged for unavailable and failed weather responses', async () => {
+    const contextFlight = {
+      ...originalFlight,
+      weather: 'Clear skies', temperatureCelsius: 10, windSpeedKmh: 2, windGustKmh: 3,
+      windDirectionDegrees: 4,
+    }
+    mocks.getFlight.mockResolvedValue(contextFlight)
+    mocks.weatherSuggestion
+      .mockResolvedValueOnce({
+        available: false, stationName: null, observedAt: null, temperatureCelsius: null,
+        windSpeedKmh: null, windGustKmh: null, windDirectionDegrees: null,
+      })
+      .mockRejectedValueOnce(new ApiError(503, 'Weather service unavailable'))
+    const wrapper = trackedMount()
+    await flushPromises()
+    await editButton(wrapper)!.trigger('click')
+    await flushPromises()
+    const suggestionButton = () => wrapper.findAll('button')
+      .find((item) => item.text() === 'Use weather suggestion')!
+    await suggestionButton().trigger('click')
+    await flushPromises()
+    expect((wrapper.get('#edit-flight-temperature').element as HTMLInputElement).value).toBe('10')
+    expect((wrapper.get('#edit-flight-wind-speed').element as HTMLInputElement).value).toBe('2')
+    expect((wrapper.get('#edit-flight-wind-gust').element as HTMLInputElement).value).toBe('3')
+    expect((wrapper.get('#edit-flight-wind-direction').element as HTMLInputElement).value).toBe('4')
+    expect(wrapper.text()).toContain('No weather suggestion available. Enter weather values manually.')
+
+    await suggestionButton().trigger('click')
+    await flushPromises()
+    expect((wrapper.get('#edit-flight-temperature').element as HTMLInputElement).value).toBe('10')
+    expect((wrapper.get('#edit-flight-weather').element as HTMLInputElement).value).toBe('Clear skies')
+    expect(wrapper.find('.weather-suggestion [role="alert"]').text()).toContain('Weather service unavailable')
+  })
+
 })

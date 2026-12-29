@@ -263,6 +263,13 @@
               <input id="flight-wind-direction" v-model="form.windDirectionDegrees" class="form-control"
                 type="number" min="0" max="359" step="1" />
             </FormField>
+            <div v-if="auth.hasRole('ADMIN', 'PILOT')" class="form-field form-field-full weather-suggestion">
+              <button ref="weatherSuggestionButton" class="button button-secondary" type="button"
+                :disabled="weatherSuggestionPending" :aria-busy="weatherSuggestionPending"
+                @click="requestWeatherSuggestion">Use weather suggestion</button>
+              <p v-if="weatherSuggestionMessage" class="field-hint" role="status">{{ weatherSuggestionMessage }}</p>
+              <p v-if="weatherSuggestionAlert" class="form-error" role="alert">{{ weatherSuggestionAlert }}</p>
+            </div>
             <FormField label="Energy used (Wh)" field-id="flight-energy-used" :error="fieldErrors.energyUsedWh">
               <input id="flight-energy-used" v-model="form.energyUsedWh" class="form-control" type="number"
                 min="0" step="any" />
@@ -348,6 +355,7 @@ import AirfieldMap from './AirfieldMap.vue'
 import { isMapLatitude, type MapCenter } from './airfieldMapGeometry'
 import { activeBatteriesForPilot, pilotsUserCanManage, toBatteryIds } from '../flights/flightRules'
 import { evaluateBatteryCombination } from '../flights/batteryCombination'
+import { applyWeatherSuggestion, useWeatherSuggestion } from '../flights/weatherSuggestion'
 import ModelImageField from './ModelImageField.vue'
 import { modelSizeLabel } from './modelSizeLabel'
 import { resourceLabels, type ResourceKind } from './resourceTypes'
@@ -378,6 +386,14 @@ const modelsLoading = ref(false)
 const modelOptionsError = ref('')
 const airfieldOptionsError = ref('')
 const formError = ref('')
+const weatherSuggestionButton = ref<HTMLButtonElement | null>(null)
+const {
+  pending: weatherSuggestionPending,
+  message: weatherSuggestionMessage,
+  alertMessage: weatherSuggestionAlert,
+  request: requestWeatherSuggestionRequest,
+  invalidate: invalidateWeatherSuggestion,
+} = useWeatherSuggestion()
 const fieldErrors = reactive<Record<string, string>>({})
 const form = reactive({ name: '', description: '', registration: '', latitude: '' as number | '',
   longitude: '' as number | '', elevationMeters: '' as number | '', types: [] as AirfieldType[],
@@ -485,7 +501,19 @@ onBeforeUnmount(() => {
   airfieldSaveGeneration++
   optionsGeneration++
   modelLoadGeneration++
+  invalidateWeatherSuggestion()
 })
+
+async function requestWeatherSuggestion(): Promise<void> {
+  const outcome = await requestWeatherSuggestionRequest(
+    { airfieldId: form.airfieldId, takeoffAt: form.takeoffAt },
+    (suggestion) => applyWeatherSuggestion(form, suggestion),
+  )
+  if (outcome !== 'stale') {
+    await nextTick()
+    weatherSuggestionButton.value?.focus()
+  }
+}
 
 function nullableNumber(value: string | number): number | null {
   return value === '' ? null : Number(value)
@@ -525,6 +553,7 @@ function resetForm(): void {
     windDirectionDegrees: '', energyUsedWh: '', fuelUsedMl: '', motorRunTimeSeconds: '' })
   Object.keys(fieldErrors).forEach((key) => delete fieldErrors[key])
   formError.value = ''
+  invalidateWeatherSuggestion()
   optionsError.value = ''
   optionsLoading.value = false
   modelsLoading.value = false
@@ -813,12 +842,17 @@ async function submit(): Promise<void> {
   }
 }
 
+watch(() => [form.airfieldId, form.takeoffAt, props.kind], () => {
+  invalidateWeatherSuggestion()
+})
+
 watch(() => props.open, async (open) => {
   if (!open) {
     optionsGeneration++
     modelLoadGeneration++
     optionsLoading.value = false
     modelsLoading.value = false
+    invalidateWeatherSuggestion()
     if (props.kind === 'airfields') {
       airfieldSaveGeneration++
       busy.value = false

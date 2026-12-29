@@ -4,7 +4,7 @@ import type {
   AirfieldListQuery, AirfieldListSort, BatteryImportCommitQuery, BatteryImportQuery, BatteryListQuery,
   BatteryListSort, BatteryTransferExportQuery, FlightFilters, FlightListQuery, FlightStatisticsQuery,
   FlightStatisticsResponse, FlightTransferExportQuery, ModelListQuery, ModelStatisticsResponse,
-  PilotListQuery, PilotStatisticsResponse,
+  PilotListQuery, PilotStatisticsResponse, WeatherSuggestionQuery, WeatherSuggestionResponse,
 } from '../api/types'
 import { flightlogApi } from './flightlogApi'
 
@@ -928,5 +928,38 @@ describe('pilot and model statistics client', () => {
     expectTypeOf(modelResult).toEqualTypeOf<ModelStatisticsResponse>()
     expect(pilotResult.footprint.mostUsedModel?.id).toBe(2)
     expect(modelResult.summary.pilotFlights[0].name).toBe('Synthetic pilot')
+  })
+})
+
+describe('weather suggestion client', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('requests GET /api/weather/suggestion with encoded query parameters and a typed response', async () => {
+    const response: WeatherSuggestionResponse = {
+      available: true, stationName: 'Station One', observedAt: '2026-01-02T10:10:00+00:00',
+      temperatureCelsius: 12.3, windSpeedKmh: 4.1, windGustKmh: null, windDirectionDegrees: 0,
+    }
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(response), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const suggestion = await flightlogApi.weather.suggestion({
+      airfieldId: 12, takeoffAt: '2026-01-02T10:15:00+02:00',
+    })
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      '/api/weather/suggestion?airfieldId=12&takeoffAt=2026-01-02T10%3A15%3A00%2B02%3A00')
+    const url = new URL(String(fetchMock.mock.calls[0][0]), 'http://localhost')
+    expect([...url.searchParams.entries()]).toEqual([
+      ['airfieldId', '12'], ['takeoffAt', '2026-01-02T10:15:00+02:00'],
+    ])
+    expect(fetchMock.mock.calls[0][1].method ?? 'GET').toBe('GET')
+    expectTypeOf(suggestion).toEqualTypeOf<WeatherSuggestionResponse>()
+    expectTypeOf<Parameters<typeof flightlogApi.weather.suggestion>[0]>()
+      .toEqualTypeOf<WeatherSuggestionQuery>()
+    expectTypeOf<Parameters<typeof flightlogApi.weather.suggestion>[0]>()
+      .toEqualTypeOf<{ airfieldId: number; takeoffAt: string }>()
+    expect(suggestion.temperatureCelsius).toBe(12.3)
+    expect(suggestion.windGustKmh).toBeNull()
   })
 })

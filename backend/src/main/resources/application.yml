@@ -32,3 +32,7 @@ flightlog:
   jwt:
     secret: ${JWT_SECRET:flightlog-development-secret-key-change-me-32bytes}
     expiration-seconds: 3600
+  weather:
+    geosphere:
+      base-url: https://dataset.api.hub.geosphere.at/v1
+      timeout-millis: 5000

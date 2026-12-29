@@ -51,6 +51,8 @@ import type {
   RoleChangeRequest,
   UserResponse,
   UserUpdateRequest,
+  WeatherSuggestionQuery,
+  WeatherSuggestionResponse,
 } from '../api/types'
 
 type BackupPreviewMode = NonNullable<
@@ -252,6 +254,12 @@ export const flightlogApi = {
     get: (filters: FlightStatisticsQuery = {}) =>
       http.get<FlightStatisticsResponse>(
         `/api/flight-statistics${http.queryString(statisticsQuery(filters))}`),
+  },
+
+  weather: {
+    suggestion: ({ airfieldId, takeoffAt }: WeatherSuggestionQuery) =>
+      http.get<WeatherSuggestionResponse>(
+        `/api/weather/suggestion${http.queryString({ airfieldId, takeoffAt })}`),
   },
 
   flightTransfers: {
