@@ -59,6 +59,7 @@ class CommitScope {
         "frontend/Dockerfile.browser-check",
         "frontend/README.md",
         "frontend/SPEC.md",
+        "frontend/nginx.conf",
         "frontend/package-lock.json",
         "frontend/tools/browser-check.cli-fixture.mjs",
         "frontend/tools/browser-check.lifecycle.mjs",
