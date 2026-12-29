@@ -20,7 +20,7 @@ Do not format generated or historical evidence as part of this check unless a sp
 4. Relative Markdown links and images resolve to the intended targets; plan links resolve to ticket/check files and agent wrappers resolve to role files.
 5. Markdown headings, lists, tables, and code fences are structurally valid, with no trailing whitespace and a final newline.
    - Check list structure separately across every in-scope path. Report the method, coverage, results, and limits; Prettier or general heading, table, and fence checks alone do not prove list validity.
-   - A line-based structure or prose-wrap validator must mask YAML front matter and HTML comment spans before it matches list or paragraph markers, and must require whitespace or end of line after a list marker. The report must record these heuristic limits.
+   - A line-based structure or prose-wrap validator must mask YAML front matter and HTML comment spans before it matches list or paragraph markers, and must require whitespace or end of line after a list marker. A line-based prose-wrap validator starts a new paragraph group at every list item, and a line-based structure or prose-wrap validator resets list context when a non-indented prose line replaces it so an indented code block after a list is not read as prose. The report must record these heuristic limits.
 
 ## Finding and fix rules
 
@@ -38,7 +38,7 @@ First, build and save the bounded in-scope path list in the run folder with the 
 - From `frontend/`, run `./node_modules/.bin/prettier --file-info ../<path>` for each exact in-scope Markdown path. Record each path that reports `ignored: true` as skipped and as a finding.
 - From `frontend/`, run `./node_modules/.bin/prettier --check ../<exact in-scope Markdown paths>`. Prefix each path with `../`.
 - From the repository root, run `git diff --check -- . ':(exclude)docs/user-guide'`.
-- A line-based structure or prose-wrap validator for topic 5 masks YAML front matter and HTML comment spans before it matches list or paragraph markers, requires whitespace or end of line after a list marker, and records these heuristic limits in the report; do not prescribe a fixed script or treat a new Markdown linter or formatter as that validator.
+- A line-based structure or prose-wrap validator for topic 5 masks YAML front matter and HTML comment spans before it matches list or paragraph markers, requires whitespace or end of line after a list marker, starts a new paragraph group at every list item in a prose-wrap validator, resets list context when a non-indented prose line replaces it in a structure or prose-wrap validator so an indented code block after a list is not read as prose, and records these heuristic limits in the report; do not prescribe a fixed script or treat a new Markdown linter or formatter as that validator.
 - Record the exact paths and command results. Do not claim link or anchor resolution from Prettier; inspect those separately.
 
 ## Report requirements

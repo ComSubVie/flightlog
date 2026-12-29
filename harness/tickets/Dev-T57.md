@@ -1,7 +1,5 @@
 # Dev-T57. Document the English-locale user-guide command and host-locale rendering
 
-Draft from Compliance-07-20261228-2315: needs Ticket Author refinement before implementation
-
 When writing or editing human-written prose, follow the shared Simple English rule in `CLAUDE.md`.
 
 ## Execution profile
@@ -11,7 +9,17 @@ When writing or editing human-written prose, follow the shared Simple English ru
   "lane": "lightweight",
   "changeClass": "documentation",
   "paths": ["README.md"],
-  "checks": [],
+  "checks": [
+    {
+      "cwd": "frontend",
+      "argv": [
+        "node",
+        "--test",
+        "--test-name-pattern=README documents the canonical runner",
+        "tools/user-guide.node-test.mjs"
+      ]
+    }
+  ],
   "noBehaviorChange": true,
   "noSecurityChange": true,
   "noApiChange": true,
@@ -30,12 +38,13 @@ Source: Run `Compliance-07-20261228-2315`, report `## Findings` entry 2, at revi
 
 ## Scope and contract
 
-- Update the guide-generation instructions in `README.md` so they name `make user-guide` as the host command and `make user-guide-container` as the English-locale container command.
-- State that native browser controls, such as file-input buttons and native date inputs, follow the host operating-system locale, so host generation on a non-English host can render non-English native controls in the English guides.
-- State that the container target fixes its operating-system locale to `en_US.UTF-8` and needs a Docker daemon.
-- Keep the existing evidence-directory, isolated-setup, port, cleanup, and `CHROME_BIN` guidance unchanged.
+- In `README.md`, update the `## Real-browser checks` paragraph beginning ``With frontend dependencies installed and a local bootstrap administrator configured in the root `.env`, run`` to name both guide-generation commands: `make user-guide` as the host command and `make user-guide-container` as the English-locale container command.
+- State that native browser controls, such as file-input buttons and native date inputs, follow the host operating-system locale, so host `make user-guide` generation on a non-English host can render non-English native controls in the English guides.
+- State that `make user-guide-container` fixes its operating-system locale to `en_US.UTF-8` for English captures and needs a Docker daemon.
+- Keep the existing evidence-directory, isolated-setup, port, cleanup, `CHROME_BIN`, and no-added-package guidance unchanged. Keep the exact `README.md` substrings asserted by the existing README test in `frontend/tools/user-guide.node-test.mjs` verbatim.
+- Keep the existing host command instructions and prerequisites, and add the container command and the locale difference.
 - Do not change `Makefile`, the guide generator, the browser runner, any guide source, or the guide checks.
-- Do not add new commands, options, or behavior claims.
+- Do not add new commands, options, or behavior claims. Do not claim that the container target forwards host locale environment variables or `FLIGHTLOG_BROWSER_EVIDENCE_DIR` into the container.
 - Prerequisites: None.
 
 ### Lesson provenance
@@ -62,18 +71,22 @@ Additional implementation paths:
 
 Durable automated tests:
 
-- No new test. The existing `README documents the canonical runner and guide evidence configuration` test in `frontend/tools/user-guide.node-test.mjs` must still pass: `cd frontend && node --test --test-name-pattern="README documents the canonical runner" tools/user-guide.node-test.mjs`.
+- No new test. The existing `README documents the canonical runner and guide evidence configuration` test in `frontend/tools/user-guide.node-test.mjs` must still pass: `cd frontend && node --test --test-name-pattern="README documents the canonical runner" tools/user-guide.node-test.mjs`. This command is listed in the execution profile so the tool-managed runner retains its output. The test asserts exact `README.md` substrings for the preserved evidence-directory guidance; it does not assert the new `make user-guide-container` or locale statements.
 
 Standard project checks:
 
-- Documentation-only change: no application build or test checks are required beyond the focused README test. Run `git diff --check`.
-- Before the commit, run `make -o install format-markdown FILES="README.md"` from the repository root and review the changed text.
+- Documentation-only change: no application build or test checks are required beyond the focused README test. Run `git diff --check` and inspect the changed text for malformed structure.
+- Before the commit, the Implementor confirms `frontend/node_modules/.bin/prettier` is available, runs `make -o install format-markdown FILES="README.md"` from the repository root as the pre-commit step, and reviews the changed text. In this tool-managed lightweight run, the runner's automatic Markdown formatting log from the check attempt (`format-markdown` in write mode for the uncommitted change before the implementation commit, or `format-markdown-check` in read-only mode on a committed tree) must exit 0. The lightweight lane has no Evaluator; the committed-tree `format-markdown-check` log provides the read-only check-mode evidence.
+- The tool-managed runner's execution-profile check and the commit-scope gate restrict tracked implementation changes to `README.md`. `README.md` is supplied as an exact ticket allowance under `Scope-gate allowances`.
 
 ## One-time manual verification
 
-- Read the updated `README.md` guide-generation section and confirm that a reader can see which command produces English-locale captures and why the host command depends on the host locale.
+- Implementor-performable (no human-only check): read the updated `## Real-browser checks` section in `README.md` and confirm that a reader can see which command fixes the locale for English captures, why the host command depends on the host locale, and that the container command needs a Docker daemon. Confirm the preserved evidence-directory, isolated-setup, port, cleanup, and `CHROME_BIN` guidance is unchanged. This is a prose-clarity review with no automated assertion; check the stated facts against the `user-guide` and `user-guide-container` targets in `Makefile` and the `en_US.UTF-8` locale settings in `frontend/Dockerfile.browser-check`.
 
 ## Acceptance criteria
 
-- `README.md` names `make user-guide` and `make user-guide-container`, states which one fixes the locale for English captures, and warns that native controls follow the host operating-system locale for the host command.
-- The existing README test passes and no tracked file other than `README.md` changes during implementation.
+- `README.md` in the `## Real-browser checks` section names `make user-guide` and `make user-guide-container`, states that `make user-guide-container` fixes its operating-system locale to `en_US.UTF-8` for English captures and needs a Docker daemon, and warns that native controls follow the host operating-system locale for the host command.
+- The existing evidence-directory, isolated-setup, port, cleanup, `CHROME_BIN`, and no-added-package guidance in `README.md` is unchanged.
+- The existing `README documents the canonical runner and guide evidence configuration` test passes.
+- The implementation commit contains no tracked path other than `README.md`, and `Makefile`, the guide generator, the browser runner, guide sources, and guide checks stay unchanged.
+- The change adds no commands, options, or behavior claims beyond the two guide-generation commands and locale behavior above.

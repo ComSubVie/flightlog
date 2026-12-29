@@ -1,7 +1,5 @@
 # Bug-T31. Let the reverse proxy accept the documented 64 MiB transfer files
 
-Draft from Compliance-01-20261228-2230: needs Ticket Author refinement before implementation
-
 When writing or editing human-written prose, follow the shared Simple English rule in `CLAUDE.md`.
 
 ## Execution profile
@@ -10,8 +8,21 @@ When writing or editing human-written prose, follow the shared Simple English ru
 {
   "lane": "full",
   "changeClass": "standard",
-  "paths": ["frontend/nginx.conf"],
-  "checks": []
+  "paths": [
+    "frontend/nginx.conf",
+    "frontend/src/nginxConfig.test.ts",
+    "harness/gates/commit-scope.java"
+  ],
+  "checks": [
+    {
+      "cwd": ".",
+      "argv": ["java", "harness/gates/commit-scope.java", "--self-test"]
+    },
+    {
+      "cwd": ".",
+      "argv": ["java", "harness/gates/preflight.java", "--self-test"]
+    }
+  ]
 }
 ```
 
@@ -27,14 +38,25 @@ Source: Run `Compliance-01-20261228-2230`, report `## Findings` entry 1, at revi
 
 - The existing defect: the deployed Nginx proxy rejects request bodies above 6 MB, so a transfer file between 6 MB and 64 MiB fails with `413` instead of reaching the documented `400`/`409` validation or a successful import.
 - Correct the deployment configuration so the reverse proxy accepts every request body that the specifications allow. The largest documented request body is a 64 MiB transfer file plus multipart overhead, and the backend multipart limit in `backend/src/main/resources/application.yml` is `max-file-size: 64MB` and `max-request-size: 65MB`.
+- In `frontend/nginx.conf`, set the effective `client_max_body_size` for requests under `location /api/` to at least 65 MiB (68,157,440 bytes), for example `client_max_body_size 65m;` in the `server` block. Keep the existing `location /api/` proxy target and headers, the `location /` fallback, and the `listen`, `root`, and `index` directives unchanged.
 - Keep existing behavior for the 5 MiB model and pilot image uploads and for every smaller request unchanged. Do not change any product requirement, validation rule, status code, or limit stated in `docs/SPEC.md`, `backend/SPEC.md`, or `frontend/SPEC.md`.
 - Do not weaken a specification to match the current configuration. The specifications are the source of truth.
-- Do not change backend application code, API annotations, the generated contract, or frontend source.
+- Do not change backend application code, API annotations, the generated contract, frontend application source other than the new test file `frontend/src/nginxConfig.test.ts`, specifications, documentation, `compose.yaml`, or Dockerfiles.
+- The owner authorized the exact declarable-path extension for `frontend/nginx.conf`. Add only that exact path to `DECLARABLE_PATHS` in `harness/gates/commit-scope.java`. Do not add prefixes, wildcards, patterns, built-in allowlist entries, or evaluation-logic changes. Do not change `harness/gates/CommitScopeTest.java` or `harness/gates/preflight.java`; the existing self-test derives its exact-declaration fixtures from `DECLARABLE_PATHS`, so it automatically covers the new entry and keeps existing controls.
+- Exact implementation path inventory and profile classification:
+  - `frontend/nginx.conf` is edited. It is outside the built-in commit-scope allowlist and not declarable at the baseline. It needs the exact ticket-assigned gate extension, an entry under `Additional implementation paths`, and an `Execution profile.paths` entry.
+  - `frontend/src/nginxConfig.test.ts` is created. It is inside the built-in `frontend/src/` prefix. It needs an `Execution profile.paths` entry because the runner restricts changes to profile paths, but it needs no scope-gate allowance or gate extension.
+  - `harness/gates/commit-scope.java` is edited. It is a built-in file in `ALLOWED_FILES`. It needs an `Execution profile.paths` entry because this ticket assigns a gate extension, but it needs no scope-gate allowance.
+- Bounded probes against the current gate before authoring: changed `frontend/nginx.conf` returned `FAIL: out-of-scope path: frontend/nginx.conf` without an allowance and `FAIL: unsupported ticket-declared allowance: frontend/nginx.conf` with itself as an allowance; changed `frontend/src/nginxConfig.test.ts` and `harness/gates/commit-scope.java` returned `OK: commit scope clean` without an allowance; changed `frontend/nginx.conf.bak` returned `FAIL: out-of-scope path: frontend/nginx.conf.bak`.
 - Prerequisites: None.
 
 ### Lesson provenance
 
 - None.
+
+### Ticket-assigned gate extensions
+
+- `frontend/nginx.conf`
 
 ### Scope-gate allowances
 
@@ -50,27 +72,34 @@ Additional Orchestrator-closeout-only paths:
 
 Additional implementation paths:
 
-- `frontend/nginx.conf` is outside the built-in commit-scope allowlist and is not listed in `harness/gates/commit-scope.java` `DECLARABLE_PATHS`. It needs an owner-authorized exact declarable-path extension before implementation.
+- `frontend/nginx.conf` has the owner-authorized exact declarable-path extension recorded under `Ticket-assigned gate extensions`. `frontend/src/nginxConfig.test.ts` and `harness/gates/commit-scope.java` are built-in paths and are not listed here.
 
 ## Mechanical checks
 
 Durable automated tests:
 
-- Add one durable assertion that reads `frontend/nginx.conf` and proves the effective `client_max_body_size` permits at least the 65 MiB request envelope the backend allows, so a later reduction fails the check. Name the test file and its assertion in the refined ticket.
-- Keep a negative control beside it that a deliberately smaller value would fail the same assertion.
+- Add `frontend/src/nginxConfig.test.ts` with the test `frontend nginx client_max_body_size permits the documented 64 MiB transfer envelope`. The test reads `frontend/nginx.conf` from the `frontend/` working directory, resolves the effective `client_max_body_size` for requests under `location /api/` (a directive in that location overrides the `server` directive, an absent directive means the Nginx default `1m`, and `0` means unlimited), parses `k`, `m`, and `g` suffixes case-insensitively as binary 1024-based multiples, and asserts that the effective limit is `0` or at least `68157440` bytes (`65 * 1024 * 1024`, matching the backend `max-request-size: 65MB`). The same parse-and-assert helper has negative controls in the same test file: synthetic configs with `client_max_body_size 6m;`, `client_max_body_size 64m;`, and no directive must fail the assertion, and a synthetic config with `client_max_body_size 65m;` must pass.
+- Gate self-test and controls: `java harness/gates/commit-scope.java --self-test` exits 0 and covers the exact `frontend/nginx.conf` declaration. The existing generated fixture `undeclared exact path frontend/nginx.conf` exits 1, and the declared exact-path fixture accepts `frontend/nginx.conf` with exit 0. After the gate extension, bounded probes must show the same results for `frontend/nginx.conf`, reject the neighboring path `frontend/nginx.conf.bak` as a changed path and with `frontend/nginx.conf` declared, reject `frontend/nginx.conf.bak`, `frontend/`, and `frontend/*.conf` as allowances, keep `frontend/src/nginxConfig.test.ts` and `harness/gates/commit-scope.java` accepted without an allowance, and keep an existing declarable path such as `compose.yaml` accepted when exactly declared.
 
 Standard project checks (retain only those that apply):
 
-- Documentation-only or harness-only changes: no application build or test checks are required; state that explicitly. Harness changes must also run the documented gate self-tests in `harness/README.md` that read the changed files.
-- For Markdown changes, run `git diff --check` and inspect the changed text for malformed structure.
-- Before a commit containing Markdown files, confirm `frontend/node_modules/.bin/prettier` is available, run `make -o install format-markdown FILES="<exact repo-relative Markdown paths in the commit>"` from the repository root as the pre-commit step, and review the exact changed-file list. Run `git diff --check`.
+- Frontend changes: from `frontend/`, run `npm run typecheck`, `npm test`, and `npm run build`; all must exit 0. The runner runs these commands automatically for the changed frontend paths. `npm test` runs `frontend/src/nginxConfig.test.ts` with Vitest and keeps the existing frontend tests passing.
+- Harness gate changes: from the repository root, run `java harness/gates/commit-scope.java --self-test` and `java harness/gates/preflight.java --self-test`; both must exit 0. These commands are listed in the execution profile `checks`.
+- No backend paths change, so no backend build or test checks are required. No Markdown files change in the implementation commit. Do not change `harness/gates/CommitScopeTest.java`, `harness/gates/preflight.java`, any specification, documentation, `compose.yaml`, or Dockerfile.
+- Changed-path review: run `git diff --name-only <recorded-baseline>..<implementation-commit>` with those pinned endpoints and confirm it contains only `frontend/nginx.conf`, `frontend/src/nginxConfig.test.ts`, and `harness/gates/commit-scope.java`. At closeout, only `harness/plan.md`, `harness/tickets/Bug-T31.md`, `harness/tickets/done/Bug-T31.md`, and verified `learnings/<topic>.md` files may be added. Run `git diff --check`.
 
 ## One-time manual verification
 
-- Human-only check: in the Docker Compose deployment, upload one transfer file larger than 6 MiB and at most 64 MiB to `/data-transfer` import, and confirm Nginx forwards the request to the backend instead of answering `413`.
+- Human-only check: with the updated `frontend/nginx.conf`, build and start the Docker Compose deployment from the repository root with `docker compose up --build -d`, open the UI at `http://localhost:8081` (or the configured `FLIGHTLOG_PORT`), sign in as ADMIN, and upload one synthetic transfer file larger than 6 MiB and at most 64 MiB through the Data transfer import. Confirm Nginx forwards the request to the backend instead of answering `413`: the response must be the documented backend validation or import result. Do not use private flight data or credentials in evidence.
 
 ## Acceptance criteria
 
-- A request body up to the documented 64 MiB transfer file plus multipart overhead reaches the backend through the deployed Nginx proxy instead of being rejected with `413`, and the durable configuration assertion covers the configured value.
-- Every documented limit, status code, and validation rule in `docs/SPEC.md`, `backend/SPEC.md`, and `frontend/SPEC.md` stays unchanged, and the model and pilot image upload behavior is unchanged.
-- The applicable project checks pass, and behavior outside the declared scope remains unchanged.
+- `frontend/nginx.conf` sets an effective `client_max_body_size` for requests under `/api/` to at least 65 MiB (or `0` for unlimited), so a request with a documented 64 MiB transfer file plus multipart overhead reaches the backend through the deployed Nginx proxy instead of receiving `413`. The durable assertion `frontend nginx client_max_body_size permits the documented 64 MiB transfer envelope` in `frontend/src/nginxConfig.test.ts` passes, and its `6m`, `64m`, and missing-directive negative controls fail the same assertion.
+- All other `frontend/nginx.conf` directives and behavior stay unchanged. Every documented limit, status code, and validation rule in `docs/SPEC.md`, `backend/SPEC.md`, and `frontend/SPEC.md` stays unchanged, and the 5 MiB model and pilot image upload behavior and every smaller request stay unchanged. No specification, backend, generated contract, documentation, `compose.yaml`, or Dockerfile path changes.
+- `harness/gates/commit-scope.java` adds only the exact `frontend/nginx.conf` declaration to `DECLARABLE_PATHS`, and `harness/gates/CommitScopeTest.java` and `harness/gates/preflight.java` are unchanged. Both gate self-tests exit 0, the bounded probes accept `frontend/nginx.conf` only when exactly declared, reject it when undeclared, reject the neighbor `frontend/nginx.conf.bak` and broad `frontend/` or `frontend/*.conf` declarations, and preserve built-in and existing declarable-path acceptance. The new test file `frontend/src/nginxConfig.test.ts` is built-in and needs no allowance.
+- Frontend `npm run typecheck`, `npm test`, and `npm run build` exit 0. The implementation commit changes only the three execution-profile paths; at closeout, only standard lifecycle paths and verified learning-topic files may be added. Behavior outside the declared scope remains unchanged.
+- The human-only Docker Compose upload check confirms that a transfer file larger than 6 MiB and at most 64 MiB reaches the backend without an Nginx `413` response.
+
+## Optional: Specification changes
+
+None.

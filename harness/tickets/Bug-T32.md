@@ -1,7 +1,5 @@
 # Bug-T32. Update the stale battery-import override assertion in the user-guide node test
 
-Draft from Compliance-07-20261228-2315: needs Ticket Author refinement before implementation
-
 When writing or editing human-written prose, follow the shared Simple English rule in `CLAUDE.md`.
 
 ## Execution profile
@@ -11,7 +9,12 @@ When writing or editing human-written prose, follow the shared Simple English ru
   "lane": "full",
   "changeClass": "standard",
   "paths": ["frontend/tools/user-guide.node-test.mjs"],
-  "checks": []
+  "checks": [
+    {
+      "cwd": "frontend",
+      "argv": ["node", "--test", "tools/user-guide.node-test.mjs"]
+    }
+  ]
 }
 ```
 
@@ -25,9 +28,9 @@ Source: Run `Compliance-07-20261228-2315`, report `## Findings` entry 1, at revi
 
 ## Scope and contract
 
-- Change the stale assertion in the test `role guidance and browser checks document battery import, overrides, and the legacy converter` so it requires the current UI wording in the ADMIN and PILOT guide sources: the `Current pilots` cell and the `Override pilots` selector.
-- Keep the other assertions and scenarios in the test unchanged: `Import batteries`, `Default pilots`, `Preview merge`, `Import merge`, the add-only association wording, the legacy converter checks, the viewer checks, and the browser-runner markers.
-- Do not weaken the test into an assertion that accepts the removed `Per-battery pilot overrides` section wording.
+- Update only the stale `assert.match` in the test `role guidance and browser checks document battery import, overrides, and the legacy converter` in `frontend/tools/user-guide.node-test.mjs`. The test must require both the ADMIN and PILOT guide sources to contain `Current pilots` and `Override pilots`.
+- Keep the ADMIN and PILOT role loop and every other assertion in the test unchanged: `Import batteries`, `Default pilots`, `Preview merge`, `Import merge`, the add-only association wording (`never remove`), the legacy converter checks (`battery_log_convert.py`), the viewer restrictions, the `tools/README.md` converter checks, and the browser-runner scenario names and markers.
+- Do not keep or add a required match for the removed `Per-battery pilot overrides` wording, and do not weaken the test into an assertion that accepts that removed wording.
 - Do not change `frontend/SPEC.md`, `docs/SPEC.md`, the guide sources, application code, or the browser runner.
 - Prerequisites: None.
 
@@ -53,15 +56,18 @@ Additional implementation paths:
 
 ## Mechanical checks
 
+For full execution, the Evaluator reruns the applicable checks.
+
 Durable automated tests:
 
-- `cd frontend && node --test tools/user-guide.node-test.mjs` exits 0 and passes every test, including the updated `role guidance and browser checks document battery import, overrides, and the legacy converter` test.
-- The updated test fails against a guide source that omits `Current pilots` or `Override pilots`.
-- The updated test does not require the removed `Per-battery pilot overrides` wording.
+- `cd frontend && node --test tools/user-guide.node-test.mjs` exits 0 and passes every test, including the updated `role guidance and browser checks document battery import, overrides, and the legacy converter` test. This command is the execution-profile check.
+- The updated test asserts `Current pilots` and `Override pilots` for both the ADMIN and PILOT guide sources with exact matches that fail when either phrase is missing. Source review confirms the assertion no longer requires the removed `Per-battery pilot overrides` wording; do not edit the guide sources to prove this.
+- The same test continues to pass its unchanged assertions for `Import batteries`, `Default pilots`, `Preview merge`, `Import merge`, the add-only association wording, the legacy converter, the viewer restrictions, the `tools/README.md` converter checks, and the browser-runner scenario names and markers.
+- Confirm the implementation commit changes only `frontend/tools/user-guide.node-test.mjs` with pinned commit endpoints: `git diff --name-only <baseline>..<implementation-commit>`. Do not use the bare worktree `git diff --name-only`, because the Orchestrator-owned ticket and ledger files stay uncommitted during the run.
 
 Standard project checks:
 
-- From `frontend/`, run `npm test`; it includes `tools/user-guide.node-test.mjs`.
+- Frontend change: from `frontend/`, run `npm run typecheck`, `npm test`, and `npm run build`; all must pass. `npm test` includes `tools/user-guide.node-test.mjs`.
 - No Markdown files change, so Markdown formatting does not apply. Run `git diff --check`.
 
 ## One-time manual verification
@@ -70,6 +76,11 @@ Standard project checks:
 
 ## Acceptance criteria
 
-- `cd frontend && node --test tools/user-guide.node-test.mjs` exits 0 with the current guide sources.
-- The test requires the current `Current pilots` and `Override pilots` wording and keeps the other battery-import, converter, viewer, and browser-runner assertions.
-- No tracked file other than `frontend/tools/user-guide.node-test.mjs` changes during implementation.
+- `cd frontend && node --test tools/user-guide.node-test.mjs` exits 0 with the current guide sources, and the updated test requires `Current pilots` and `Override pilots` in both the ADMIN and PILOT guide sources so a guide source missing either phrase fails the test.
+- The test does not require the removed `Per-battery pilot overrides` wording, and it keeps the other battery-import, converter, viewer, guide README, and browser-runner assertions unchanged.
+- From `frontend/`, `npm run typecheck`, `npm test`, and `npm run build` pass, and `git diff --check` passes.
+- The implementation commit changes only `frontend/tools/user-guide.node-test.mjs` when compared with pinned commit endpoints.
+
+## Optional: Specification changes
+
+None.
