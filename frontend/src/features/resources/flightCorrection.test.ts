@@ -182,6 +182,8 @@ describe('flight correction detail view', () => {
         pilotId: 5, airfieldId: 7, modelId: 6, batteryIds: [8, 9],
         takeoffAt: correctedTakeoffAt, durationSeconds: 420, event: 'Corrected event',
         takeoffLandingCount: 6, batteryConnectionMode: null,
+        purpose: null, weather: null, temperatureCelsius: null, windSpeedKmh: null, windGustKmh: null,
+        windDirectionDegrees: null, energyUsedWh: null, fuelUsedMl: null, motorRunTimeSeconds: null,
       })
 
       authoritativeFlight = {

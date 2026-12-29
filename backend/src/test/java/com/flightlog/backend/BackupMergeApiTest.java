@@ -1921,6 +1921,169 @@ class BackupMergeApiTest {
     }
 
     @Test
+    void versionOneFlightContextRoundTripsValidatesClearsAndKeepsUnrelatedHistory() throws Exception {
+        String token = login("snapshot-admin", PASSWORD);
+        String key = "flight-context-" + UUID.randomUUID().toString().replace("-", "");
+        String passwordHash = passwordEncoder.encode("ContextPilot2026!");
+        String imageBase64 = Base64.getEncoder().encodeToString(normalizedTestImage(0x336699));
+        ObjectNode snapshot = (ObjectNode) MAPPER.readTree(completeSnapshot(key, passwordHash, imageBase64));
+        ObjectNode flight = (ObjectNode) snapshot.path("flights").get(0);
+        String targetKey = flight.path("key").asText();
+        flight.put("purpose", "COMPETITION");
+        flight.put("weather", "  Light crosswind  ");
+        flight.put("temperatureCelsius", new BigDecimal("12.50"));
+        flight.put("windSpeedKmh", new BigDecimal("15.25"));
+        flight.put("windGustKmh", new BigDecimal("22.75"));
+        flight.put("windDirectionDegrees", 180);
+        flight.put("energyUsedWh", new BigDecimal("123.4500"));
+        flight.put("fuelUsedMl", new BigDecimal("12.50"));
+        flight.put("motorRunTimeSeconds", 45);
+
+        ObjectNode unrelatedFlight = flight.deepCopy();
+        String unrelatedFlightKey = "flight-unrelated-" + key;
+        unrelatedFlight.put("key", unrelatedFlightKey);
+        unrelatedFlight.put("takeoffAt", "2024-06-09T08:09:10Z");
+        unrelatedFlight.put("event", "Unrelated snapshot flight");
+        for (String field : List.of("purpose", "weather", "temperatureCelsius", "windSpeedKmh", "windGustKmh",
+                "windDirectionDegrees", "energyUsedWh", "fuelUsedMl", "motorRunTimeSeconds")) {
+            unrelatedFlight.putNull(field);
+        }
+        ((com.fasterxml.jackson.databind.node.ArrayNode) snapshot.path("flights")).add(unrelatedFlight);
+        ObjectNode unrelatedComment = (ObjectNode) snapshot.path("comments").get(0).deepCopy();
+        String unrelatedCommentKey = "comment-unrelated-" + key;
+        unrelatedComment.put("key", unrelatedCommentKey);
+        unrelatedComment.put("targetType", "FLIGHT");
+        unrelatedComment.put("targetKey", unrelatedFlightKey);
+        ((com.fasterxml.jackson.databind.node.ArrayNode) snapshot.path("comments")).add(unrelatedComment);
+        ObjectNode unrelatedAudit = (ObjectNode) snapshot.path("auditEntries").get(0).deepCopy();
+        String unrelatedAuditKey = "audit-unrelated-" + key;
+        unrelatedAudit.put("key", unrelatedAuditKey);
+        unrelatedAudit.put("targetType", "FLIGHT");
+        unrelatedAudit.put("targetKey", unrelatedFlightKey);
+        ((com.fasterxml.jackson.databind.node.ArrayNode) snapshot.path("auditEntries")).add(unrelatedAudit);
+        String populatedInput = MAPPER.writeValueAsString(snapshot);
+
+        JsonNode mergePreview = MAPPER.readTree(preview(populatedInput, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        importFile(populatedInput, token, mergePreview.path("previewToken").asText()).andExpect(status().isOk());
+        JsonNode merged = EXACT_MAPPER.readTree(export(token));
+        JsonNode mergedFlight = findByKey(merged.path("flights"), targetKey);
+        assertEquals("COMPETITION", mergedFlight.path("purpose").asText());
+        assertEquals("Light crosswind", mergedFlight.path("weather").asText());
+        assertExactDecimal(mergedFlight, "temperatureCelsius", "12.50");
+        assertExactDecimal(mergedFlight, "windSpeedKmh", "15.25");
+        assertExactDecimal(mergedFlight, "windGustKmh", "22.75");
+        assertEquals(180, mergedFlight.path("windDirectionDegrees").intValue());
+        assertExactDecimal(mergedFlight, "energyUsedWh", "123.4500");
+        assertExactDecimal(mergedFlight, "fuelUsedMl", "12.50");
+        assertEquals(45, mergedFlight.path("motorRunTimeSeconds").intValue());
+        assertEquals(unrelatedFlight, findByKey(merged.path("flights"), unrelatedFlightKey));
+        assertEquals(unrelatedComment, findByKey(merged.path("comments"), unrelatedCommentKey));
+        assertEquals(unrelatedAudit, findByKey(merged.path("auditEntries"), unrelatedAuditKey));
+
+        ObjectNode cleared = snapshot.deepCopy();
+        ObjectNode clearedFlight = (ObjectNode) findByKey(cleared.path("flights"), targetKey);
+        for (String field : List.of("purpose", "weather", "temperatureCelsius", "windSpeedKmh", "windGustKmh",
+                "windDirectionDegrees", "energyUsedWh", "fuelUsedMl", "motorRunTimeSeconds")) {
+            clearedFlight.putNull(field);
+        }
+        String clearedInput = MAPPER.writeValueAsString(cleared);
+        JsonNode clearPreview = MAPPER.readTree(preview(clearedInput, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        assertEquals(1, clearPreview.path("collections").path("flights").path("update").intValue());
+        importFile(clearedInput, token, clearPreview.path("previewToken").asText()).andExpect(status().isOk());
+        JsonNode clearedExport = EXACT_MAPPER.readTree(export(token));
+        assertFlightContextNulls(findByKey(clearedExport.path("flights"), targetKey));
+        assertEquals(unrelatedFlight, findByKey(clearedExport.path("flights"), unrelatedFlightKey));
+        assertEquals(unrelatedComment, findByKey(clearedExport.path("comments"), unrelatedCommentKey));
+        assertEquals(unrelatedAudit, findByKey(clearedExport.path("auditEntries"), unrelatedAuditKey));
+
+        JsonNode restorePreview = MAPPER.readTree(preview(populatedInput, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        importFile(populatedInput, token, restorePreview.path("previewToken").asText()).andExpect(status().isOk());
+        assertExactDecimal(findByKey(EXACT_MAPPER.readTree(export(token)).path("flights"), targetKey),
+                "temperatureCelsius", "12.50");
+
+        ObjectNode omitted = snapshot.deepCopy();
+        ObjectNode omittedFlight = (ObjectNode) findByKey(omitted.path("flights"), targetKey);
+        for (String field : List.of("purpose", "weather", "temperatureCelsius", "windSpeedKmh", "windGustKmh",
+                "windDirectionDegrees", "energyUsedWh", "fuelUsedMl", "motorRunTimeSeconds")) {
+            omittedFlight.remove(field);
+        }
+        String omittedInput = MAPPER.writeValueAsString(omitted);
+        JsonNode omissionPreview = MAPPER.readTree(preview(omittedInput, token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        importFile(omittedInput, token, omissionPreview.path("previewToken").asText())
+                .andExpect(status().isOk());
+        JsonNode omittedExport = EXACT_MAPPER.readTree(export(token));
+        assertFlightContextNulls(findByKey(omittedExport.path("flights"), targetKey));
+        assertEquals(unrelatedFlight, findByKey(omittedExport.path("flights"), unrelatedFlightKey));
+        assertEquals(unrelatedComment, findByKey(omittedExport.path("comments"), unrelatedCommentKey));
+        assertEquals(unrelatedAudit, findByKey(omittedExport.path("auditEntries"), unrelatedAuditKey));
+
+        ObjectNode replacement = snapshot.deepCopy();
+        JsonNode currentAdmin = findByKey(exportedSnapshot(token).path("users"), "snapshot-admin-key");
+        ((com.fasterxml.jackson.databind.node.ArrayNode) replacement.path("users"))
+                .add(currentAdmin.deepCopy());
+        String replacementInput = MAPPER.writeValueAsString(replacement);
+        JsonNode replacePreview = MAPPER.readTree(replacePreview(replacementInput, token)
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        replaceImport(replacementInput, token, replacePreview.path("previewToken").asText(), true)
+                .andExpect(status().isOk());
+        String restoredToken = login("snapshot-admin", PASSWORD);
+        JsonNode replaced = EXACT_MAPPER.readTree(export(restoredToken));
+        JsonNode replacedFlight = findByKey(replaced.path("flights"), targetKey);
+        assertEquals("COMPETITION", replacedFlight.path("purpose").asText());
+        assertEquals("Light crosswind", replacedFlight.path("weather").asText());
+        assertExactDecimal(replacedFlight, "temperatureCelsius", "12.50");
+        assertExactDecimal(replacedFlight, "energyUsedWh", "123.4500");
+        assertExactDecimal(replacedFlight, "fuelUsedMl", "12.50");
+        assertEquals(45, replacedFlight.path("motorRunTimeSeconds").intValue());
+        assertEquals(unrelatedFlight, findByKey(replaced.path("flights"), unrelatedFlightKey));
+        assertEquals(unrelatedComment, findByKey(replaced.path("comments"), unrelatedCommentKey));
+        assertEquals(unrelatedAudit, findByKey(replaced.path("auditEntries"), unrelatedAuditKey));
+        ensureSnapshotAdmin();
+        token = login("snapshot-admin", PASSWORD);
+
+        JsonNode beforeInvalid = exportedSnapshot(token);
+        long auditsBeforeInvalid = audits.count();
+        for (String invalidName : List.of("temperature-range", "purpose-enum", "decimal-string",
+                "motor-exceeds-duration")) {
+            ObjectNode invalid = snapshot.deepCopy();
+            ObjectNode invalidFlight = (ObjectNode) findByKey(invalid.path("flights"), targetKey);
+            switch (invalidName) {
+                case "temperature-range" -> invalidFlight.put("temperatureCelsius", 101);
+                case "purpose-enum" -> invalidFlight.put("purpose", "FLIGHT");
+                case "decimal-string" -> invalidFlight.put("temperatureCelsius", "12.5");
+                default -> invalidFlight.put("motorRunTimeSeconds", 241);
+            }
+            String invalidInput = MAPPER.writeValueAsString(invalid);
+            MvcResult mergeRejected = preview(invalidInput, token).andExpect(status().isBadRequest())
+                    .andReturn();
+            JsonNode mergeError = MAPPER.readTree(mergeRejected.getResponse().getContentAsByteArray());
+            assertEquals(400, mergeError.path("status").intValue(), invalidName);
+            assertTrue(mergeError.path("fieldErrors").isObject(), invalidName);
+            replacePreview(invalidInput, token).andExpect(status().isBadRequest());
+            assertEquals(beforeInvalid, exportedSnapshot(token), invalidName + " writes no state");
+            assertEquals(auditsBeforeInvalid, audits.count(), invalidName + " writes no audit");
+        }
+    }
+
+    private void assertExactDecimal(JsonNode record, String field, String expected) {
+        JsonNode value = record.path(field);
+        assertTrue(value.isNumber(), field + " must be a JSON number");
+        assertEquals(expected, value.decimalValue().toPlainString(), field + " must preserve exact decimal scale");
+    }
+
+    private void assertFlightContextNulls(JsonNode record) {
+        for (String field : List.of("purpose", "weather", "temperatureCelsius", "windSpeedKmh", "windGustKmh",
+                "windDirectionDegrees", "energyUsedWh", "fuelUsedMl", "motorRunTimeSeconds")) {
+            assertTrue(record.has(field), field + " must be present");
+            assertTrue(record.get(field).isNull(), field + " must be explicit null");
+        }
+    }
+
+    @Test
     void backupMergeTreatsCountOnlyDifferencesAsUpdatesAndBindsCountInPreviewState() throws Exception {
         String adminToken = login("snapshot-admin", PASSWORD);
         String key = UUID.randomUUID().toString().replace("-", "");
@@ -3333,7 +3496,10 @@ class BackupMergeApiTest {
                 + "\",\"airfieldKey\":\"airfield-" + key + "\",\"modelKey\":\"" + modelKey
                 + "\",\"batteryKeys\":[\"" + batteryKey + "\"],\"takeoffAt\":\"2024-06-07T08:09:10Z\","
                 + "\"durationSeconds\":240,\"takeoffLandingCount\":13,\"event\":\"source flight\","
-                + "\"batteryConnectionMode\":\"SERIES\"}],"
+                + "\"batteryConnectionMode\":\"SERIES\",\"purpose\":null,\"weather\":null,"
+                + "\"temperatureCelsius\":null,\"windSpeedKmh\":null,\"windGustKmh\":null,"
+                + "\"windDirectionDegrees\":null,\"energyUsedWh\":null,\"fuelUsedMl\":null,"
+                + "\"motorRunTimeSeconds\":null}],"
                 + "\"charges\":[{\"key\":\"charge-" + key + "\",\"batteryKey\":\"" + batteryKey
                 + "\",\"chargedAt\":\"2024-06-07T08:10:00Z\",\"capacityCharged\":750.00,"
                 + "\"cellVoltages\":[3.710,3.720],\"cellResistances\":[0.001000001,0.002000002]}],"

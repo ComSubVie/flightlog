@@ -2505,6 +2505,15 @@ async function startChrome(chromePath, signal) {
               takeoffLandingCount: body.takeoffLandingCount,
               event: body.event ?? null,
               batteryConnectionMode: body.batteryConnectionMode ?? null,
+              purpose: body.purpose ?? null,
+              weather: body.weather ?? null,
+              temperatureCelsius: body.temperatureCelsius ?? null,
+              windSpeedKmh: body.windSpeedKmh ?? null,
+              windGustKmh: body.windGustKmh ?? null,
+              windDirectionDegrees: body.windDirectionDegrees ?? null,
+              energyUsedWh: body.energyUsedWh ?? null,
+              fuelUsedMl: body.fuelUsedMl ?? null,
+              motorRunTimeSeconds: body.motorRunTimeSeconds ?? null,
             };
           } catch {
             event.flightRequestSummaryUnavailable = true;
@@ -2763,6 +2772,15 @@ async function startChrome(chromePath, signal) {
                   takeoffLandingCount: payload.takeoffLandingCount,
                   event: payload.event ?? null,
                   batteryConnectionMode: payload.batteryConnectionMode ?? null,
+                  purpose: payload.purpose ?? null,
+                  weather: payload.weather ?? null,
+                  temperatureCelsius: payload.temperatureCelsius ?? null,
+                  windSpeedKmh: payload.windSpeedKmh ?? null,
+                  windGustKmh: payload.windGustKmh ?? null,
+                  windDirectionDegrees: payload.windDirectionDegrees ?? null,
+                  energyUsedWh: payload.energyUsedWh ?? null,
+                  fuelUsedMl: payload.fuelUsedMl ?? null,
+                  motorRunTimeSeconds: payload.motorRunTimeSeconds ?? null,
                 };
                 event.flightRecord = payload;
               } catch {
@@ -2797,6 +2815,15 @@ async function startChrome(chromePath, signal) {
                   takeoffLandingCount: payload.takeoffLandingCount,
                   event: payload.event ?? null,
                   batteryConnectionMode: payload.batteryConnectionMode ?? null,
+                  purpose: payload.purpose ?? null,
+                  weather: payload.weather ?? null,
+                  temperatureCelsius: payload.temperatureCelsius ?? null,
+                  windSpeedKmh: payload.windSpeedKmh ?? null,
+                  windGustKmh: payload.windGustKmh ?? null,
+                  windDirectionDegrees: payload.windDirectionDegrees ?? null,
+                  energyUsedWh: payload.energyUsedWh ?? null,
+                  fuelUsedMl: payload.fuelUsedMl ?? null,
+                  motorRunTimeSeconds: payload.motorRunTimeSeconds ?? null,
                 };
               } catch {
                 event.createdFlightSummaryUnavailable = true;
@@ -5295,6 +5322,15 @@ export async function createFlightThroughUi(
     event,
     minutesAfterPastHour,
     takeoffAt,
+    purpose,
+    weather,
+    temperatureCelsius,
+    windSpeedKmh,
+    windGustKmh,
+    windDirectionDegrees,
+    energyUsedWh,
+    fuelUsedMl,
+    motorRunTimeSeconds,
   },
   signal,
 ) {
@@ -5342,6 +5378,35 @@ export async function createFlightThroughUi(
     String(takeoffLandingCount),
   );
   await typeInto(cdp, "#flight-event", event);
+  if (purpose !== undefined) {
+    const purposeLabels = {
+      TRAINING: "Training",
+      COMPETITION: "Competition",
+      TEST: "Test",
+      OTHER: "Other",
+    };
+    await selectOption(
+      cdp,
+      "#flight-purpose",
+      purpose === null ? "Not recorded" : purposeLabels[purpose],
+      signal,
+      { exact: true },
+    );
+  }
+  for (const [selector, value] of [
+    ["#flight-weather", weather],
+    ["#flight-temperature", temperatureCelsius],
+    ["#flight-wind-speed", windSpeedKmh],
+    ["#flight-wind-gust", windGustKmh],
+    ["#flight-wind-direction", windDirectionDegrees],
+    ["#flight-energy-used", energyUsedWh],
+    ["#flight-fuel-used", fuelUsedMl],
+    ["#flight-motor-run-time", motorRunTimeSeconds],
+  ]) {
+    if (value !== undefined) {
+      await typeInto(cdp, selector, value === null ? "" : String(value));
+    }
+  }
   await clickText(cdp, "Save flight", {
     selector: 'form.modal-body button[type="submit"]',
     exact: true,
@@ -5382,6 +5447,27 @@ export async function createFlightThroughUi(
   ) {
     throw new Error(
       "The POST /api/flights payload did not preserve the exact empty-battery synthetic form values.",
+    );
+  }
+  const contextExpectations = [
+    ["purpose", purpose],
+    ["weather", weather],
+    ["temperatureCelsius", temperatureCelsius],
+    ["windSpeedKmh", windSpeedKmh],
+    ["windGustKmh", windGustKmh],
+    ["windDirectionDegrees", windDirectionDegrees],
+    ["energyUsedWh", energyUsedWh],
+    ["fuelUsedMl", fuelUsedMl],
+    ["motorRunTimeSeconds", motorRunTimeSeconds],
+  ];
+  if (
+    contextExpectations.some(
+      ([key, expected]) =>
+        expected !== undefined && summary[key] !== expected,
+    )
+  ) {
+    throw new Error(
+      "The POST /api/flights payload did not preserve the exact flight context values.",
     );
   }
   return {
@@ -19791,6 +19877,7 @@ async function runRealScenarios(
   let batteryHealthFixture = null;
   const flightImportFiles = new Map();
   const featureScenarioNames = new Set([
+    "flight-context-admin",
     "flight-editor-permission-and-refresh",
     "flight-editor-pending-navigation",
     "flight-editor-keyboard-cancel",
@@ -44607,6 +44694,391 @@ async function runRealScenarios(
   await scenario("ADMIN", "pagination-page-numbers", async () => {
     await verifyPaginationPageNumbers({ cdp, browser, signal, setup });
   });
+  await scenario("ADMIN", "flight-context-admin", async () => {
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal);
+    await visit(cdp, `${FRONTEND_URL}/flights`, signal);
+    await waitHeading("Flights");
+    const readFlightContextCells = () =>
+      browserEvaluate(
+        cdp,
+        `(() => Object.fromEntries(
+        [...document.querySelectorAll(".detail-grid .detail-cell")].map((cell) => [
+          cell.querySelector("span")?.textContent?.trim() ?? "",
+          cell.querySelector("strong")?.textContent?.trim() ?? "",
+        ])
+      ))()`,
+      );
+    const assertContextCells = async (expected, label) => {
+      const cells = await readFlightContextCells();
+      const wrong = Object.entries(expected).filter(
+        ([key, value]) => cells[key] !== value,
+      );
+      if (wrong.length) {
+        throw new Error(
+          `${label} did not show the expected context cells: ${JSON.stringify(
+            { wrong, cells },
+          )}.`,
+        );
+      }
+      return cells;
+    };
+    const eventName = `Feature-T51 flight context ${setup.pilotName}`;
+    const contextValues = {
+      purpose: "TRAINING",
+      weather: "Clear skies",
+      temperatureCelsius: 21.5,
+      windSpeedKmh: 12.25,
+      windGustKmh: 18.5,
+      windDirectionDegrees: 270,
+      energyUsedWh: 45.5,
+      fuelUsedMl: 12.25,
+      motorRunTimeSeconds: 125,
+    };
+    const creationStart = apiEvents.at(-1)?.sequence ?? 0;
+    const created = await createFlightThroughUi(
+      browser,
+      {
+        pilotName: setup.pilotName,
+        modelName: setup.modelName,
+        airfieldName: setup.airfieldName,
+        durationSeconds: 300,
+        takeoffLandingCount: 2,
+        event: eventName,
+        takeoffAt: "2035-06-15T12:00:00Z",
+        ...contextValues,
+      },
+      signal,
+    );
+    const creationRequests = apiEvents.filter(
+      (event) =>
+        event.type === "request" &&
+        event.method === "POST" &&
+        event.pathname === "/api/flights" &&
+        event.startedAtSequence > creationStart,
+    );
+    if (
+      creationRequests.length !== 1 ||
+      Object.entries(contextValues).some(
+        ([key, expected]) => created.requestSummary[key] !== expected,
+      )
+    ) {
+      throw new Error(
+        `The flight context creation did not issue exactly one POST with the submitted context: ${JSON.stringify(
+          { requestCount: creationRequests.length, request: created.requestSummary },
+        )}.`,
+      );
+    }
+    const postResponse = await waitForApiEvent(
+      browser,
+      (event) =>
+        event.type === "response" &&
+        event.method === "POST" &&
+        event.pathname === "/api/flights" &&
+        event.startedAtSequence === created.sequence &&
+        event.createdFlightSummary,
+      signal,
+      "The flight context creation response was not captured.",
+    );
+    if (
+      postResponse.status !== 201 ||
+      !postResponse.createdFlightSummary?.id ||
+      Object.entries(contextValues).some(
+        ([key, expected]) =>
+          postResponse.createdFlightSummary[key] !== expected,
+      )
+    ) {
+      throw new Error(
+        `The flight context creation response did not preserve the saved context: ${JSON.stringify(
+          postResponse.createdFlightSummary,
+        )}.`,
+      );
+    }
+    const flightId = postResponse.createdFlightSummary.id;
+    const detailReadStart = browser.apiEventSequence;
+    await visit(cdp, `${FRONTEND_URL}/flights/${flightId}`, signal);
+    const detailResponse = await waitForApiEvent(
+      browser,
+      (event) =>
+        event.type === "response" &&
+        event.method === "GET" &&
+        event.pathname === `/api/flights/${flightId}` &&
+        event.startedAtSequence > detailReadStart &&
+        event.flightSummary,
+      signal,
+      "The saved flight context detail was not loaded.",
+    );
+    if (
+      detailResponse.status !== 200 ||
+      Object.entries(contextValues).some(
+        ([key, expected]) => detailResponse.flightSummary[key] !== expected,
+      )
+    ) {
+      throw new Error(
+        `The saved flight detail did not contain the exact context values: ${JSON.stringify(
+          detailResponse.flightSummary,
+        )}.`,
+      );
+    }
+    const expectedCells = {
+      Purpose: "Training",
+      Weather: "Clear skies",
+      Temperature: "21.5 °C",
+      "Wind speed": "12.25 km/h",
+      "Wind gust": "18.5 km/h",
+      "Wind direction": "270°",
+      "Energy used": "45.5 Wh",
+      "Fuel used": "12.25 ml",
+      "Motor run time": "2m 05s",
+    };
+    await waitForElementTextIncludes(
+      cdp,
+      ".detail-grid",
+      "2m 05s",
+      signal,
+      "saved flight context detail grid",
+    );
+    const initialCells = await assertContextCells(
+      expectedCells,
+      "The saved flight detail",
+    );
+
+    await waitForVisible(
+      cdp,
+      '.detail-heading button[aria-label="Edit details"]',
+      "flight context edit action",
+      signal,
+    );
+    await clickWithBrowserInput(
+      cdp,
+      '.detail-heading button[aria-label="Edit details"]',
+      signal,
+    );
+    await waitForEditDialog(
+      "flights",
+      "#edit-flight-takeoff",
+      "flight context correction",
+    );
+    await typeInto(cdp, "#edit-flight-weather", "Crosswind");
+    await typeInto(cdp, "#edit-flight-fuel-used", "");
+    const correctionSaveEnabled = await browserEvaluate(
+      cdp,
+      `(() => {
+      const button = document.querySelector('form.modal-body button[type="submit"]');
+      return Boolean(button && !button.disabled);
+    })()`,
+    );
+    if (!correctionSaveEnabled) {
+      throw new Error(
+        "The changed flight context draft did not enable Save changes.",
+      );
+    }
+    const correctionStart = apiEvents.at(-1)?.sequence ?? 0;
+    await clickText(cdp, "Save changes", {
+      selector: 'form.modal-body button[type="submit"]',
+      exact: true,
+    });
+    const correctionResponse = await waitForApiEvent(
+      browser,
+      (event) =>
+        event.type === "response" &&
+        event.method === "PUT" &&
+        event.pathname === `/api/flights/${flightId}` &&
+        event.startedAtSequence > correctionStart,
+      signal,
+      "The flight context correction PUT response was not observed.",
+    );
+    const correctionRequests = apiEvents.filter(
+      (event) =>
+        event.type === "request" &&
+        event.method === "PUT" &&
+        event.pathname === `/api/flights/${flightId}` &&
+        event.startedAtSequence > correctionStart,
+    );
+    const correctionRequest = apiEvents.find(
+      (event) =>
+        event.type === "request" &&
+        event.requestId === correctionResponse.requestId,
+    );
+    const expectedCorrection = {
+      ...contextValues,
+      weather: "Crosswind",
+      fuelUsedMl: null,
+    };
+    if (
+      correctionResponse.status !== 200 ||
+      correctionRequests.length !== 1 ||
+      !correctionRequest?.flightRequestSummary ||
+      Object.entries(expectedCorrection).some(
+        ([key, expected]) =>
+          correctionRequest.flightRequestSummary[key] !== expected,
+      )
+    ) {
+      throw new Error(
+        `The flight context correction did not issue exactly one exact PUT: ${JSON.stringify(
+          {
+            status: correctionResponse.status,
+            putCount: correctionRequests.length,
+            request: correctionRequest?.flightRequestSummary ?? null,
+          },
+        )}.`,
+      );
+    }
+    const refreshedDetailResponse = await waitForApiEvent(
+      browser,
+      (event) =>
+        event.type === "response" &&
+        event.method === "GET" &&
+        event.pathname === `/api/flights/${flightId}` &&
+        event.startedAtSequence > correctionResponse.startedAtSequence &&
+        event.flightSummary,
+      signal,
+      "The corrected flight context detail was not reloaded.",
+    );
+    if (
+      refreshedDetailResponse.status !== 200 ||
+      Object.entries(expectedCorrection).some(
+        ([key, expected]) =>
+          refreshedDetailResponse.flightSummary[key] !== expected,
+      )
+    ) {
+      throw new Error(
+        `The refreshed flight context detail was not authoritative: ${JSON.stringify(
+          refreshedDetailResponse.flightSummary,
+        )}.`,
+      );
+    }
+    await waitForEditDialogClosedAndFocusIn(
+      cdp,
+      signal,
+      "flight context correction",
+      "The flight context correction did not close and restore Edit details focus.",
+    );
+    await waitForElementTextIncludes(
+      cdp,
+      ".detail-grid",
+      "Crosswind",
+      signal,
+      "corrected flight context detail grid",
+    );
+    const expectedCorrectionCells = {
+      ...expectedCells,
+      Weather: "Crosswind",
+      "Fuel used": "—",
+    };
+    const correctedCells = await assertContextCells(
+      expectedCorrectionCells,
+      "The refreshed flight detail",
+    );
+
+    await clickWithBrowserInput(
+      cdp,
+      '.detail-heading button[aria-label="Edit details"]',
+      signal,
+    );
+    await waitForEditDialog(
+      "flights",
+      "#edit-flight-takeoff",
+      "flight context invalid motor run time",
+    );
+    await typeInto(cdp, "#edit-flight-motor-run-time", "301");
+    const invalidCorrectionStart = apiEvents.at(-1)?.sequence ?? 0;
+    await clickText(cdp, "Save changes", {
+      selector: 'form.modal-body button[type="submit"]',
+      exact: true,
+    });
+    const invalidCorrectionResponse = await waitForApiEvent(
+      browser,
+      (event) =>
+        event.type === "response" &&
+        event.method === "PUT" &&
+        event.pathname === `/api/flights/${flightId}` &&
+        event.startedAtSequence > invalidCorrectionStart,
+      signal,
+      "The invalid motor run time PUT response was not observed.",
+    );
+    if (invalidCorrectionResponse.status !== 400) {
+      throw new Error(
+        `A motor run time greater than the duration was not rejected: ${invalidCorrectionResponse.status}.`,
+      );
+    }
+    const expectedInvalidIssue = `400 /api/flights/${flightId}`;
+    const expectedInvalidIssueIndex = issues.indexOf(expectedInvalidIssue);
+    if (expectedInvalidIssueIndex < 0) {
+      throw new Error(
+        "The expected invalid motor run time HTTP 400 was not recorded as a browser request issue.",
+      );
+    }
+    issues.splice(expectedInvalidIssueIndex, 1);
+    await waitForBrowser(
+      cdp,
+      `Boolean(
+        document.querySelector(".modal-panel[role='dialog']")?.innerText.includes(
+          "Motor run time must not be greater than durationSeconds",
+        ),
+      )`,
+      signal,
+      "The invalid flight context motor run time did not show the server rejection.",
+    );
+    await clickText(cdp, "Cancel", {
+      selector: ".modal-panel .form-actions button",
+      exact: true,
+    });
+    await waitForEditDialogClosedAndFocusIn(
+      cdp,
+      signal,
+      "flight context invalid motor run time cancel",
+      "The rejected flight context edit did not close after Cancel.",
+    );
+    const afterRejectionCells = await assertContextCells(
+      expectedCorrectionCells,
+      "The flight detail after the rejected motor run time",
+    );
+    const adminSession = await browserEvaluate(
+      cdp,
+      'JSON.parse(localStorage.getItem("flightlog.session") ?? "null")',
+    );
+    const persistedFlight = await authenticatedRequest(
+      `/api/flights/${flightId}`,
+      { token: adminSession.token },
+    );
+    if (
+      Object.entries(expectedCorrection).some(
+        ([key, expected]) => persistedFlight[key] !== expected,
+      )
+    ) {
+      throw new Error(
+        `The rejected motor run time changed saved flight context: ${JSON.stringify(
+          persistedFlight,
+        )}.`,
+      );
+    }
+    featureEvidence.push({
+      name: "flight-context-admin",
+      flightId,
+      creation: {
+        responseStatus: created.responseStatus,
+        request: created.requestSummary,
+        response: postResponse.createdFlightSummary,
+      },
+      savedDetail: {
+        summary: detailResponse.flightSummary,
+        cells: initialCells,
+      },
+      correction: {
+        responseStatus: correctionResponse.status,
+        putCount: correctionRequests.length,
+        request: correctionRequest.flightRequestSummary,
+        summary: refreshedDetailResponse.flightSummary,
+        cells: correctedCells,
+      },
+      invalidMotorRunTime: {
+        responseStatus: invalidCorrectionResponse.status,
+        persisted: expectedCorrection,
+        cells: afterRejectionCells,
+      },
+    });
+  });
+
 
   if (evidenceDir) {
     const browserConfiguration = await browserEvaluate(

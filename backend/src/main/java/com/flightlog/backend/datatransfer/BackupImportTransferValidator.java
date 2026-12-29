@@ -1,6 +1,7 @@
 package com.flightlog.backend.datatransfer;
 
 import com.flightlog.backend.common.web.ApiException;
+import com.flightlog.backend.flight.FlightContext;
 import com.flightlog.backend.model.ModelImageProcessor;
 import java.util.Base64;
 import java.util.HashSet;
@@ -65,6 +66,11 @@ class BackupImportTransferValidator {
                 "Versioned flight takeoffLandingCount must be positive");
         require(flight.details().event() == null || flight.details().event().length() <= MAX_EVENT_LENGTH,
                 "Versioned flight event is invalid");
+        FlightContext.normalize(new FlightContext.Values(
+                flight.details().purpose(), flight.details().weather(), flight.details().temperatureCelsius(),
+                flight.details().windSpeedKmh(), flight.details().windGustKmh(),
+                flight.details().windDirectionDegrees(), flight.details().energyUsedWh(),
+                flight.details().fuelUsedMl(), flight.details().motorRunTimeSeconds()), flight.durationSeconds());
     }
 
     private void validateCharge(BackupDocument.ChargeRecord charge, Set<String> batteryKeys,

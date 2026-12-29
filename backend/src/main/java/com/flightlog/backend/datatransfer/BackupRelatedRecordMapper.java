@@ -1,6 +1,7 @@
 package com.flightlog.backend.datatransfer;
 
 import com.flightlog.backend.common.engagement.EntityType;
+import java.math.BigDecimal;
 import java.util.Base64;
 import java.util.Comparator;
 import java.util.List;
@@ -21,9 +22,17 @@ class BackupRelatedRecordMapper {
                         flight.getTakeoffAt(),
                         flight.getDurationSeconds(),
                         new BackupDocument.FlightDetails(flight.getTakeoffLandingCount(), flight.getEvent(),
-                                flight.getBatteryConnectionMode())))
+                                flight.getBatteryConnectionMode(), flight.getPurpose(), flight.getWeather(),
+                                decimal(flight.getTemperatureCelsius()), decimal(flight.getWindSpeedKmh()),
+                                decimal(flight.getWindGustKmh()), flight.getWindDirectionDegrees(),
+                                decimal(flight.getEnergyUsedWh()), decimal(flight.getFuelUsedMl()),
+                                flight.getMotorRunTimeSeconds())))
                 .sorted(Comparator.comparing(BackupDocument.FlightRecord::key, KEY_ORDER))
                 .toList();
+    }
+
+    private static BigDecimal decimal(String value) {
+        return value == null ? null : new BigDecimal(value);
     }
 
     List<BackupDocument.ChargeRecord> charges(BackupSnapshot snapshot, BackupReferenceIndex references) {

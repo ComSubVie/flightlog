@@ -61,6 +61,32 @@ public class Flight extends BaseEntity {
     @Column(length = 16)
     private BatteryConnectionMode batteryConnectionMode;
 
+    @Enumerated(EnumType.STRING)
+    @Column(length = 16)
+    private FlightPurpose purpose;
+
+    @Column(length = 200)
+    private String weather;
+
+    @Column(columnDefinition = "text")
+    private String temperatureCelsius;
+
+    @Column(columnDefinition = "text")
+    private String windSpeedKmh;
+
+    @Column(columnDefinition = "text")
+    private String windGustKmh;
+
+    private Integer windDirectionDegrees;
+
+    @Column(columnDefinition = "text")
+    private String energyUsedWh;
+
+    @Column(columnDefinition = "text")
+    private String fuelUsedMl;
+
+    private Integer motorRunTimeSeconds;
+
     protected Flight() {
     }
 
@@ -107,6 +133,42 @@ public class Flight extends BaseEntity {
         return batteryConnectionMode;
     }
 
+    public FlightPurpose getPurpose() {
+        return purpose;
+    }
+
+    public String getWeather() {
+        return weather;
+    }
+
+    public String getTemperatureCelsius() {
+        return temperatureCelsius;
+    }
+
+    public String getWindSpeedKmh() {
+        return windSpeedKmh;
+    }
+
+    public String getWindGustKmh() {
+        return windGustKmh;
+    }
+
+    public Integer getWindDirectionDegrees() {
+        return windDirectionDegrees;
+    }
+
+    public String getEnergyUsedWh() {
+        return energyUsedWh;
+    }
+
+    public String getFuelUsedMl() {
+        return fuelUsedMl;
+    }
+
+    public Integer getMotorRunTimeSeconds() {
+        return motorRunTimeSeconds;
+    }
+
     public void setFlightDetails(Instant takeoffAt, Integer durationSeconds, String event,
             BatteryConnectionMode batteryConnectionMode) {
         setFlightDetails(takeoffAt, durationSeconds, takeoffLandingCount, event, batteryConnectionMode);
@@ -121,6 +183,18 @@ public class Flight extends BaseEntity {
         this.batteryConnectionMode = batteryConnectionMode;
     }
 
+    public void setFlightContext(FlightContext.Values values) {
+        this.purpose = values.purpose();
+        this.weather = values.weather();
+        this.temperatureCelsius = values.temperatureCelsiusText();
+        this.windSpeedKmh = values.windSpeedKmhText();
+        this.windGustKmh = values.windGustKmhText();
+        this.windDirectionDegrees = values.windDirectionDegrees();
+        this.energyUsedWh = values.energyUsedWhText();
+        this.fuelUsedMl = values.fuelUsedMlText();
+        this.motorRunTimeSeconds = values.motorRunTimeSeconds();
+    }
+
     public void updateResources(Pilot pilot, Airfield airfield, AircraftModel model, Set<Battery> batteries) {
         this.pilot = pilot;
         this.airfield = airfield;
@@ -132,10 +206,11 @@ public class Flight extends BaseEntity {
         updateResources(values.pilot(), values.airfield(), values.model(), values.batteries());
         setFlightDetails(values.takeoffAt(), values.durationSeconds(), values.takeoffLandingCount(),
                 values.event(), values.connectionMode());
+        setFlightContext(values.context());
     }
 
     public record BackupValues(Pilot pilot, Airfield airfield, AircraftModel model, Set<Battery> batteries,
             Instant takeoffAt, Integer durationSeconds, Integer takeoffLandingCount, String event,
-            BatteryConnectionMode connectionMode) {
+            BatteryConnectionMode connectionMode, FlightContext.Values context) {
     }
 }

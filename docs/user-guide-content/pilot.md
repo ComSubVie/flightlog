@@ -54,13 +54,13 @@ Administrators can back up batteries with complete version-1 JSON, including a s
 
 After you have a managed pilot, model, charged battery, and a shared airfield, open **Flights** and select **Add Flight**. Choose the pilot, an associated model, and an airfield; battery selection is optional, and any selected pack must be active and associated with that pilot. Shared batteries appear for every pilot associated with them. For two or more packs, choose Series or Parallel: Series adds cell counts and uses the lowest capacity, while Parallel requires matching cell counts and adds capacity. Combined weight is only evaluated when every selected weight is known.
 
-The shared **Takeoffs and landings** count is a positive integer that starts at `1`; both takeoff and landing use this one count. Enter the takeoff time, duration, and optional event, then save. Confirm the flight appears in the refreshed register with the count and open the record to check its details.
+The shared **Takeoffs and landings** count is a positive integer that starts at `1`; both takeoff and landing use this one count. Enter the takeoff time, duration, optional context fields, and optional event, then save. Optional context fields are **Purpose**, **Weather**, **Temperature (°C)**, **Wind speed (km/h)**, **Wind gust (km/h)**, **Wind direction (°)**, **Energy used (Wh)**, **Fuel used (ml)**, and **Motor run time (seconds)**; blank fields record no value. Confirm the flight appears in the refreshed register with the count and open the record to check its details.
 
 {{capture:pilot-flight-create-form|PILOT Flights workspace with the real flight form, selected synthetic records, and default takeoff and landing count of one.}}
 
 {{capture:pilot-flights-register-desktop|PILOT Flights workspace showing Mara Feldner's saved flight with the DJI Mini 4 Pro Drone.}}
 
-On a flight you may manage, select the **Edit details** icon to open the **Edit flight** dialog and correct its takeoff time, duration, shared takeoff/landing count, or event. The dialog loads the saved values; select **Save changes** and confirm the dialog closes, the refreshed flight record and count show the correction, and focus returns to the **Edit details** icon. A flight is logged after landing; describe a crash or other special landing in its event/comment rather than a separate count.
+On a flight you may manage, select the **Edit details** icon to open the **Edit flight** dialog and correct its takeoff time, duration, shared takeoff/landing count, event, or optional context fields. The dialog loads the saved values; select **Save changes** and confirm the dialog closes, the refreshed flight record and count show the correction, and focus returns to the **Edit details** icon. A flight is logged after landing; describe a crash or other special landing in its event/comment rather than a separate count.
 
 {{capture:pilot-flight-correction-form|PILOT flight detail workspace showing the Edit flight dialog and saved flight values before submission.}}
 
