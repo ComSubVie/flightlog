@@ -85,6 +85,8 @@ You need an existing pilot, a model associated with that pilot, an airfield, and
 3. Review the open Add form, then select **Save flight**. Confirm the refreshed flight record shows the selected resources and saved count.
 4. To correct a flight, open its record and select the **Edit details** icon to open the **Edit flight** dialog. Update the takeoff time, duration, shared takeoff-and-landing count, event, or optional context fields, then select **Save changes**. Confirm the dialog closes and the refreshed record shows the correction.
 
+In the Add Flight form, **Copy last flight** fills the form from the latest flight for the selected pilot. On a flight record, **Copy flight** opens a prefilled Add Flight form from that flight. Review the draft and select **Save flight** to save the new flight.
+
 {{capture:admin-flight-create-form|ADMIN Flights workspace with the Add Flight form open and synthetic pilot, model, airfield, count, and event visible before saving.}}
 
 {{capture:admin-flight-correction-form|ADMIN flight record context with the Edit flight dialog open and corrected time, count, and event visible before saving.}}

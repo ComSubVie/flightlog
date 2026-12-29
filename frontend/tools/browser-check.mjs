@@ -19922,6 +19922,7 @@ async function runRealScenarios(
     "pilot-model-register-sorting",
     "register-sorting-flights-batteries-airfields",
     "pagination-page-numbers",
+    "flight-copy-admin",
   ]);
   const scenario = async (role, name, run) => {
     checkAborted(signal);
@@ -45521,6 +45522,571 @@ async function runRealScenarios(
       await Promise.all(pending);
       if (fulfillError) throw fulfillError;
     }
+  });
+
+  await scenario("ADMIN", "flight-copy-admin", async () => {
+    if (!batteryHealthFixture) {
+      throw new Error("Missing synthetic battery fixture for flight copy.");
+    }
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal);
+    await visit(cdp, `${FRONTEND_URL}/flights`, signal);
+    await waitHeading("Flights");
+
+    const toInput = (iso) =>
+      new Date(Date.parse(iso) - new Date(iso).getTimezoneOffset() * 60_000)
+        .toISOString()
+        .slice(0, 16);
+    const sortedBatteryKey = (ids) => [...ids].sort((left, right) => left - right).join(",");
+    const queryMatches = (actual, expected) =>
+      JSON.stringify(Object.entries(actual ?? {}).sort()) ===
+      JSON.stringify(Object.entries(expected).sort());
+    const firstEvent = `Feature-T53 first flight ${setup.pilotName}`;
+    const firstTakeoffAt = "2042-03-10T10:00:00Z";
+    const contextValues = {
+      purpose: "TRAINING",
+      weather: "Clear skies",
+      temperatureCelsius: 18.5,
+      windSpeedKmh: 11.25,
+      windGustKmh: 17.5,
+      windDirectionDegrees: 225,
+      energyUsedWh: 33.5,
+      fuelUsedMl: 4.5,
+      motorRunTimeSeconds: 240,
+    };
+    const batteryNames = [batteryHealthFixture.nameAlpha, batteryHealthFixture.nameEmpty];
+    const readDraft = () =>
+      browserEvaluate(
+        cdp,
+        `(() => ({
+        pilotId: Number(document.querySelector("#flight-pilot")?.value),
+        modelId: Number(document.querySelector("#flight-model")?.value),
+        airfieldId: Number(document.querySelector("#flight-airfield")?.value),
+        batteryIds: [...(document.querySelector("#flight-batteries")?.selectedOptions ?? [])]
+          .map((option) => Number(option.value)),
+        batteryConnectionMode: document.querySelector("#flight-connection-mode")?.value ?? "",
+        takeoffAt: document.querySelector("#flight-takeoff")?.value ?? "",
+        durationSeconds: document.querySelector("#flight-duration")?.value ?? "",
+        takeoffLandingCount: document.querySelector("#flight-takeoff-landing-count")?.value ?? "",
+        event: document.querySelector("#flight-event")?.value ?? "",
+        purpose: document.querySelector("#flight-purpose")?.value ?? "",
+        weather: document.querySelector("#flight-weather")?.value ?? "",
+        temperatureCelsius: document.querySelector("#flight-temperature")?.value ?? "",
+        windSpeedKmh: document.querySelector("#flight-wind-speed")?.value ?? "",
+        windGustKmh: document.querySelector("#flight-wind-gust")?.value ?? "",
+        windDirectionDegrees: document.querySelector("#flight-wind-direction")?.value ?? "",
+        energyUsedWh: document.querySelector("#flight-energy-used")?.value ?? "",
+        fuelUsedMl: document.querySelector("#flight-fuel-used")?.value ?? "",
+        motorRunTimeSeconds: document.querySelector("#flight-motor-run-time")?.value ?? "",
+        message: document.querySelector(".flight-copy [role='status']")?.innerText.trim() ?? "",
+      }))()`,
+      );
+    const openAddFlightForm = async () => {
+      await click(cdp, ".page-heading button.button-primary");
+      await waitForVisible(cdp, "#flight-pilot", "flight copy creation form", signal);
+      await waitForBrowser(
+        cdp,
+        `(() => {
+          const pilot = document.querySelector("#flight-pilot");
+          const airfield = document.querySelector("#flight-airfield");
+          return Boolean(pilot && !pilot.disabled && pilot.options.length > 1
+            && airfield && airfield.options.length > 1
+            && !document.querySelector(".modal-panel")?.innerText.includes("Loading selection options"));
+        })()`,
+        signal,
+        "The flight copy form options did not finish loading.",
+      );
+    };
+
+    await openAddFlightForm();
+    await selectOption(cdp, "#flight-pilot", setup.pilotName, signal, { exact: true });
+    await selectOption(cdp, "#flight-model", setup.modelName, signal, { pilotName: setup.pilotName });
+    await selectOption(cdp, "#flight-airfield", setup.airfieldName, signal, { exact: true });
+    for (const name of batteryNames) {
+      await selectOption(cdp, "#flight-batteries", name, signal, { multiple: true });
+    }
+    await waitForBrowser(
+      cdp,
+      'Boolean(document.querySelector("#flight-connection-mode") && !document.querySelector("#flight-connection-mode").disabled)',
+      signal,
+      "Two selected flight copy batteries did not enable the connection mode.",
+    );
+    await selectOption(cdp, "#flight-connection-mode", "Series", signal, { exact: true });
+    await typeInto(cdp, "#flight-takeoff", toInput(firstTakeoffAt));
+    await typeInto(cdp, "#flight-duration", "900");
+    await typeInto(cdp, "#flight-takeoff-landing-count", "3");
+    await typeInto(cdp, "#flight-event", firstEvent);
+    await selectOption(cdp, "#flight-purpose", "Training", signal, { exact: true });
+    await typeInto(cdp, "#flight-weather", "Clear skies");
+    await typeInto(cdp, "#flight-temperature", "18.5");
+    await typeInto(cdp, "#flight-wind-speed", "11.25");
+    await typeInto(cdp, "#flight-wind-gust", "17.5");
+    await typeInto(cdp, "#flight-wind-direction", "225");
+    await typeInto(cdp, "#flight-energy-used", "33.5");
+    await typeInto(cdp, "#flight-fuel-used", "4.5");
+    await typeInto(cdp, "#flight-motor-run-time", "240");
+    const firstSelection = await browserEvaluate(
+      cdp,
+      `(() => ({
+      pilotId: Number(document.querySelector("#flight-pilot")?.value),
+      pilotText: document.querySelector("#flight-pilot")?.selectedOptions?.[0]?.textContent?.trim() ?? "",
+      modelId: Number(document.querySelector("#flight-model")?.value),
+      modelText: document.querySelector("#flight-model")?.selectedOptions?.[0]?.textContent?.trim() ?? "",
+      airfieldId: Number(document.querySelector("#flight-airfield")?.value),
+      airfieldText: document.querySelector("#flight-airfield")?.selectedOptions?.[0]?.textContent?.trim() ?? "",
+      batteryIds: [...(document.querySelector("#flight-batteries")?.selectedOptions ?? [])]
+        .map((option) => Number(option.value)),
+    }))()`,
+    );
+    if (
+      !Number.isInteger(firstSelection.pilotId) ||
+      firstSelection.pilotId <= 0 ||
+      !Number.isInteger(firstSelection.modelId) ||
+      firstSelection.modelId <= 0 ||
+      !Number.isInteger(firstSelection.airfieldId) ||
+      firstSelection.airfieldId <= 0 ||
+      firstSelection.pilotText !== setup.pilotName ||
+      !firstSelection.modelText.startsWith(`${setup.modelName} · `) ||
+      firstSelection.airfieldText !== setup.airfieldName ||
+      firstSelection.batteryIds.length !== 2 ||
+      firstSelection.batteryIds.some((id) => !Number.isInteger(id))
+    ) {
+      throw new Error(
+        `The first flight copy source draft did not select the expected resources: ${JSON.stringify(firstSelection)}.`,
+      );
+    }
+    const firstSaveStart = browser.apiEventSequence;
+    await clickText(cdp, "Save flight", {
+      selector: 'form.modal-body button[type="submit"]',
+      exact: true,
+    });
+    const firstResponse = await waitForApiEvent(
+      browser,
+      (event) =>
+        event.type === "response" &&
+        event.method === "POST" &&
+        event.pathname === "/api/flights" &&
+        event.startedAtSequence > firstSaveStart &&
+        event.createdFlightSummary,
+      signal,
+      "The first flight copy source flight did not save.",
+    );
+    const firstRequests = apiEvents.filter(
+      (event) =>
+        event.type === "request" &&
+        event.method === "POST" &&
+        event.pathname === "/api/flights" &&
+        event.startedAtSequence > firstSaveStart,
+    );
+    const firstRequest = apiEvents.find(
+      (event) => event.type === "request" && event.requestId === firstResponse.requestId,
+    );
+    const firstSummary = firstRequest?.flightRequestSummary;
+    if (
+      firstResponse.status !== 201 ||
+      firstRequests.length !== 1 ||
+      !firstSummary ||
+      firstSummary.pilotId !== firstSelection.pilotId ||
+      firstSummary.modelId !== firstSelection.modelId ||
+      firstSummary.airfieldId !== firstSelection.airfieldId ||
+      sortedBatteryKey(firstSummary.batteryIds ?? []) !== sortedBatteryKey(firstSelection.batteryIds) ||
+      firstSummary.takeoffAt !== new Date(toInput(firstTakeoffAt)).toISOString() ||
+      firstSummary.durationSeconds !== 900 ||
+      firstSummary.takeoffLandingCount !== 3 ||
+      firstSummary.event !== firstEvent ||
+      firstSummary.batteryConnectionMode !== "SERIES" ||
+      Object.entries(contextValues).some(([key, expected]) => firstSummary[key] !== expected)
+    ) {
+      throw new Error(
+        `The first flight copy source flight did not save exactly: ${JSON.stringify({
+          status: firstResponse.status,
+          requestCount: firstRequests.length,
+          request: firstSummary ?? null,
+          selection: firstSelection,
+        })}.`,
+      );
+    }
+    const firstFlightId = firstResponse.createdFlightSummary.id;
+    if (!Number.isInteger(firstFlightId)) {
+      throw new Error("The first flight copy source response had no record ID.");
+    }
+    await waitForBrowser(
+      cdp,
+      '!document.querySelector("#flight-pilot")',
+      signal,
+      "The first flight copy source form did not close.",
+    );
+
+    await openAddFlightForm();
+    await selectOption(cdp, "#flight-pilot", setup.pilotName, signal, { exact: true });
+    await waitForSelector(cdp, "#flight-model", setup.modelName, signal, {
+      pilotName: setup.pilotName,
+      requireUnique: true,
+    });
+    await waitForBrowser(
+      cdp,
+      `(() => {
+        const options = [...(document.querySelector("#flight-batteries")?.options ?? [])]
+          .map((option) => option.textContent ?? "");
+        return [${JSON.stringify(batteryNames[0])}, ${JSON.stringify(batteryNames[1])}]
+          .every((name) => options.some((text) => text.includes(name)));
+      })()`,
+      signal,
+      "The active pilot batteries did not load for the flight copy form.",
+    );
+    const copyStart = browser.apiEventSequence;
+    await clickWithBrowserInput(cdp, ".flight-copy button", signal);
+    const copyResponse = await waitForApiEvent(
+      browser,
+      (event) =>
+        event.type === "response" &&
+        event.method === "GET" &&
+        event.pathname === "/api/flights" &&
+        event.startedAtSequence > copyStart &&
+        event.query?.size === "1" &&
+        event.query?.sort === "takeoffAt" &&
+        event.query?.order === "desc" &&
+        event.query?.page === "0" &&
+        event.query?.pilotId === String(firstSelection.pilotId),
+      signal,
+      "The Copy last flight request did not complete.",
+    );
+    const copyRequests = apiEvents.filter(
+      (event) =>
+        event.type === "request" &&
+        event.method === "GET" &&
+        event.pathname === "/api/flights" &&
+        event.startedAtSequence > copyStart,
+    );
+    const expectedCopyQuery = {
+      pilotId: String(firstSelection.pilotId),
+      sort: "takeoffAt",
+      order: "desc",
+      page: "0",
+      size: "1",
+    };
+    if (
+      copyResponse.status !== 200 ||
+      copyRequests.length !== 1 ||
+      !queryMatches(copyRequests[0].query, expectedCopyQuery)
+    ) {
+      throw new Error(
+        `Copy last flight did not send exactly one exact GET /api/flights query: ${JSON.stringify({
+          status: copyResponse.status,
+          count: copyRequests.length,
+          queries: copyRequests.map((event) => event.query),
+        })}.`,
+      );
+    }
+    const expectedBatteryKey = sortedBatteryKey(firstSelection.batteryIds);
+    await waitForBrowser(
+      cdp,
+      `(() => {
+        const select = document.querySelector("#flight-batteries");
+        return Boolean(
+          document.querySelector("#flight-pilot")?.value === ${JSON.stringify(String(firstSelection.pilotId))}
+          && document.querySelector("#flight-model")?.value === ${JSON.stringify(String(firstSelection.modelId))}
+          && document.querySelector("#flight-airfield")?.value === ${JSON.stringify(String(firstSelection.airfieldId))}
+          && document.querySelector("#flight-duration")?.value === "900"
+          && document.querySelector("#flight-takeoff-landing-count")?.value === "3"
+          && document.querySelector("#flight-connection-mode")?.value === "SERIES"
+          && document.querySelector("#flight-event")?.value === ""
+          && document.querySelector("#flight-purpose")?.value === "TRAINING"
+          && document.querySelector("#flight-weather")?.value === "Clear skies"
+          && document.querySelector("#flight-temperature")?.value === "18.5"
+          && document.querySelector("#flight-wind-speed")?.value === "11.25"
+          && document.querySelector("#flight-wind-gust")?.value === "17.5"
+          && document.querySelector("#flight-wind-direction")?.value === "225"
+          && document.querySelector("#flight-energy-used")?.value === "33.5"
+          && document.querySelector("#flight-fuel-used")?.value === "4.5"
+          && document.querySelector("#flight-motor-run-time")?.value === "240"
+          && [...(select?.selectedOptions ?? [])].map((option) => Number(option.value))
+            .sort((left, right) => left - right).join(",") === ${JSON.stringify(expectedBatteryKey)}
+          && document.querySelector(".flight-copy [role='status']")?.innerText.trim()
+            === "Copied the flight. Review the draft before saving."
+        );
+      })()`,
+      signal,
+      "Copy last flight did not prefill the draft.",
+    );
+    const copiedDraft = await readDraft();
+    if (
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/u.test(copiedDraft.takeoffAt) ||
+      copiedDraft.takeoffAt === toInput(firstTakeoffAt) ||
+      Math.abs(Date.now() - new Date(copiedDraft.takeoffAt).valueOf()) > 120000
+    ) {
+      throw new Error(
+        `Copy last flight did not use a current local takeoff time: ${JSON.stringify(copiedDraft.takeoffAt)}.`,
+      );
+    }
+    const copyPosts = apiEvents.filter(
+      (event) =>
+        event.type === "request" &&
+        event.method === "POST" &&
+        event.pathname === "/api/flights" &&
+        event.startedAtSequence > copyStart,
+    );
+    if (copyPosts.length !== 0) {
+      throw new Error(
+        `Copy last flight submitted the form automatically: ${JSON.stringify(copyPosts)}.`,
+      );
+    }
+
+    await selectOption(cdp, "#flight-model", setup.guideModelName, signal, {
+      pilotName: setup.pilotName,
+    });
+    const savedModelSelection = await browserEvaluate(
+      cdp,
+      `(() => {
+      const select = document.querySelector("#flight-model");
+      return {
+        id: Number(select?.value),
+        text: select?.selectedOptions?.[0]?.textContent?.trim() ?? "",
+      };
+    })()`,
+    );
+    if (
+      !Number.isInteger(savedModelSelection.id) ||
+      savedModelSelection.id <= 0 ||
+      !savedModelSelection.text.startsWith(`${setup.guideModelName} · `)
+    ) {
+      throw new Error(
+        `The reviewed copied flight did not select the changed model: ${JSON.stringify(savedModelSelection)}.`,
+      );
+    }
+    const saveStart = browser.apiEventSequence;
+    await clickText(cdp, "Save flight", {
+      selector: 'form.modal-body button[type="submit"]',
+      exact: true,
+    });
+    const savedResponse = await waitForApiEvent(
+      browser,
+      (event) =>
+        event.type === "response" &&
+        event.method === "POST" &&
+        event.pathname === "/api/flights" &&
+        event.startedAtSequence > saveStart &&
+        event.createdFlightSummary,
+      signal,
+      "The reviewed copied flight did not save.",
+    );
+    const savedRequests = apiEvents.filter(
+      (event) =>
+        event.type === "request" &&
+        event.method === "POST" &&
+        event.pathname === "/api/flights" &&
+        event.startedAtSequence > saveStart,
+    );
+    const savedRequest = apiEvents.find(
+      (event) => event.type === "request" && event.requestId === savedResponse.requestId,
+    );
+    const savedSummary = savedRequest?.flightRequestSummary;
+    const expectedSavedTakeoffAt = new Date(copiedDraft.takeoffAt).toISOString();
+    if (
+      savedResponse.status !== 201 ||
+      savedRequests.length !== 1 ||
+      !savedSummary ||
+      savedSummary.pilotId !== firstSelection.pilotId ||
+      savedSummary.modelId !== savedModelSelection.id ||
+      savedSummary.airfieldId !== firstSelection.airfieldId ||
+      sortedBatteryKey(savedSummary.batteryIds ?? []) !== expectedBatteryKey ||
+      savedSummary.takeoffAt !== expectedSavedTakeoffAt ||
+      savedSummary.durationSeconds !== 900 ||
+      savedSummary.takeoffLandingCount !== 3 ||
+      savedSummary.event !== null ||
+      savedSummary.batteryConnectionMode !== "SERIES" ||
+      Object.entries(contextValues).some(([key, expected]) => savedSummary[key] !== expected)
+    ) {
+      throw new Error(
+        `The reviewed copied flight did not save exactly once with the changed model: ${JSON.stringify({
+          status: savedResponse.status,
+          count: savedRequests.length,
+          request: savedSummary ?? null,
+        })}.`,
+      );
+    }
+    const savedFlightId = savedResponse.createdFlightSummary.id;
+    if (!Number.isInteger(savedFlightId)) {
+      throw new Error("The reviewed copied flight response had no record ID.");
+    }
+    const adminSession = await browserEvaluate(
+      cdp,
+      'JSON.parse(localStorage.getItem("flightlog.session") ?? "null")',
+    );
+    const persistedSaved = await authenticatedRequest(`/api/flights/${savedFlightId}`, {
+      token: adminSession.token,
+    });
+    if (
+      persistedSaved.pilotId !== firstSelection.pilotId ||
+      persistedSaved.modelId !== savedModelSelection.id ||
+      persistedSaved.airfieldId !== firstSelection.airfieldId ||
+      sortedBatteryKey(persistedSaved.batteryIds ?? []) !== expectedBatteryKey ||
+      Date.parse(persistedSaved.takeoffAt) !== Date.parse(expectedSavedTakeoffAt) ||
+      persistedSaved.durationSeconds !== 900 ||
+      persistedSaved.takeoffLandingCount !== 3 ||
+      persistedSaved.event !== null ||
+      persistedSaved.batteryConnectionMode !== "SERIES" ||
+      Object.entries(contextValues).some(([key, expected]) => persistedSaved[key] !== expected)
+    ) {
+      throw new Error(
+        `The reviewed copied flight was not persisted with the changed model and copied values: ${JSON.stringify(persistedSaved)}.`,
+      );
+    }
+    await waitForBrowser(
+      cdp,
+      '!document.querySelector("#flight-pilot")',
+      signal,
+      "The reviewed copied flight form did not close after saving.",
+    );
+
+    await visit(cdp, `${FRONTEND_URL}/flights/${firstFlightId}`, signal);
+    await waitForElementTextIncludes(
+      cdp,
+      ".detail-grid",
+      firstEvent,
+      signal,
+      "the first flight copy source detail",
+    );
+    await waitForVisible(
+      cdp,
+      '.detail-heading button[aria-label="Copy flight"]',
+      "flight copy header control",
+      signal,
+    );
+    const detailCopyStart = browser.apiEventSequence;
+    await clickWithBrowserInput(
+      cdp,
+      '.detail-heading button[aria-label="Copy flight"]',
+      signal,
+    );
+    const detailCopyResponse = await waitForApiEvent(
+      browser,
+      (event) =>
+        event.type === "response" &&
+        event.method === "GET" &&
+        event.pathname === `/api/flights/${firstFlightId}` &&
+        event.startedAtSequence > detailCopyStart &&
+        event.status === 200,
+      signal,
+      "The Copy flight target flight was not fetched.",
+    );
+    if (detailCopyResponse.status !== 200) {
+      throw new Error(
+        `The Copy flight target flight read returned HTTP ${detailCopyResponse.status}.`,
+      );
+    }
+    await waitForBrowser(
+      cdp,
+      `(() => {
+        const url = new URL(location.href);
+        const select = document.querySelector("#flight-batteries");
+        return Boolean(
+          url.pathname === "/flights"
+          && url.search === ""
+          && document.querySelector("#flight-pilot")?.value === ${JSON.stringify(String(firstSelection.pilotId))}
+          && document.querySelector("#flight-model")?.value === ${JSON.stringify(String(firstSelection.modelId))}
+          && document.querySelector("#flight-airfield")?.value === ${JSON.stringify(String(firstSelection.airfieldId))}
+          && document.querySelector("#flight-duration")?.value === "900"
+          && document.querySelector("#flight-takeoff-landing-count")?.value === "3"
+          && document.querySelector("#flight-connection-mode")?.value === "SERIES"
+          && document.querySelector("#flight-event")?.value === ""
+          && document.querySelector("#flight-purpose")?.value === "TRAINING"
+          && document.querySelector("#flight-weather")?.value === "Clear skies"
+          && document.querySelector("#flight-temperature")?.value === "18.5"
+          && document.querySelector("#flight-wind-speed")?.value === "11.25"
+          && document.querySelector("#flight-wind-gust")?.value === "17.5"
+          && document.querySelector("#flight-wind-direction")?.value === "225"
+          && document.querySelector("#flight-energy-used")?.value === "33.5"
+          && document.querySelector("#flight-fuel-used")?.value === "4.5"
+          && document.querySelector("#flight-motor-run-time")?.value === "240"
+          && [...(select?.selectedOptions ?? [])].map((option) => Number(option.value))
+            .sort((left, right) => left - right).join(",") === ${JSON.stringify(expectedBatteryKey)}
+          && document.querySelector(".flight-copy [role='status']")?.innerText.trim()
+            === "Copied the flight. Review the draft before saving."
+        );
+      })()`,
+      signal,
+      "Copy flight did not open the prefilled Add Flight form and clear copyFrom.",
+    );
+    const detailCopiedDraft = await readDraft();
+    if (
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/u.test(detailCopiedDraft.takeoffAt) ||
+      detailCopiedDraft.takeoffAt === toInput(firstTakeoffAt) ||
+      Math.abs(Date.now() - new Date(detailCopiedDraft.takeoffAt).valueOf()) > 120000
+    ) {
+      throw new Error(
+        `Copy flight did not use a current local takeoff time: ${JSON.stringify(detailCopiedDraft.takeoffAt)}.`,
+      );
+    }
+    const detailCopyPosts = apiEvents.filter(
+      (event) =>
+        event.type === "request" &&
+        event.method === "POST" &&
+        event.pathname === "/api/flights" &&
+        event.startedAtSequence > detailCopyStart,
+    );
+    if (detailCopyPosts.length !== 0) {
+      throw new Error(
+        `Copy flight sent a create request: ${JSON.stringify(detailCopyPosts)}.`,
+      );
+    }
+    await clickText(cdp, "Cancel", {
+      selector: ".modal-panel .form-actions button",
+      exact: true,
+    });
+    await waitForBrowser(
+      cdp,
+      '!document.querySelector("#flight-pilot")',
+      signal,
+      "The copied Add Flight form did not close after Cancel.",
+    );
+
+    await signIn(cdp, FRONTEND_URL, setup.viewer, signal);
+    await visit(cdp, `${FRONTEND_URL}/flights/${firstFlightId}`, signal);
+    await waitForElementTextIncludes(
+      cdp,
+      ".detail-grid",
+      firstEvent,
+      signal,
+      "the viewer first flight copy source detail",
+    );
+    await assertAbsent(
+      cdp,
+      '.detail-heading button[aria-label="Copy flight"]',
+      "viewer flight copy control",
+    );
+    await assertAbsent(cdp, "#flight-copy-tooltip", "viewer flight copy tooltip");
+    await assertAbsent(
+      cdp,
+      '.detail-heading button[aria-label="Edit details"]',
+      "viewer flight edit control",
+    );
+
+    featureEvidence.push({
+      name: "flight-copy-admin",
+      firstFlight: {
+        id: firstFlightId,
+        selection: firstSelection,
+        request: firstSummary,
+        response: firstResponse.createdFlightSummary,
+      },
+      copyLastFlight: {
+        query: copyRequests[0].query,
+        draft: copiedDraft,
+      },
+      savedCopiedFlight: {
+        id: savedFlightId,
+        changedModel: savedModelSelection,
+        request: savedSummary,
+        response: savedResponse.createdFlightSummary,
+        persisted: persistedSaved,
+      },
+      detailCopy: {
+        flightId: firstFlightId,
+        queryAfterOpen: null,
+        draft: detailCopiedDraft,
+      },
+      viewer: { copyControl: false, editControl: false },
+    });
   });
 
 

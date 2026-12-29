@@ -1,37 +1,46 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { reactive } from 'vue'
+import { defineComponent, nextTick, reactive } from 'vue'
+import { RouterView, createMemoryHistory, createRouter } from 'vue-router'
+import { ApiError } from '../../api/client'
 
-const mocks = vi.hoisted(() => ({
-  listFlights: vi.fn(),
-  listPilots: vi.fn(),
-  listModels: vi.fn(),
-  listAirfields: vi.fn(),
-  listBatteries: vi.fn(),
-  health: vi.fn(),
-  pilotImage: vi.fn(),
-  modelImage: vi.fn(),
-  listFlightReferences: vi.fn(),
-  exportFlights: vi.fn(),
-  previewFlightImport: vi.fn(),
-  importFlightHistory: vi.fn(),
-  role: 'VIEWER',
-  route: { meta: { resource: 'flights' }, query: {} as Record<string, string>, fullPath: '/flights' },
-  replace: vi.fn(),
-}))
+const mocks = vi.hoisted(() => {
+  const replace = vi.fn()
+  return {
+    listFlights: vi.fn(),
+    getFlight: vi.fn(),
+    createFlight: vi.fn(),
+    listPilots: vi.fn(),
+    listModels: vi.fn(),
+    listAirfields: vi.fn(),
+    listBatteries: vi.fn(),
+    health: vi.fn(),
+    pilotImage: vi.fn(),
+    modelImage: vi.fn(),
+    listFlightReferences: vi.fn(),
+    exportFlights: vi.fn(),
+    previewFlightImport: vi.fn(),
+    importFlightHistory: vi.fn(),
+    role: 'VIEWER',
+    route: { meta: { resource: 'flights' }, query: {} as Record<string, string>, fullPath: '/flights' },
+    replace,
+    router: { replace },
+  }
+})
 
 vi.mock('vue-router', async (importOriginal) => {
   const actual = await importOriginal<typeof import('vue-router')>()
+  const { inject } = await import('vue')
   return {
     ...actual,
-    useRoute: () => route,
-    useRouter: () => ({ replace: mocks.replace }),
+    useRoute: () => inject(actual.routeLocationKey, null) ?? route,
+    useRouter: () => inject(actual.routerKey, null) ?? mocks.router,
   }
 })
 
 vi.mock('../../services/flightlogApi', () => ({
   flightlogApi: {
-    flights: { list: mocks.listFlights },
+    flights: { list: mocks.listFlights, get: mocks.getFlight, create: mocks.createFlight },
     pilots: { list: mocks.listPilots, image: mocks.pilotImage },
     models: { list: mocks.listModels, image: mocks.modelImage },
     airfields: { list: mocks.listAirfields },
@@ -97,6 +106,8 @@ beforeEach(() => {
   mocks.role = 'VIEWER'
   mocks.replace.mockReset()
   mocks.listFlights.mockReset().mockResolvedValue(emptyPage)
+  mocks.getFlight.mockReset()
+  mocks.createFlight.mockReset()
   mocks.listPilots.mockReset().mockResolvedValue({
     ...emptyPage,
     content: [{ id: 7, name: 'Synthetic pilot', imageUrl: '/api/pilots/7/image' }],
@@ -2279,5 +2290,415 @@ describe('flight creation weather suggestion action', () => {
     await flushPromises()
     expect(viewer.find('.page-heading button.button-primary').exists()).toBe(false)
     expect(viewer.findAll('button').some((item) => item.text() === 'Use weather suggestion')).toBe(false)
+  })
+})
+
+describe('flight-copy-register', () => {
+  const pilot = { id: 7, name: 'Synthetic pilot', imageUrl: '/api/pilots/7/image', managerIds: [1] }
+  const otherPilot = { id: 8, name: 'Second pilot', imageUrl: '/api/pilots/8/image', managerIds: [1] }
+  const model = {
+    id: 70, name: 'Copy Glider', pilots: [{ id: 7, name: 'Synthetic pilot' }], buildDate: null,
+    status: 'READY', type: 'PLANE', imageUrl: '/api/models/70/image', batteryCompatibility: null,
+  }
+  const otherModel = {
+    id: 71, name: 'Other Glider', pilots: [{ id: 7, name: 'Synthetic pilot' }], buildDate: null,
+    status: 'READY', type: 'PLANE', imageUrl: '/api/models/71/image', batteryCompatibility: null,
+  }
+  const airfield = {
+    id: 90, name: 'Copy Airfield', latitude: 47.1, longitude: 15.4, elevationMeters: null,
+    types: ['CONVENTIONAL'], websiteUrl: null, madbId: null, ownerPilotId: null,
+    visibility: 'PUBLIC', canEdit: false, aeroclub: null,
+  }
+  const battery = (id: number, status = 'ACTIVE', pilotIds = [7]) => ({
+    id,
+    pilots: pilotIds.map((pilotId) => ({ id: pilotId, name: pilotId === 7 ? pilot.name : otherPilot.name })),
+    name: `Copy Battery ${id}`, cellCount: 3, capacity: 2200, cRating: null,
+    chargeCRating: null, maxDischargeCRating: null, manufacturer: null, batteryType: null,
+    cycles: null, purchaseDate: null, status, weightGrams: null,
+    health: { score: null, status: 'UNKNOWN', trend: 'UNKNOWN' },
+  })
+  const copySource = {
+    id: 60, pilotId: 7, airfieldId: 90, modelId: 70, modelImageUrl: '/api/models/70/image',
+    batteryIds: [500, 501], takeoffAt: '2025-05-01T09:00:00Z', durationSeconds: 540,
+    takeoffLandingCount: 2, event: 'Past incident', batteryConnectionMode: 'SERIES',
+    purpose: 'TRAINING', weather: 'Clear skies', temperatureCelsius: 14.5, windSpeedKmh: 6.5,
+    windGustKmh: 9.5, windDirectionDegrees: 180, energyUsedWh: 30.5, fuelUsedMl: 5.5,
+    motorRunTimeSeconds: 200,
+  }
+
+  const pageOf = <T,>(content: T[]) => ({
+    ...emptyPage, content, totalElements: content.length, totalPages: content.length > 0 ? 1 : 0,
+    empty: content.length === 0, numberOfElements: content.length,
+  })
+
+  function configureFlightOptions() {
+    mocks.listPilots.mockResolvedValue(pageOf([otherPilot, pilot]))
+    mocks.listModels.mockResolvedValue(pageOf([model, otherModel]))
+    mocks.listAirfields.mockResolvedValue(pageOf([airfield]))
+    mocks.listBatteries.mockResolvedValue(pageOf([
+      battery(500), battery(501), battery(502, 'RETIRED'), battery(503, 'ACTIVE', [8]),
+    ]))
+  }
+
+  function copyLastFlightCalls() {
+    return mocks.listFlights.mock.calls.filter(([filters]) => filters?.size === 1)
+  }
+
+  function configureCopyLastFlight(source: unknown) {
+    mocks.listFlights.mockImplementation((filters) =>
+      filters?.size === 1
+        ? Promise.resolve(pageOf(source ? [source] : []))
+        : Promise.resolve(emptyPage))
+  }
+
+  function configureDeferredCopyLastFlight() {
+    let resolve!: (value: unknown) => void
+    let reject!: (cause: unknown) => void
+    const promise = new Promise((resolvePromise, rejectPromise) => {
+      resolve = resolvePromise
+      reject = rejectPromise
+    })
+    mocks.listFlights.mockImplementation((filters) =>
+      filters?.size === 1 ? promise : Promise.resolve(emptyPage))
+    return { resolve, reject }
+  }
+
+  function mountFlightsWithEditor(attachToDocument = false) {
+    identity.role = mocks.role
+    const wrapper = mount(ResourceListView, {
+      ...(attachToDocument ? { attachTo: document.body } : {}),
+      global: {
+        stubs: {
+          RouterLink: { template: '<a><slot /></a>' },
+          Teleport: true,
+        },
+      },
+    })
+    mounted.push(wrapper)
+    return wrapper
+  }
+
+  async function settle(): Promise<void> {
+    for (let index = 0; index < 6; index += 1) {
+      await flushPromises()
+      await nextTick()
+    }
+  }
+
+  async function openFlightForm(wrapper: ReturnType<typeof mountFlightsWithEditor>, selectPilot = true) {
+    await settle()
+    await wrapper.get('.page-heading button.button-primary').trigger('click')
+    await settle()
+    if (selectPilot) {
+      await wrapper.get('#flight-pilot').setValue('7')
+      await settle()
+    }
+  }
+
+  function copyLastFlightButton(wrapper: ReturnType<typeof mountFlightsWithEditor>) {
+    return wrapper.get('.flight-copy button')
+  }
+
+  const toLocalInput = (iso: string) => new Date(
+    Date.parse(iso) - new Date(iso).getTimezoneOffset() * 60_000,
+  ).toISOString().slice(0, 16)
+
+  async function mountWithRouter(path: string) {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/flights', name: 'flights', component: { template: '<div />' }, meta: { resource: 'flights' } },
+        { path: '/flights/:id', name: 'flight-detail', component: { template: '<div />' }, meta: { resource: 'flights' } },
+      ],
+    })
+    await router.push(path)
+    await router.isReady()
+    identity.role = mocks.role
+    const wrapper = mount(ResourceListView, {
+      global: {
+        plugins: [router],
+        stubs: { RouterLink: { template: '<a><slot /></a>' }, Teleport: true },
+      },
+    })
+    mounted.push(wrapper)
+    return { router, wrapper }
+  }
+
+  it('sends no request on open or pilot change and sends one exact query on Copy last flight activation', async () => {
+    mocks.role = 'ADMIN'
+    configureFlightOptions()
+    configureCopyLastFlight(copySource)
+    const wrapper = mountFlightsWithEditor()
+    await openFlightForm(wrapper)
+    expect(copyLastFlightCalls()).toHaveLength(0)
+    expect(mocks.listFlights).toHaveBeenCalledTimes(1)
+
+    await copyLastFlightButton(wrapper).trigger('click')
+    await settle()
+
+    expect(copyLastFlightCalls()).toHaveLength(1)
+    expect(mocks.listFlights).toHaveBeenLastCalledWith({
+      pilotId: 7, sort: 'takeoffAt', order: 'desc', page: 0, size: 1,
+    })
+    expect(mocks.createFlight).not.toHaveBeenCalled()
+  })
+
+  it('sends no request and shows Select a pilot first when no pilot is selected', async () => {
+    mocks.role = 'ADMIN'
+    configureFlightOptions()
+    configureCopyLastFlight(copySource)
+    const wrapper = mountFlightsWithEditor()
+    await openFlightForm(wrapper, false)
+    await wrapper.get('#flight-duration').setValue('777')
+    await copyLastFlightButton(wrapper).trigger('click')
+    await settle()
+
+    expect(copyLastFlightCalls()).toHaveLength(0)
+    expect(wrapper.text()).toContain('Select a pilot first.')
+    expect((wrapper.get('#flight-duration').element as HTMLInputElement).value).toBe('777')
+  })
+
+  it('keeps the draft and shows No previous flight to copy for an empty response', async () => {
+    mocks.role = 'ADMIN'
+    configureFlightOptions()
+    configureCopyLastFlight(null)
+    const wrapper = mountFlightsWithEditor()
+    await openFlightForm(wrapper)
+    await wrapper.get('#flight-duration').setValue('777')
+    await wrapper.get('#flight-event').setValue('Keep this draft')
+    await copyLastFlightButton(wrapper).trigger('click')
+    await settle()
+
+    expect(wrapper.text()).toContain('No previous flight to copy.')
+    expect((wrapper.get('#flight-duration').element as HTMLInputElement).value).toBe('777')
+    expect((wrapper.get('#flight-event').element as HTMLInputElement).value).toBe('Keep this draft')
+    expect((wrapper.get('#flight-model').element as HTMLSelectElement).value).toBe('0')
+  })
+
+  it('keeps the draft and shows the server error in an alert when the copy request fails', async () => {
+    mocks.role = 'ADMIN'
+    configureFlightOptions()
+    mocks.listFlights.mockImplementation((filters) =>
+      filters?.size === 1
+        ? Promise.reject(new ApiError(503, 'Copy source unavailable'))
+        : Promise.resolve(emptyPage))
+    const wrapper = mountFlightsWithEditor()
+    await openFlightForm(wrapper)
+    await wrapper.get('#flight-duration').setValue('777')
+    await wrapper.get('#flight-event').setValue('Keep this draft')
+    await copyLastFlightButton(wrapper).trigger('click')
+    await settle()
+
+    expect(wrapper.get('.flight-copy [role="alert"]').text()).toContain('Copy source unavailable')
+    expect((wrapper.get('#flight-duration').element as HTMLInputElement).value).toBe('777')
+    expect((wrapper.get('#flight-event').element as HTMLInputElement).value).toBe('Keep this draft')
+    expect(mocks.createFlight).not.toHaveBeenCalled()
+  })
+
+  it('fills the draft, focuses the button, disables only itself while pending, never submits, and saves one reviewed POST', async () => {
+    mocks.role = 'ADMIN'
+    configureFlightOptions()
+    mocks.createFlight.mockResolvedValue({ id: 61 })
+    const pending = configureDeferredCopyLastFlight()
+    const wrapper = mountFlightsWithEditor(true)
+    await openFlightForm(wrapper)
+    await wrapper.get('#flight-event').setValue('Current draft event')
+    await copyLastFlightButton(wrapper).trigger('click')
+    await settle()
+
+    expect((copyLastFlightButton(wrapper).element as HTMLButtonElement).disabled).toBe(true)
+    expect((wrapper.get('#flight-duration').element as HTMLInputElement).disabled).toBe(false)
+    pending.resolve(pageOf([copySource]))
+    await settle()
+
+    expect((copyLastFlightButton(wrapper).element as HTMLButtonElement).disabled).toBe(false)
+    expect((wrapper.get('#flight-pilot').element as HTMLSelectElement).value).toBe('7')
+    expect((wrapper.get('#flight-model').element as HTMLSelectElement).value).toBe('70')
+    expect((wrapper.get('#flight-airfield').element as HTMLSelectElement).value).toBe('90')
+    expect((wrapper.get('#flight-batteries').element as HTMLSelectElement).selectedOptions)
+      .toHaveLength(2)
+    expect([...(wrapper.get('#flight-batteries').element as HTMLSelectElement).selectedOptions]
+      .map((option) => option.value)).toEqual(['500', '501'])
+    expect((wrapper.get('#flight-connection-mode').element as HTMLSelectElement).value).toBe('SERIES')
+    const draftTakeoff = (wrapper.get('#flight-takeoff').element as HTMLInputElement).value
+    expect(draftTakeoff).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/u)
+    expect(draftTakeoff).not.toBe(toLocalInput(copySource.takeoffAt))
+    expect((wrapper.get('#flight-duration').element as HTMLInputElement).value).toBe('540')
+    expect((wrapper.get('#flight-takeoff-landing-count').element as HTMLInputElement).value).toBe('2')
+    expect((wrapper.get('#flight-event').element as HTMLInputElement).value).toBe('')
+    expect((wrapper.get('#flight-purpose').element as HTMLSelectElement).value).toBe('TRAINING')
+    expect((wrapper.get('#flight-weather').element as HTMLInputElement).value).toBe('Clear skies')
+    expect((wrapper.get('#flight-temperature').element as HTMLInputElement).value).toBe('14.5')
+    expect((wrapper.get('#flight-wind-speed').element as HTMLInputElement).value).toBe('6.5')
+    expect((wrapper.get('#flight-wind-gust').element as HTMLInputElement).value).toBe('9.5')
+    expect((wrapper.get('#flight-wind-direction').element as HTMLInputElement).value).toBe('180')
+    expect((wrapper.get('#flight-energy-used').element as HTMLInputElement).value).toBe('30.5')
+    expect((wrapper.get('#flight-fuel-used').element as HTMLInputElement).value).toBe('5.5')
+    expect((wrapper.get('#flight-motor-run-time').element as HTMLInputElement).value).toBe('200')
+    expect(wrapper.get('.flight-copy [role="status"]').text()).toBe(
+      'Copied the flight. Review the draft before saving.',
+    )
+    expect(document.activeElement).toBe(copyLastFlightButton(wrapper).element)
+    expect(mocks.createFlight).not.toHaveBeenCalled()
+
+    await wrapper.get('#flight-weather').setValue('Changed weather')
+    await wrapper.get('form.modal-body').trigger('submit')
+    await settle()
+
+    expect(mocks.createFlight).toHaveBeenCalledTimes(1)
+    expect(mocks.createFlight).toHaveBeenCalledWith({
+      pilotId: 7,
+      modelId: 70,
+      airfieldId: 90,
+      batteryIds: [500, 501],
+      takeoffAt: new Date(draftTakeoff).toISOString(),
+      durationSeconds: 540,
+      takeoffLandingCount: 2,
+      event: undefined,
+      batteryConnectionMode: 'SERIES',
+      purpose: 'TRAINING',
+      weather: 'Changed weather',
+      temperatureCelsius: 14.5,
+      windSpeedKmh: 6.5,
+      windGustKmh: 9.5,
+      windDirectionDegrees: 180,
+      energyUsedWh: 30.5,
+      fuelUsedMl: 5.5,
+      motorRunTimeSeconds: 200,
+    })
+  })
+
+  it('ignores a stale copy result after the pilot changes or the form closes', async () => {
+    mocks.role = 'ADMIN'
+    configureFlightOptions()
+    const pilotChangePending = configureDeferredCopyLastFlight()
+    const first = mountFlightsWithEditor()
+    await openFlightForm(first)
+    await copyLastFlightButton(first).trigger('click')
+    await settle()
+    await first.get('#flight-pilot').setValue('8')
+    await settle()
+    pilotChangePending.resolve(pageOf([copySource]))
+    await settle()
+
+    expect((first.get('#flight-duration').element as HTMLInputElement).value).toBe('300')
+    expect((first.get('#flight-model').element as HTMLSelectElement).value).toBe('0')
+    expect(first.text()).not.toContain('Copied the flight.')
+
+    const closePending = configureDeferredCopyLastFlight()
+    const second = mountFlightsWithEditor()
+    await openFlightForm(second)
+    await copyLastFlightButton(second).trigger('click')
+    await settle()
+    await second.get('form.modal-body .form-actions button.button-secondary').trigger('click')
+    await settle()
+    closePending.resolve(pageOf([copySource]))
+    await settle()
+    await second.get('.page-heading button.button-primary').trigger('click')
+    await settle()
+
+    expect((second.get('#flight-duration').element as HTMLInputElement).value).toBe('300')
+    expect((second.get('#flight-model').element as HTMLSelectElement).value).toBe('0')
+    expect(second.text()).not.toContain('Copied the flight.')
+  })
+
+  it('fetches a copyFrom flight with the real router, opens the prefilled Add form for its actual pilot, and clears the query', async () => {
+    mocks.role = 'ADMIN'
+    configureFlightOptions()
+    mocks.getFlight.mockResolvedValue(copySource)
+    const { router, wrapper } = await mountWithRouter('/flights?copyFrom=60')
+    await settle()
+
+    expect(mocks.getFlight).toHaveBeenCalledTimes(1)
+    expect(mocks.getFlight).toHaveBeenCalledWith(60)
+    expect((wrapper.get('#flight-pilot').element as HTMLSelectElement).value).toBe('7')
+    expect((wrapper.get('#flight-model').element as HTMLSelectElement).value).toBe('70')
+    expect((wrapper.get('#flight-airfield').element as HTMLSelectElement).value).toBe('90')
+    expect([...(wrapper.get('#flight-batteries').element as HTMLSelectElement).selectedOptions]
+      .map((option) => option.value)).toEqual(['500', '501'])
+    expect((wrapper.get('#flight-connection-mode').element as HTMLSelectElement).value).toBe('SERIES')
+    expect((wrapper.get('#flight-duration').element as HTMLInputElement).value).toBe('540')
+    expect((wrapper.get('#flight-takeoff-landing-count').element as HTMLInputElement).value).toBe('2')
+    expect((wrapper.get('#flight-event').element as HTMLInputElement).value).toBe('')
+    expect((wrapper.get('#flight-purpose').element as HTMLSelectElement).value).toBe('TRAINING')
+    expect((wrapper.get('#flight-weather').element as HTMLInputElement).value).toBe('Clear skies')
+    expect((wrapper.get('#flight-temperature').element as HTMLInputElement).value).toBe('14.5')
+    expect((wrapper.get('#flight-wind-direction').element as HTMLInputElement).value).toBe('180')
+    expect((wrapper.get('#flight-motor-run-time').element as HTMLInputElement).value).toBe('200')
+    expect(wrapper.get('.flight-copy [role="status"]').text()).toBe(
+      'Copied the flight. Review the draft before saving.',
+    )
+    expect(router.currentRoute.value.query.copyFrom).toBeUndefined()
+    expect(router.currentRoute.value.fullPath).toBe('/flights')
+    expect(mocks.createFlight).not.toHaveBeenCalled()
+  })
+
+  it('ignores invalid copyFrom query text and leaves the register unchanged', async () => {
+    mocks.role = 'ADMIN'
+    configureFlightOptions()
+    for (const value of ['abc', '0', '-3', '1.5', '']) {
+      const { router, wrapper } = await mountWithRouter(`/flights?copyFrom=${encodeURIComponent(value)}`)
+      await settle()
+      expect(mocks.getFlight, value).not.toHaveBeenCalled()
+      expect(wrapper.find('#flight-pilot').exists(), value).toBe(false)
+      expect(router.currentRoute.value.query.copyFrom, value).toBe(value)
+      expect(mocks.listFlights, value).toHaveBeenCalledTimes(1)
+      wrapper.unmount()
+      mounted.splice(mounted.indexOf(wrapper), 1)
+      mocks.getFlight.mockClear()
+      mocks.listFlights.mockClear()
+    }
+  })
+
+  it('shows a copyFrom read failure without opening the form', async () => {
+    mocks.role = 'ADMIN'
+    configureFlightOptions()
+    mocks.getFlight.mockRejectedValue(new ApiError(404, 'Flight not found'))
+    const { router, wrapper } = await mountWithRouter('/flights?copyFrom=60')
+    await settle()
+
+    expect(mocks.getFlight).toHaveBeenCalledWith(60)
+    expect(wrapper.get('.copy-from-error').text()).toContain('Flight not found')
+    expect(wrapper.find('#flight-pilot').exists()).toBe(false)
+    expect(router.currentRoute.value.query.copyFrom).toBe('60')
+  })
+
+  it('keeps the prefilled form open after a fullPath-keyed layout remount clears copyFrom', async () => {
+    mocks.role = 'ADMIN'
+    configureFlightOptions()
+    mocks.getFlight.mockResolvedValue(copySource)
+    const KeyedLayout = defineComponent({
+      components: { RouterView },
+      template: '<RouterView v-slot="{ Component, route }"><component :is="Component" :key="route.fullPath" /></RouterView>',
+    })
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/flights', name: 'flights', component: ResourceListView, meta: { resource: 'flights' } },
+        { path: '/flights/:id', name: 'flight-detail', component: { template: '<div />' }, meta: { resource: 'flights' } },
+      ],
+    })
+    await router.push('/flights?copyFrom=60')
+    await router.isReady()
+    identity.role = mocks.role
+    const wrapper = mount(KeyedLayout, {
+      global: {
+        plugins: [router],
+        stubs: { RouterLink: { template: '<a><slot /></a>' }, Teleport: true },
+      },
+    })
+    mounted.push(wrapper)
+    await settle()
+
+    expect(mocks.getFlight).toHaveBeenCalledWith(60)
+    expect(router.currentRoute.value.query.copyFrom).toBeUndefined()
+    expect(router.currentRoute.value.fullPath).toBe('/flights')
+    expect((wrapper.get('#flight-pilot').element as HTMLSelectElement).value).toBe('7')
+    expect((wrapper.get('#flight-model').element as HTMLSelectElement).value).toBe('70')
+    expect((wrapper.get('#flight-airfield').element as HTMLSelectElement).value).toBe('90')
+    expect((wrapper.get('#flight-duration').element as HTMLInputElement).value).toBe('540')
+    expect(wrapper.get('.flight-copy [role="status"]').text()).toBe(
+      'Copied the flight. Review the draft before saving.',
+    )
   })
 })

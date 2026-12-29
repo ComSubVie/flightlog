@@ -37,6 +37,16 @@
                 </button>
                 <span v-show="editTooltipOpen" id="detail-edit-tooltip" class="icon-tooltip" role="tooltip">Edit details</span>
               </span>
+              <span v-if="kind === 'flights' && canEdit && !editing" class="detail-icon-wrap detail-copy-slot">
+                <button class="icon-button detail-header-icon" type="button"
+                  aria-label="Copy flight" aria-describedby="flight-copy-tooltip"
+                  @mouseenter="copyTooltipOpen = true" @mouseleave="copyTooltipOpen = false"
+                  @focus="copyTooltipOpen = true" @blur="copyTooltipOpen = false"
+                  @keydown.escape.stop.prevent="copyTooltipOpen = false" @click="copyFlight">
+                  <Copy :size="16" />
+                </button>
+                <span v-show="copyTooltipOpen" id="flight-copy-tooltip" class="icon-tooltip" role="tooltip">Copy flight</span>
+              </span>
               <div v-if="kind === 'airfields'" class="airfield-header-meta">
                 <span class="detail-badge" :aria-label="`Owner profile: ${airfieldOwnerLabel}`">{{ airfieldOwnerLabel }}</span>
                 <span class="detail-badge" :aria-label="`Visibility: ${airfieldVisibilityLabel}`">{{ airfieldVisibilityLabel }}</span>
@@ -656,7 +666,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import {
-  Archive, ArrowLeft, ArrowUpRight, BatteryCharging, CircleAlert, CircleHelp, Drone, ExternalLink,
+  Archive, ArrowLeft, ArrowUpRight, BatteryCharging, CircleAlert, CircleHelp, Copy, Drone, ExternalLink,
   Helicopter, Info, LoaderCircle, MessageSquare, Minus, Pencil, Plane, Plus, Save, TrendingDown,
   TrendingUp, UserPlus, X,
 } from '@lucide/vue'
@@ -714,6 +724,7 @@ const error = ref('')
 const saving = ref(false)
 const editing = ref(false)
 const editTrigger = ref<HTMLButtonElement | null>(null)
+const copyTooltipOpen = ref(false)
 const editDialog = ref<HTMLElement | null>(null)
 const editWeatherSuggestionButton = ref<HTMLButtonElement | null>(null)
 const {
@@ -2118,6 +2129,12 @@ function goBack(): void {
   router.push({ name: routeNames[kind.value], query: route.query })
 }
 
+function copyFlight(): void {
+  if (kind.value !== 'flights' || !canEdit.value || editing.value) return
+  copyTooltipOpen.value = false
+  void router.push({ name: 'flights', query: { copyFrom: String(id.value) } })
+}
+
 watch(() => [kind.value, id.value], () => {
   visitGeneration++
   shareBusy.value = false
@@ -2126,6 +2143,7 @@ watch(() => [kind.value, id.value], () => {
   sharesLoadError.value = ''
   sharePilotId.value = 0
   editTooltipOpen.value = false
+  copyTooltipOpen.value = false
   websiteTooltipOpen.value = false
   invalidateEditWeatherSuggestion()
   closeAeroclub()

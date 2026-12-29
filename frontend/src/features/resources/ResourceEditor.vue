@@ -174,7 +174,7 @@
 
           <template v-else>
             <FormField label="Pilot" field-id="flight-pilot" :error="fieldErrors.pilotId" required>
-              <select id="flight-pilot" v-model.number="form.pilotId" class="form-control" required :disabled="optionsLoading || Boolean(optionsError) || duplicatePilotNames" @change="changeFlightPilot">
+              <select id="flight-pilot" v-model.number="form.pilotId" class="form-control" required :disabled="optionsLoading || Boolean(optionsError) || duplicatePilotNames" @change="handleFlightPilotChange">
                 <option :value="0" disabled>Select pilot</option><option v-for="pilot in pilots" :key="pilot.id" :value="pilot.id">{{ pilot.name }}</option>
               </select>
             </FormField>
@@ -305,6 +305,12 @@
           Multiple associated models have the same visible name. Resolve the model list before selecting.
         </p>
         <p v-if="formError" class="form-error" role="alert"><CircleAlert :size="16" /> {{ formError }}</p>
+        <div v-if="kind === 'flights'" class="flight-copy">
+          <button ref="copyButton" class="button button-secondary" type="button"
+            :disabled="copyBusy" @click="requestCopyLastFlight">Copy last flight</button>
+          <p v-if="copyMessage" class="field-hint" role="status">{{ copyMessage }}</p>
+          <p v-if="copyError" class="form-error" role="alert">{{ copyError }}</p>
+        </div>
         <div class="form-actions">
           <button class="button button-secondary" type="button" @click="$emit('close')">Cancel</button>
           <button class="button button-primary" type="submit" :disabled="busy || submissionBlocked">
@@ -347,7 +353,8 @@ import { CircleAlert, LoaderCircle, Save, X } from '@lucide/vue'
 import FormField from '../../components/FormField.vue'
 import { ApiError } from '../../api/client'
 import type {
-  AirfieldResponse, BatteryResponse, FlightRequest, ModelResponse, ModelStatus, ModelType, PilotResponse,
+  AirfieldResponse, BatteryResponse, FlightRequest, FlightResponse, ModelResponse, ModelStatus, ModelType,
+  PilotResponse,
 } from '../../api/types'
 import { flightlogApi } from '../../services/flightlogApi'
 import { useAuthStore } from '../../stores/auth'
@@ -355,13 +362,14 @@ import AirfieldMap from './AirfieldMap.vue'
 import { isMapLatitude, type MapCenter } from './airfieldMapGeometry'
 import { activeBatteriesForPilot, pilotsUserCanManage, toBatteryIds } from '../flights/flightRules'
 import { evaluateBatteryCombination } from '../flights/batteryCombination'
+import { flightCopyValues } from '../flights/flightCopy'
 import { applyWeatherSuggestion, useWeatherSuggestion } from '../flights/weatherSuggestion'
 import ModelImageField from './ModelImageField.vue'
 import { modelSizeLabel } from './modelSizeLabel'
 import { resourceLabels, type ResourceKind } from './resourceTypes'
 import { fetchAllPages } from './resourcePaging'
 
-const props = defineProps<{ open: boolean; kind: ResourceKind }>()
+const props = defineProps<{ open: boolean; kind: ResourceKind; copySource?: FlightResponse | null }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
 const auth = useAuthStore()
 const modelStatuses: ModelStatus[] = ['BUILDING', 'READY', 'MAINTENANCE_NEEDED', 'CRASHED', 'RETIRED']
@@ -380,6 +388,10 @@ const pickerOpen = ref(false)
 const pickerCandidate = ref<MapCenter | null>(null)
 const pickerInvoker = ref<HTMLButtonElement | null>(null)
 const pickerClose = ref<HTMLButtonElement | null>(null)
+const copyButton = ref<HTMLButtonElement | null>(null)
+const copyBusy = ref(false)
+const copyMessage = ref('')
+const copyError = ref('')
 const optionsLoading = ref(false)
 const optionsError = ref('')
 const modelsLoading = ref(false)
@@ -494,6 +506,9 @@ const duplicatePilotNames = computed(() => {
 let modelLoadGeneration = 0
 let airfieldSaveGeneration = 0
 let optionsGeneration = 0
+let flightCopyGeneration = 0
+let copySourceOperation = 0
+let editorOpening = false
 let editorActive = true
 
 onBeforeUnmount(() => {
@@ -501,8 +516,83 @@ onBeforeUnmount(() => {
   airfieldSaveGeneration++
   optionsGeneration++
   modelLoadGeneration++
+  copySourceOperation++
+  invalidateFlightCopy()
   invalidateWeatherSuggestion()
 })
+
+function invalidateFlightCopy(): void {
+  flightCopyGeneration++
+  copyBusy.value = false
+  copyMessage.value = ''
+  copyError.value = ''
+}
+
+function flightCopyOptions() {
+  return {
+    pilotId: form.pilotId,
+    models: models.value,
+    airfields: airfields.value,
+    batteries: batteries.value,
+  }
+}
+
+async function requestCopyLastFlight(): Promise<void> {
+  if (copyBusy.value) return
+  copyMessage.value = ''
+  copyError.value = ''
+  const pilotId = form.pilotId
+  if (!pilotId) {
+    copyMessage.value = 'Select a pilot first.'
+    return
+  }
+  const operation = ++flightCopyGeneration
+  copyBusy.value = true
+  try {
+    const page = await flightlogApi.flights.list({
+      pilotId, sort: 'takeoffAt', order: 'desc', page: 0, size: 1,
+    })
+    if (operation !== flightCopyGeneration || !props.open || !editorActive
+      || form.pilotId !== pilotId) return
+    const source = page?.content?.[0]
+    if (!source) {
+      copyMessage.value = 'No previous flight to copy.'
+      return
+    }
+    const result = flightCopyValues(source, flightCopyOptions())
+    Object.assign(form, result.values)
+    copyMessage.value = result.message
+    if (operation === flightCopyGeneration) copyBusy.value = false
+    await nextTick()
+    if (operation === flightCopyGeneration && props.open && editorActive) {
+      copyButton.value?.focus()
+    }
+  } catch (cause) {
+    if (operation !== flightCopyGeneration || !props.open || !editorActive) return
+    copyError.value = cause instanceof ApiError ? cause.message : 'Unable to copy the last flight.'
+  } finally {
+    if (operation === flightCopyGeneration) copyBusy.value = false
+  }
+}
+
+async function applyCopySource(source: FlightResponse): Promise<void> {
+  const operation = ++copySourceOperation
+  copyError.value = ''
+  copyMessage.value = ''
+  form.pilotId = source.pilotId
+  await changeFlightPilot()
+  if (operation !== copySourceOperation || !props.open || !editorActive
+    || props.kind !== 'flights' || props.copySource !== source) return
+  const result = flightCopyValues(source, flightCopyOptions())
+  Object.assign(form, result.values)
+  copyMessage.value = result.message
+}
+
+function handleFlightPilotChange(): void {
+  copySourceOperation++
+  invalidateFlightCopy()
+  void changeFlightPilot()
+}
 
 async function requestWeatherSuggestion(): Promise<void> {
   const outcome = await requestWeatherSuggestionRequest(
@@ -553,6 +643,8 @@ function resetForm(): void {
     windDirectionDegrees: '', energyUsedWh: '', fuelUsedMl: '', motorRunTimeSeconds: '' })
   Object.keys(fieldErrors).forEach((key) => delete fieldErrors[key])
   formError.value = ''
+  copySourceOperation++
+  invalidateFlightCopy()
   invalidateWeatherSuggestion()
   optionsError.value = ''
   optionsLoading.value = false
@@ -850,8 +942,11 @@ watch(() => props.open, async (open) => {
   if (!open) {
     optionsGeneration++
     modelLoadGeneration++
+    copySourceOperation++
+    editorOpening = false
     optionsLoading.value = false
     modelsLoading.value = false
+    invalidateFlightCopy()
     invalidateWeatherSuggestion()
     if (props.kind === 'airfields') {
       airfieldSaveGeneration++
@@ -859,12 +954,27 @@ watch(() => props.open, async (open) => {
     }
     return
   }
+  editorOpening = true
   resetForm()
-  await loadOptions()
+  try {
+    await loadOptions()
+    if (!props.open || !editorActive || props.kind !== 'flights' || !props.copySource) return
+    await applyCopySource(props.copySource)
+  } finally {
+    editorOpening = false
+  }
 }, { immediate: true })
+
+watch(() => props.copySource, (source) => {
+  if (editorOpening) return
+  if (!props.open || !editorActive || props.kind !== 'flights' || !source) return
+  void applyCopySource(source)
+})
 </script>
 
 <style scoped>
+.flight-copy { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; }
+.flight-copy p { margin: 0; }
 .multi-select { min-height: 92px; padding: 6px; }
 .multi-select option { padding: 5px 7px; }
 .airfield-type-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }

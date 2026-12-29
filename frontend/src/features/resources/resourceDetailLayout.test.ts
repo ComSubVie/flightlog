@@ -40,6 +40,7 @@ const mocks = vi.hoisted(() => ({
   retire: vi.fn(),
   getFlight: vi.fn(),
   correctFlight: vi.fn(),
+  createFlight: vi.fn(),
   listPilots: vi.fn(),
   listModels: vi.fn(),
   listAirfields: vi.fn(),
@@ -51,11 +52,17 @@ const mocks = vi.hoisted(() => ({
   listAudit: vi.fn(),
   role: 'ADMIN',
   route: { meta: { resource: 'pilots' }, params: { id: '101' }, query: {} },
+  push: vi.fn(),
+  replace: vi.fn(),
 }))
 
 vi.mock('vue-router', async (importOriginal) => {
   const actual = await importOriginal<typeof import('vue-router')>()
-  return { ...actual, useRoute: () => route, useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }
+  return {
+    ...actual,
+    useRoute: () => route,
+    useRouter: () => ({ push: mocks.push, replace: mocks.replace }),
+  }
 })
 
 vi.mock('../../services/flightlogApi', () => ({
@@ -82,7 +89,7 @@ vi.mock('../../services/flightlogApi', () => ({
       addPilot: mocks.addBatteryPilot, removePilot: mocks.removeBatteryPilot,
     },
     flights: {
-      get: mocks.getFlight, correct: mocks.correctFlight, list: mocks.listFlights,
+      get: mocks.getFlight, correct: mocks.correctFlight, create: mocks.createFlight, list: mocks.listFlights,
     },
     users: { list: mocks.listUsers },
     comments: { list: mocks.listComments, add: mocks.addComment },
@@ -242,6 +249,9 @@ beforeEach(() => {
   mocks.retire.mockReset()
   mocks.getFlight.mockReset().mockResolvedValue(flight)
   mocks.correctFlight.mockReset()
+  mocks.createFlight.mockReset()
+  mocks.push.mockReset()
+  mocks.replace.mockReset()
   mocks.listPilots.mockReset().mockResolvedValue(pageOf([pilot]))
   mocks.listModels.mockReset().mockResolvedValue(pageOf([model]))
   mocks.listAirfields.mockReset().mockResolvedValue(pageOf([airfield]))
