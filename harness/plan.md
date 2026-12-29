@@ -175,7 +175,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Feature-T48](tickets/done/Feature-T48.md) | done | Add page number navigation to paginated lists | 2026-12-27 | 26529393 |
 | [Feature-T49](tickets/done/Feature-T49.md) | done | Add sorting to the flights, batteries, and airfields registers | 2026-12-27 | 59748268 |
 | [Feature-T50](tickets/done/Feature-T50.md) | done | Show hours in long flight durations | 2026-12-26 | 18567593 |
-| [Feature-T51](tickets/Feature-T51.md) | to-do | Add optional flight context fields |  |  |
+| [Feature-T51](tickets/Feature-T51.md) | in-progress | Add optional flight context fields |  |  |
 | [Feature-T52](tickets/Feature-T52.md) | to-do | Suggest flight weather and wind from GeoSphere Austria |  |  |
 | [Feature-T53](tickets/Feature-T53.md) | to-do | Add copy-last-flight and clone-flight actions |  |  |
 | [Feature-T54](tickets/Feature-T54.md) | to-do | Add a single-flight delete endpoint and control |  |  |
