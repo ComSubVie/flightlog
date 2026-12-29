@@ -51,6 +51,9 @@ export type FlightListQuery = NonNullable<FlightFilters>
 export type FlightListSort = NonNullable<FlightListQuery['sort']>
 export type FlightStatisticsResponse = components['schemas']['FlightStatisticsResponse']
 export type FlightStatisticsQuery = NonNullable<paths['/api/flight-statistics']['get']['parameters']['query']>
+export type WeatherSuggestionResponse = components['schemas']['WeatherSuggestionResponse']
+export type WeatherSuggestionQuery =
+  NonNullable<paths['/api/weather/suggestion']['get']['parameters']['query']>
 export type PilotStatisticsResponse = components['schemas']['PilotStatisticsResponse']
 export type PilotStatisticsSummaryResponse = components['schemas']['PilotStatisticsSummaryResponse']
 export type PilotStatisticsActivityResponse = components['schemas']['PilotStatisticsActivityResponse']

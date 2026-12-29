@@ -19878,6 +19878,7 @@ async function runRealScenarios(
   const flightImportFiles = new Map();
   const featureScenarioNames = new Set([
     "flight-context-admin",
+    "flight-weather-suggestion-admin",
     "flight-editor-permission-and-refresh",
     "flight-editor-pending-navigation",
     "flight-editor-keyboard-cancel",
@@ -45077,6 +45078,449 @@ async function runRealScenarios(
         cells: afterRejectionCells,
       },
     });
+  });
+
+  await scenario("ADMIN", "flight-weather-suggestion-admin", async () => {
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal);
+    await visit(cdp, `${FRONTEND_URL}/flights`, signal);
+    await waitHeading("Flights");
+
+    const availableSuggestion = {
+      available: true,
+      stationName: "Weather Station Alpha",
+      observedAt: "2035-06-16T11:50:00+00:00",
+      temperatureCelsius: 12.3,
+      windSpeedKmh: 4.1,
+      windGustKmh: null,
+      windDirectionDegrees: 0,
+    };
+    const unavailableSuggestion = {
+      available: false,
+      stationName: null,
+      observedAt: null,
+      temperatureCelsius: null,
+      windSpeedKmh: null,
+      windGustKmh: null,
+      windDirectionDegrees: null,
+    };
+    const failedMessage = "Weather provider failed";
+    const missingInputMessage = "Select an airfield and takeoff time first.";
+    const unavailableMessage = "No weather suggestion available. Enter weather values manually.";
+    const availableMessage =
+      "Weather suggestion from Weather Station Alpha. You can edit the values before saving.";
+    const takeoffAt = "2035-06-16T12:00:00Z";
+    const toInput = (iso) =>
+      new Date(Date.parse(iso) - new Date(iso).getTimezoneOffset() * 60_000)
+        .toISOString()
+        .slice(0, 16);
+    const takeoffInput = toInput(takeoffAt);
+    const expectedTakeoffAt = new Date(takeoffInput).toISOString();
+    let weatherMode = "available";
+    let fulfilled = 0;
+    let fulfillError = null;
+    const weatherRequests = [];
+    const geosphereRequests = [];
+    const pending = new Set();
+    const removeGeosphereListener = cdp.on(
+      "Network.requestWillBeSent",
+      ({ request }) => {
+        try {
+          const host = new URL(request.url).hostname;
+          if (host === "dataset.api.hub.geosphere.at" || host.endsWith(".geosphere.at")) {
+            geosphereRequests.push(request.url);
+          }
+        } catch {
+          // Non-URL requests are not GeoSphere requests.
+        }
+      },
+    );
+    const listener = (event) => {
+      const task = (async () => {
+        try {
+          const url = new URL(event.request.url);
+          if (url.pathname !== "/api/weather/suggestion") {
+            await cdp.send("Fetch.continueRequest", { requestId: event.requestId });
+            return;
+          }
+          weatherRequests.push({
+            method: event.request.method,
+            pathname: url.pathname,
+            query: Object.fromEntries(url.searchParams.entries()),
+          });
+          fulfilled += 1;
+          if (weatherMode === "available") {
+            await cdp.send("Fetch.fulfillRequest", {
+              requestId: event.requestId,
+              responseCode: 200,
+              responseHeaders: [{ name: "Content-Type", value: "application/json" }],
+              body: Buffer.from(JSON.stringify(availableSuggestion), "utf8").toString("base64"),
+            });
+          } else if (weatherMode === "unavailable") {
+            await cdp.send("Fetch.fulfillRequest", {
+              requestId: event.requestId,
+              responseCode: 200,
+              responseHeaders: [{ name: "Content-Type", value: "application/json" }],
+              body: Buffer.from(JSON.stringify(unavailableSuggestion), "utf8").toString("base64"),
+            });
+          } else {
+            await cdp.send("Fetch.fulfillRequest", {
+              requestId: event.requestId,
+              responseCode: 500,
+              responseHeaders: [{ name: "Content-Type", value: "application/json" }],
+              body: Buffer.from(
+                JSON.stringify({
+                  timestamp: "2035-06-16T12:00:00Z",
+                  status: 500,
+                  error: "Internal Server Error",
+                  message: failedMessage,
+                  fieldErrors: {},
+                }),
+                "utf8",
+              ).toString("base64"),
+            });
+          }
+        } catch (error) {
+          fulfillError = error instanceof Error ? error : new Error(String(error));
+          try {
+            await cdp.send("Fetch.failRequest", {
+              requestId: event.requestId,
+              errorReason: "Failed",
+            });
+          } catch {
+            // The synthetic request is already aborted.
+          }
+        }
+      })();
+      pending.add(task);
+      task.finally(() => pending.delete(task));
+    };
+    const removeListener = cdp.on("Fetch.requestPaused", listener);
+    await cdp.send("Fetch.enable", {
+      patterns: [
+        {
+          urlPattern: `${FRONTEND_URL}/api/weather/suggestion*`,
+          requestStage: "Request",
+        },
+      ],
+    });
+    const openForm = async () => {
+      await click(cdp, ".page-heading button.button-primary");
+      await waitForVisible(cdp, "#flight-pilot", "flight weather suggestion form", signal);
+      await waitForBrowser(
+        cdp,
+        `(() => {
+          const panel = document.querySelector(".modal-panel");
+          const pilotSelect = document.querySelector("#flight-pilot");
+          const airfieldSelect = document.querySelector("#flight-airfield");
+          return Boolean(
+            panel && pilotSelect && !pilotSelect.disabled && pilotSelect.options.length > 1
+            && airfieldSelect && airfieldSelect.options.length > 1
+            && !panel.innerText.includes("Loading selection options")
+          );
+        })()`,
+        signal,
+        "The flight weather suggestion form options did not finish loading.",
+      );
+    };
+    const readDraft = () =>
+      browserEvaluate(
+        cdp,
+        `({
+          weather: document.querySelector("#flight-weather")?.value ?? null,
+          temperatureCelsius: document.querySelector("#flight-temperature")?.value ?? null,
+          windSpeedKmh: document.querySelector("#flight-wind-speed")?.value ?? null,
+          windGustKmh: document.querySelector("#flight-wind-gust")?.value ?? null,
+          windDirectionDegrees: document.querySelector("#flight-wind-direction")?.value ?? null,
+        })`,
+      );
+    try {
+      await openForm();
+      const missingAirfieldStart = browser.apiEventSequence;
+      await clickWithBrowserInput(cdp, ".weather-suggestion button", signal);
+      await waitForElementTextIncludes(
+        cdp,
+        ".weather-suggestion",
+        missingInputMessage,
+        signal,
+        "the missing airfield weather message",
+      );
+      await waitForNoNewApiRequests(
+        browser,
+        missingAirfieldStart,
+        signal,
+        "A weather suggestion request must not start without an airfield.",
+        300,
+      );
+      if (weatherRequests.length !== 0) {
+        throw new Error("A weather suggestion request started without an airfield.");
+      }
+
+      await selectOption(cdp, "#flight-pilot", setup.pilotName, signal, { exact: true });
+      await selectOption(cdp, "#flight-model", setup.modelName, signal, { pilotName: setup.pilotName });
+      await selectOption(cdp, "#flight-airfield", setup.airfieldName, signal, { exact: true });
+      await typeInto(cdp, "#flight-weather", "Clear skies");
+      await typeInto(cdp, "#flight-temperature", "7");
+      await typeInto(cdp, "#flight-wind-speed", "8");
+      await typeInto(cdp, "#flight-wind-gust", "9");
+      await typeInto(cdp, "#flight-wind-direction", "10");
+      const missingTakeoffStart = browser.apiEventSequence;
+      await typeInto(cdp, "#flight-takeoff", "");
+      await clickWithBrowserInput(cdp, ".weather-suggestion button", signal);
+      await waitForElementTextIncludes(
+        cdp,
+        ".weather-suggestion",
+        missingInputMessage,
+        signal,
+        "the missing takeoff weather message",
+      );
+      await waitForNoNewApiRequests(
+        browser,
+        missingTakeoffStart,
+        signal,
+        "A weather suggestion request must not start without a takeoff time.",
+        300,
+      );
+      if (weatherRequests.length !== 0) {
+        throw new Error("A weather suggestion request started without a takeoff time.");
+      }
+
+      await typeInto(cdp, "#flight-takeoff", takeoffInput);
+      await typeInto(cdp, "#flight-duration", "300");
+      await typeInto(cdp, "#flight-takeoff-landing-count", "1");
+      const selectedIds = await browserEvaluate(
+        cdp,
+        `({
+          pilotId: Number(document.querySelector("#flight-pilot")?.value),
+          modelId: Number(document.querySelector("#flight-model")?.value),
+          airfieldId: Number(document.querySelector("#flight-airfield")?.value),
+        })`,
+      );
+      if (
+        !Number.isInteger(selectedIds.pilotId)
+        || !Number.isInteger(selectedIds.modelId)
+        || !Number.isInteger(selectedIds.airfieldId)
+      ) {
+        throw new Error(`The weather suggestion form did not select valid resources: ${JSON.stringify(selectedIds)}.`);
+      }
+      if (weatherRequests.length !== 0) {
+        throw new Error("Weather suggestion must not fetch on form open or input changes.");
+      }
+      weatherMode = "available";
+      await clickWithBrowserInput(cdp, ".weather-suggestion button", signal);
+      await waitForBrowser(
+        cdp,
+        `(() => {
+          const weather = document.querySelector("#flight-weather")?.value;
+          const temperature = document.querySelector("#flight-temperature")?.value;
+          const speed = document.querySelector("#flight-wind-speed")?.value;
+          const gust = document.querySelector("#flight-wind-gust")?.value;
+          const direction = document.querySelector("#flight-wind-direction")?.value;
+          return weather === "Clear skies"
+            && temperature === "12.3"
+            && speed === "4.1"
+            && gust === ""
+            && direction === "0"
+            && Boolean(document.querySelector(".weather-suggestion")?.innerText.includes(${JSON.stringify(availableMessage)}));
+        })()`,
+        signal,
+        "The available weather suggestion did not fill only the four weather and wind fields.",
+      );
+      if (fulfilled !== 1 || weatherRequests.length !== 1) {
+        throw new Error(
+          `The available weather suggestion did not issue exactly one request: ${JSON.stringify(weatherRequests)}.`,
+        );
+      }
+      const availableRequest = weatherRequests[0];
+      if (
+        availableRequest.method !== "GET"
+        || availableRequest.query.airfieldId !== String(selectedIds.airfieldId)
+        || availableRequest.query.takeoffAt !== expectedTakeoffAt
+      ) {
+        throw new Error(`The weather suggestion request query was unexpected: ${JSON.stringify(availableRequest)}.`);
+      }
+      await typeInto(cdp, "#flight-temperature", "15.5");
+      const saveStart = apiEvents.at(-1)?.sequence ?? 0;
+      await clickText(cdp, "Save flight", {
+        selector: 'form.modal-body button[type="submit"]',
+        exact: true,
+      });
+      const createdResponse = await waitForApiEvent(
+        browser,
+        (event) =>
+          event.type === "response"
+          && event.method === "POST"
+          && event.pathname === "/api/flights"
+          && event.startedAtSequence > saveStart,
+        signal,
+        "The flight weather suggestion save did not return a POST /api/flights response.",
+      );
+      const creationRequests = apiEvents.filter(
+        (event) =>
+          event.type === "request"
+          && event.method === "POST"
+          && event.pathname === "/api/flights"
+          && event.startedAtSequence > saveStart,
+      );
+      const creationRequest = apiEvents.find(
+        (event) => event.type === "request" && event.requestId === createdResponse.requestId,
+      );
+      if (
+        createdResponse.status !== 201
+        || creationRequests.length !== 1
+        || !creationRequest?.flightRequestSummary
+      ) {
+        throw new Error(
+          `The overwritten weather suggestion did not save exactly one flight: ${JSON.stringify({
+            status: createdResponse.status,
+            postCount: creationRequests.length,
+            request: creationRequest?.flightRequestSummary ?? null,
+          })}.`,
+        );
+      }
+      const savedSummary = creationRequest.flightRequestSummary;
+      if (
+        savedSummary.pilotId !== selectedIds.pilotId
+        || savedSummary.modelId !== selectedIds.modelId
+        || savedSummary.airfieldId !== selectedIds.airfieldId
+        || savedSummary.weather !== "Clear skies"
+        || savedSummary.temperatureCelsius !== 15.5
+        || savedSummary.windSpeedKmh !== 4.1
+        || savedSummary.windGustKmh !== null
+        || savedSummary.windDirectionDegrees !== 0
+        || savedSummary.takeoffAt !== expectedTakeoffAt
+      ) {
+        throw new Error(
+          `The saved weather suggestion flight did not include the overwritten draft: ${JSON.stringify(savedSummary)}.`,
+        );
+      }
+      await waitForBrowser(
+        cdp,
+        `!document.querySelector("#flight-pilot")`,
+        signal,
+        "The flight creation form did not close after saving the weather suggestion.",
+      );
+
+      await openForm();
+      await selectOption(cdp, "#flight-pilot", setup.pilotName, signal, { exact: true });
+      await selectOption(cdp, "#flight-model", setup.modelName, signal, { pilotName: setup.pilotName });
+      await selectOption(cdp, "#flight-airfield", setup.airfieldName, signal, { exact: true });
+      await typeInto(cdp, "#flight-takeoff", toInput("2035-06-17T12:00:00Z"));
+      await typeInto(cdp, "#flight-weather", "Baseline weather");
+      await typeInto(cdp, "#flight-temperature", "7");
+      await typeInto(cdp, "#flight-wind-speed", "8");
+      await typeInto(cdp, "#flight-wind-gust", "9");
+      await typeInto(cdp, "#flight-wind-direction", "10");
+      const baselineDraft = await readDraft();
+      weatherMode = "unavailable";
+      await clickWithBrowserInput(cdp, ".weather-suggestion button", signal);
+      await waitForElementTextIncludes(
+        cdp,
+        ".weather-suggestion",
+        unavailableMessage,
+        signal,
+        "the unavailable weather suggestion message",
+      );
+      const unavailableDraft = await readDraft();
+      if (
+        JSON.stringify(unavailableDraft) !== JSON.stringify(baselineDraft)
+        || fulfilled !== 2
+        || weatherRequests.length !== 2
+      ) {
+        throw new Error(
+          `The unavailable weather suggestion changed the draft or request count: ${JSON.stringify({
+            baselineDraft,
+            unavailableDraft,
+            fulfilled,
+            weatherRequests,
+          })}.`,
+        );
+      }
+
+      weatherMode = "failed";
+      await clickWithBrowserInput(cdp, ".weather-suggestion button", signal);
+      await waitForBrowser(
+        cdp,
+        `Boolean(document.querySelector(".weather-suggestion [role='alert']")?.innerText.includes(${JSON.stringify(failedMessage)}))`,
+        signal,
+        "The failed weather suggestion did not show the server message in an alert.",
+      );
+      const failedDraft = await readDraft();
+      if (
+        JSON.stringify(failedDraft) !== JSON.stringify(baselineDraft)
+        || fulfilled !== 3
+        || weatherRequests.length !== 3
+      ) {
+        throw new Error(
+          `The failed weather suggestion changed the draft or request count: ${JSON.stringify({
+            baselineDraft,
+            failedDraft,
+            fulfilled,
+            weatherRequests,
+          })}.`,
+        );
+      }
+      const expectedFailedIssue = "500 /api/weather/suggestion";
+      const failedIssueIndex = issues.indexOf(expectedFailedIssue);
+      if (failedIssueIndex < 0) {
+        throw new Error(
+          "The expected failed weather suggestion HTTP 500 was not recorded as a browser request issue.",
+        );
+      }
+      issues.splice(failedIssueIndex, 1);
+      if (geosphereRequests.length !== 0) {
+        throw new Error(
+          `The browser called the GeoSphere host directly: ${JSON.stringify(geosphereRequests)}.`,
+        );
+      }
+      const failedAlert = await browserEvaluate(
+        cdp,
+        `document.querySelector(".weather-suggestion [role='alert']")?.innerText.trim() ?? null`,
+      );
+      await clickText(cdp, "Cancel", {
+        selector: ".modal-panel .form-actions button",
+        exact: true,
+      });
+      await waitForBrowser(
+        cdp,
+        `!document.querySelector("#flight-pilot")`,
+        signal,
+        "The weather suggestion form did not close after Cancel.",
+      );
+      if (fulfillError) throw fulfillError;
+      featureEvidence.push({
+        name: "flight-weather-suggestion-admin",
+        flightId: savedSummary.id ?? createdResponse.createdFlightSummary?.id ?? null,
+        available: {
+          request: availableRequest,
+          fulfilled: 1,
+          message: availableMessage,
+          savedSummary,
+        },
+        missingInputs: {
+          airfield: missingAirfieldStart,
+          takeoff: missingTakeoffStart,
+          requestCount: 0,
+        },
+        unavailable: {
+          draft: unavailableDraft,
+          message: unavailableMessage,
+          request: weatherRequests[1] ?? null,
+        },
+        failed: {
+          draft: failedDraft,
+          alert: failedAlert,
+          issueConsumed: expectedFailedIssue,
+          request: weatherRequests[2] ?? null,
+        },
+        geosphereRequests,
+      });
+    } finally {
+      removeListener();
+      removeGeosphereListener();
+      await cdp.send("Fetch.disable").catch(() => {});
+      await Promise.all(pending);
+      if (fulfillError) throw fulfillError;
+    }
   });
 
 

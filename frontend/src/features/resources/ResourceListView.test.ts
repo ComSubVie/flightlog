@@ -2251,3 +2251,33 @@ describe('register-sorting-resource-list', () => {
     mounted.splice(mounted.indexOf(wrapper), 1)
   })
 })
+
+describe('flight creation weather suggestion action', () => {
+  it('shows the weather suggestion action in the flight form for ADMIN and PILOT only', async () => {
+    route.meta.resource = 'flights'
+    route.fullPath = '/flights'
+    route.query = {}
+    for (const role of ['ADMIN', 'PILOT']) {
+      identity.role = role
+      const wrapper = mount(ResourceListView, {
+        global: { stubs: { RouterLink: { template: '<a><slot /></a>' }, Teleport: true } },
+      })
+      mounted.push(wrapper)
+      await flushPromises()
+      await wrapper.get('.page-heading button.button-primary').trigger('click')
+      await flushPromises()
+      expect(
+        wrapper.findAll('button').some((item) => item.text() === 'Use weather suggestion'),
+        role,
+      ).toBe(true)
+    }
+    identity.role = 'VIEWER'
+    const viewer = mount(ResourceListView, {
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' }, Teleport: true } },
+    })
+    mounted.push(viewer)
+    await flushPromises()
+    expect(viewer.find('.page-heading button.button-primary').exists()).toBe(false)
+    expect(viewer.findAll('button').some((item) => item.text() === 'Use weather suggestion')).toBe(false)
+  })
+})

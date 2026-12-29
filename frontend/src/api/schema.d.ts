@@ -614,6 +614,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/weather/suggestion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Suggest flight weather and wind from a nearby station
+         * @description Returns a weather and wind suggestion for a read-only airfield. The backend selects the nearest active GeoSphere Austria TAWES station within 50 km of the airfield coordinates and reads the closest 10-minute observation at the takeoff time. `ADMIN`, `PILOT`, and `VIEWER` callers may read it when they can read the airfield. A provider failure, missing station, missing usable parameters, or malformed provider response returns `200` with `available` false and every other property null. The user may overwrite every suggested value before saving.
+         */
+        get: operations["getWeatherSuggestion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/users": {
         parameters: {
             query?: never;
@@ -1575,6 +1595,28 @@ export interface components {
             totalElements: number;
             /** Format: int32 */
             totalPages: number;
+        };
+        WeatherSuggestionResponse: {
+            /** @description True when a nearby active station provided usable weather values; false when no suggestion is available, in which case every other property is null. */
+            available: boolean;
+            /** @description Name of the selected active TAWES station, or null when no suggestion is available. */
+            stationName: string | null;
+            /**
+             * Format: date-time
+             * @description Observation timestamp returned by the provider, or null when no suggestion is available.
+             */
+            observedAt: string | null;
+            /** @description Temperature in degrees Celsius rounded half up to one decimal place, or null when the provider has no value or no suggestion is available. */
+            temperatureCelsius: number | null;
+            /** @description Wind speed in km/h converted from m/s and rounded half up to one decimal place, or null when the provider has no value or no suggestion is available. */
+            windSpeedKmh: number | null;
+            /** @description Wind gust in km/h converted from m/s and rounded half up to one decimal place, or null when the provider has no value or no suggestion is available. */
+            windGustKmh: number | null;
+            /**
+             * Format: int32
+             * @description Wind direction in whole degrees from 0 through 359 rounded half up, or null when the provider has no value or no suggestion is available.
+             */
+            windDirectionDegrees: number | null;
         };
         PageResponseUserResponse: {
             content: components["schemas"]["UserResponse"][];
@@ -5508,6 +5550,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PageResponseAuditResponse"];
+                };
+            };
+            /** @description Invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    getWeatherSuggestion: {
+        parameters: {
+            query: {
+                /** @description Readable airfield identifier as a positive 64-bit integer. Missing, non-numeric, or non-positive text returns 400; an unknown airfield or an airfield the caller cannot read returns 404. */
+                airfieldId: number;
+                /** @description Takeoff instant as an ISO-8601 date-time with offset. Missing or invalid text returns 400. The observation uses the 10-minute UTC boundary at or before this instant. */
+                takeoffAt: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WeatherSuggestionResponse"];
                 };
             };
             /** @description Invalid input */

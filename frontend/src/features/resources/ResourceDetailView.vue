@@ -608,6 +608,17 @@
                 <input id="edit-flight-wind-direction" v-model="editDraft.windDirectionDegrees" class="form-control"
                   type="number" min="0" max="359" step="1" />
               </FormField>
+              <div v-if="auth.hasRole('ADMIN', 'PILOT')" class="form-field form-field-full weather-suggestion">
+                <button ref="editWeatherSuggestionButton" class="button button-secondary" type="button"
+                  :disabled="editWeatherSuggestionPending" :aria-busy="editWeatherSuggestionPending"
+                  @click="requestEditWeatherSuggestion">Use weather suggestion</button>
+                <p v-if="editWeatherSuggestionMessage" class="field-hint" role="status">
+                  {{ editWeatherSuggestionMessage }}
+                </p>
+                <p v-if="editWeatherSuggestionAlert" class="form-error" role="alert">
+                  {{ editWeatherSuggestionAlert }}
+                </p>
+              </div>
               <FormField label="Energy used (Wh)" field-id="edit-flight-energy-used"
                 :error="editFieldErrors.energyUsedWh">
                 <input id="edit-flight-energy-used" v-model="editDraft.energyUsedWh" class="form-control"
@@ -686,6 +697,7 @@ import MaintenanceHistoryItem from '../maintenance/MaintenanceHistoryItem.vue'
 import ModelImageField from './ModelImageField.vue'
 import ResourceStatisticsSection from './ResourceStatisticsSection.vue'
 import { formatDuration } from '../statistics/flightStatistics'
+import { applyWeatherSuggestion, useWeatherSuggestion, type WeatherSuggestionDraft } from '../flights/weatherSuggestion'
 import { modelSizeLabel } from './modelSizeLabel'
 import { resourceLabels, type ResourceKind } from './resourceTypes'
 
@@ -703,6 +715,14 @@ const saving = ref(false)
 const editing = ref(false)
 const editTrigger = ref<HTMLButtonElement | null>(null)
 const editDialog = ref<HTMLElement | null>(null)
+const editWeatherSuggestionButton = ref<HTMLButtonElement | null>(null)
+const {
+  pending: editWeatherSuggestionPending,
+  message: editWeatherSuggestionMessage,
+  alertMessage: editWeatherSuggestionAlert,
+  request: requestEditWeatherSuggestionRequest,
+  invalidate: invalidateEditWeatherSuggestion,
+} = useWeatherSuggestion()
 const airfieldEditDialog = ref<HTMLElement | null>(null)
 const editTooltipOpen = ref(false)
 const websiteTooltipOpen = ref(false)
@@ -1506,7 +1526,20 @@ function beginEdit(): void {
   airfieldVisibilityDraft.value = (item as AirfieldResponse).visibility ?? 'PUBLIC'
   formError.value = ''
   Object.keys(editFieldErrors).forEach((key) => delete editFieldErrors[key])
+  invalidateEditWeatherSuggestion()
   editImageFile.value = null
+}
+
+async function requestEditWeatherSuggestion(): Promise<void> {
+  const flight = record.value as FlightResponse | null
+  const outcome = await requestEditWeatherSuggestionRequest(
+    { airfieldId: flight?.airfieldId, takeoffAt: editDraft.takeoffAt },
+    (suggestion) => applyWeatherSuggestion(editDraft as WeatherSuggestionDraft, suggestion),
+  )
+  if (outcome !== 'stale') {
+    await nextTick()
+    editWeatherSuggestionButton.value?.focus()
+  }
 }
 
 function editFocusableElements(): HTMLElement[] {
@@ -2094,6 +2127,7 @@ watch(() => [kind.value, id.value], () => {
   sharePilotId.value = 0
   editTooltipOpen.value = false
   websiteTooltipOpen.value = false
+  invalidateEditWeatherSuggestion()
   closeAeroclub()
   aeroclubPointerInside.value = false
   aeroclubFocusInside.value = false
@@ -2122,6 +2156,9 @@ watch(() => [kind.value, id.value], () => {
   stagedPilotIds.value = []
   void load()
 })
+watch(() => [editing.value, kind.value, id.value, editDraft.takeoffAt, editDraft.airfieldId], () => {
+  invalidateEditWeatherSuggestion()
+})
 onMounted(() => {
   document.addEventListener('keydown', handleAeroclubDocumentKeydown)
   void load()
@@ -2130,6 +2167,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('keydown', handleAeroclubDocumentKeydown)
   document.removeEventListener('keydown', handleAirfieldEditDocumentKeydown)
   document.removeEventListener('keydown', handleEditDocumentKeydown)
+  invalidateEditWeatherSuggestion()
   visitGeneration++
   batteryHealthLoadGeneration++
   batteryHealthBusy.value = false

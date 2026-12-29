@@ -1,0 +1,482 @@
+package com.flightlog.backend;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.flightlog.backend.weather.GeosphereWeatherClient;
+import com.flightlog.backend.weather.WeatherSuggestionResponse;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.math.BigDecimal;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+
+class GeosphereWeatherClientTest {
+    private static final String STATION_PATH = "/v1/station/current/tawes-v1-10min/filter";
+    private static final String OBSERVATION_PATH = "/v1/station/historical/tawes-v1-10min";
+    private static final String OBSERVATION_QUERY_PREFIX =
+            "parameters=TL,FF,DD,FFX&start=2026-01-02T10:10&end=2026-01-02T10:10&station_ids=";
+    private static final double EARTH_RADIUS_KM = 6371.0;
+
+    private final List<StubServer> servers = new CopyOnWriteArrayList<>();
+
+    @AfterEach
+    void stopServers() {
+        servers.forEach(StubServer::stop);
+        servers.clear();
+    }
+
+    @Test
+    void usesExactStationAndObservationUrlsAndMapsValues() {
+        Instant now = Instant.parse("2026-01-02T10:00:00Z");
+        MutableClock clock = new MutableClock(now);
+        String stationJson = stationResponse(
+                station("station-1", "Station One", 48.0, 16.0));
+        String observationJson = observationResponse("2026-01-02T10:10:00+00:00",
+                data("12.25"), data("1.125"), data("359.6"), data("2.5"));
+        StubServer stub = server((path, query) -> path.equals(STATION_PATH) && "is_active=true".equals(query)
+                ? StubResponse.json(200, stationJson)
+                : path.equals(OBSERVATION_PATH)
+                        ? StubResponse.json(200, observationJson)
+                        : StubResponse.json(404, "{}"));
+        GeosphereWeatherClient client = new GeosphereWeatherClient(stub.baseUrl(), 5000, clock);
+
+        Instant takeoff = OffsetDateTime.parse("2026-01-02T11:19:59+01:00").toInstant();
+        WeatherSuggestionResponse response = client.suggest(48.0, 16.0, takeoff);
+
+        assertTrue(response.available());
+        assertEquals("Station One", response.stationName());
+        assertEquals("2026-01-02T10:10:00+00:00", response.observedAt());
+        assertDecimal("12.3", response.temperatureCelsius());
+        assertDecimal("4.1", response.windSpeedKmh());
+        assertDecimal("9.0", response.windGustKmh());
+        assertEquals(0, response.windDirectionDegrees());
+        assertEquals(2, stub.requests().size());
+        RecordedRequest stationRequest = stub.requests().get(0);
+        assertEquals("GET", stationRequest.method());
+        assertEquals(STATION_PATH, stationRequest.path());
+        assertEquals("is_active=true", stationRequest.query());
+        RecordedRequest observationRequest = stub.requests().get(1);
+        assertEquals("GET", observationRequest.method());
+        assertEquals(OBSERVATION_PATH, observationRequest.path());
+        assertEquals(OBSERVATION_QUERY_PREFIX + "station-1", observationRequest.query());
+    }
+
+    @Test
+    void truncatesTakeoffToUtcTenMinuteBoundary() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-01-02T10:00:00Z"));
+        String stationJson = stationResponse(station("station-1", "Station One", 48.0, 16.0));
+        AtomicReference<String> expectedTimestamp = new AtomicReference<>("2026-01-02T10:00:00Z");
+        StubServer stub = server((path, query) -> {
+            if (path.equals(STATION_PATH)) {
+                return StubResponse.json(200, stationJson);
+            }
+            if (path.equals(OBSERVATION_PATH)) {
+                return StubResponse.json(200, observationResponse(expectedTimestamp.get(),
+                        data("10.0"), data("1.0"), data("90.0"), data("1.5")));
+            }
+            return StubResponse.json(404, "{}");
+        });
+        GeosphereWeatherClient client = new GeosphereWeatherClient(stub.baseUrl(), 5000, clock);
+
+        client.suggest(48.0, 16.0, Instant.parse("2026-01-02T10:09:59Z"));
+        assertEquals("parameters=TL,FF,DD,FFX&start=2026-01-02T10:00&end=2026-01-02T10:00"
+                + "&station_ids=station-1", stub.requests().get(1).query());
+        expectedTimestamp.set("2026-01-02T10:10:00Z");
+        client.suggest(48.0, 16.0, Instant.parse("2026-01-02T10:10:00Z"));
+        assertEquals(3, stub.requests().size());
+        assertEquals(OBSERVATION_QUERY_PREFIX + "station-1", stub.requests().get(2).query());
+    }
+
+    @Test
+    void selectsNearestStationWithinFiftyKilometersInclusive() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-01-02T10:00:00Z"));
+        double closerLongitude = Math.toDegrees(10.0 / EARTH_RADIUS_KM);
+        double fartherLongitude = Math.toDegrees(30.0 / EARTH_RADIUS_KM);
+        String stations = stationResponse(
+                station("farther", "Farther Station", 0.0, fartherLongitude),
+                station("closer", "Closer Station", 0.0, closerLongitude));
+        String observation = observationResponse("2026-01-02T10:10:00Z", data("10.0"), data("1.0"), data("10.0"), data("1.5"));
+        StubServer stub = server((path, query) -> path.equals(STATION_PATH)
+                ? StubResponse.json(200, stations)
+                : path.equals(OBSERVATION_PATH)
+                        ? StubResponse.json(200, observation)
+                        : StubResponse.json(404, "{}"));
+        GeosphereWeatherClient client = new GeosphereWeatherClient(stub.baseUrl(), 5000, clock);
+
+        WeatherSuggestionResponse response = client.suggest(0.0, 0.0, Instant.parse("2026-01-02T10:15:00Z"));
+
+        assertTrue(response.available());
+        assertEquals("Closer Station", response.stationName());
+        assertEquals(OBSERVATION_QUERY_PREFIX + "closer", stub.requests().get(1).query());
+    }
+
+    @Test
+    void acceptsInclusiveFiftyKilometerBoundaryAndRejectsJustBeyond() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-01-02T10:00:00Z"));
+        double boundaryLongitude = Math.toDegrees(50.0 / EARTH_RADIUS_KM);
+        double beyondLongitude = Math.toDegrees(50.00001 / EARTH_RADIUS_KM);
+        String boundaryStations = stationResponse(station("boundary", "Boundary Station", 0.0, boundaryLongitude));
+        String beyondStations = stationResponse(station("beyond", "Beyond Station", 0.0, beyondLongitude));
+        String observation = observationResponse("2026-01-02T10:10:00Z", data("10.0"), data("1.0"), data("10.0"), data("1.5"));
+        AtomicReference<Boolean> useBoundary = new AtomicReference<>(true);
+        StubServer stub = server((path, query) -> path.equals(STATION_PATH)
+                ? StubResponse.json(200, useBoundary.get() ? boundaryStations : beyondStations)
+                : path.equals(OBSERVATION_PATH)
+                        ? StubResponse.json(200, observation)
+                        : StubResponse.json(404, "{}"));
+        GeosphereWeatherClient boundaryClient = new GeosphereWeatherClient(stub.baseUrl(), 5000, clock);
+        WeatherSuggestionResponse boundary = boundaryClient
+                .suggest(0.0, 0.0, Instant.parse("2026-01-02T10:15:00Z"));
+        assertTrue(boundary.available());
+        assertEquals("Boundary Station", boundary.stationName());
+
+        useBoundary.set(false);
+        GeosphereWeatherClient beyondClient = new GeosphereWeatherClient(stub.baseUrl(), 5000, clock);
+        WeatherSuggestionResponse beyond = beyondClient
+                .suggest(0.0, 0.0, Instant.parse("2026-01-02T10:15:00Z"));
+        assertUnavailable(beyond);
+    }
+
+    @Test
+    void cachesSuccessfulStationListForOneHour() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-01-02T10:00:00Z"));
+        String stations = stationResponse(station("station-1", "Station One", 48.0, 16.0));
+        String observation = observationResponse("2026-01-02T10:10:00Z", data("10.0"), data("1.0"), data("10.0"), data("1.5"));
+        StubServer stub = server((path, query) -> path.equals(STATION_PATH)
+                ? StubResponse.json(200, stations)
+                : path.equals(OBSERVATION_PATH)
+                        ? StubResponse.json(200, observation)
+                        : StubResponse.json(404, "{}"));
+        GeosphereWeatherClient client = new GeosphereWeatherClient(stub.baseUrl(), 5000, clock);
+
+        Instant takeoff = Instant.parse("2026-01-02T10:15:00Z");
+        assertTrue(client.suggest(48.0, 16.0, takeoff).available());
+        assertTrue(client.suggest(48.0, 16.0, takeoff).available());
+        assertEquals(1, stationRequestCount(stub));
+        clock.set(Instant.parse("2026-01-02T10:59:59Z"));
+        assertTrue(client.suggest(48.0, 16.0, takeoff).available());
+        assertEquals(1, stationRequestCount(stub));
+        clock.set(Instant.parse("2026-01-02T11:00:01Z"));
+        assertTrue(client.suggest(48.0, 16.0, takeoff).available());
+        assertEquals(2, stationRequestCount(stub));
+    }
+
+    @Test
+    void doesNotCacheFailedStationLoadAndDoesNotRetry() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-01-02T10:00:00Z"));
+        String stations = stationResponse(station("station-1", "Station One", 48.0, 16.0));
+        String observation = observationResponse("2026-01-02T10:10:00Z", data("10.0"), data("1.0"), data("10.0"), data("1.5"));
+        AtomicInteger stationCalls = new AtomicInteger();
+        StubServer stub = server((path, query) -> {
+            if (path.equals(STATION_PATH)) {
+                return stationCalls.incrementAndGet() == 1
+                        ? StubResponse.json(500, "{\"error\":\"unavailable\"}")
+                        : StubResponse.json(200, stations);
+            }
+            if (path.equals(OBSERVATION_PATH)) {
+                return StubResponse.json(200, observation);
+            }
+            return StubResponse.json(404, "{}");
+        });
+        GeosphereWeatherClient client = new GeosphereWeatherClient(stub.baseUrl(), 5000, clock);
+        Instant takeoff = Instant.parse("2026-01-02T10:15:00Z");
+
+        assertUnavailable(client.suggest(48.0, 16.0, takeoff));
+        assertEquals(1, stationRequestCount(stub));
+        assertTrue(client.suggest(48.0, 16.0, takeoff).available());
+        assertEquals(2, stationRequestCount(stub));
+    }
+
+    @Test
+    void returnsUnavailableForNonSuccessAndMalformedProviderResponsesWithoutRetry() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-01-02T10:00:00Z"));
+        String stations = stationResponse(station("station-1", "Station One", 48.0, 16.0));
+        AtomicReference<StubResponse> observation = new AtomicReference<>(StubResponse.json(500, "{}"));
+        StubServer stub = server((path, query) -> path.equals(STATION_PATH)
+                ? StubResponse.json(200, stations)
+                : path.equals(OBSERVATION_PATH)
+                        ? observation.get()
+                        : StubResponse.json(404, "{}"));
+        GeosphereWeatherClient client = new GeosphereWeatherClient(stub.baseUrl(), 5000, clock);
+        Instant takeoff = Instant.parse("2026-01-02T10:15:00Z");
+
+        assertUnavailable(client.suggest(48.0, 16.0, takeoff));
+        assertEquals(1, observationRequestCount(stub));
+        observation.set(StubResponse.json(200, "not-json"));
+        assertUnavailable(client.suggest(48.0, 16.0, takeoff));
+        assertEquals(2, observationRequestCount(stub));
+        observation.set(StubResponse.json(200, "{\"timestamps\":[]}"));
+        assertUnavailable(client.suggest(48.0, 16.0, takeoff));
+        assertEquals(3, observationRequestCount(stub));
+
+        AtomicReference<StubResponse> stationsResponse = new AtomicReference<>(StubResponse.json(200, "not-json"));
+        StubServer malformedStub = server((path, query) -> path.equals(STATION_PATH)
+                ? stationsResponse.get()
+                : StubResponse.json(404, "{}"));
+        GeosphereWeatherClient malformedClient = new GeosphereWeatherClient(malformedStub.baseUrl(), 5000, clock);
+        assertUnavailable(malformedClient.suggest(48.0, 16.0, takeoff));
+        assertEquals(1, stationRequestCount(malformedStub));
+    }
+
+    @Test
+    void boundsRequestsWithFiveSecondTimeoutAndDoesNotRetry() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-01-02T10:00:00Z"));
+        String stations = stationResponse(station("station-1", "Station One", 48.0, 16.0));
+        String observation = observationResponse("2026-01-02T10:10:00Z", data("10.0"), data("1.0"), data("10.0"), data("1.5"));
+        StubServer stub = server((path, query) -> path.equals(STATION_PATH)
+                ? StubResponse.json(200, stations)
+                : path.equals(OBSERVATION_PATH)
+                        ? new StubResponse(200, observation, 8000)
+                        : StubResponse.json(404, "{}"));
+        GeosphereWeatherClient client = new GeosphereWeatherClient(stub.baseUrl(), 5000, clock);
+        long started = System.nanoTime();
+
+        WeatherSuggestionResponse response = client
+                .suggest(48.0, 16.0, Instant.parse("2026-01-02T10:15:00Z"));
+
+        Duration elapsed = Duration.ofNanos(System.nanoTime() - started);
+        assertUnavailable(response);
+        assertEquals(1, observationRequestCount(stub));
+        assertTrue(elapsed.toMillis() >= 4500,
+                "The request timeout fired before the configured 5 seconds: " + elapsed);
+        assertTrue(elapsed.toMillis() < 7500,
+                "The request timeout did not bound the request near 5 seconds: " + elapsed);
+    }
+
+    @Test
+    void returnsNullsForAbsentOrNullParametersAndUnavailableWhenNoParameterIsUsable() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-01-02T10:00:00Z"));
+        String stations = stationResponse(station("station-1", "Station One", 48.0, 16.0));
+        AtomicReference<String> observation = new AtomicReference<>(observationResponse(
+                "2026-01-02T10:10:00+00:00",
+                data("10.25"), data("null"), data(""), null));
+        StubServer stub = server((path, query) -> path.equals(STATION_PATH)
+                ? StubResponse.json(200, stations)
+                : path.equals(OBSERVATION_PATH)
+                        ? StubResponse.json(200, observation.get())
+                        : StubResponse.json(404, "{}"));
+        GeosphereWeatherClient client = new GeosphereWeatherClient(stub.baseUrl(), 5000, clock);
+        Instant takeoff = Instant.parse("2026-01-02T10:15:00Z");
+
+        WeatherSuggestionResponse partial = client.suggest(48.0, 16.0, takeoff);
+        assertTrue(partial.available());
+        assertEquals("Station One", partial.stationName());
+        assertEquals("2026-01-02T10:10:00+00:00", partial.observedAt());
+        assertDecimal("10.3", partial.temperatureCelsius());
+        assertNull(partial.windSpeedKmh());
+        assertNull(partial.windGustKmh());
+        assertNull(partial.windDirectionDegrees());
+
+        observation.set(observationResponse("2026-01-02T10:10:00+00:00",
+                data("null"), data(""), null, null));
+        assertUnavailable(client.suggest(48.0, 16.0, takeoff));
+
+        observation.set(observationResponse("2026-01-02T10:10:00+00:00",
+                data("10.0"), data("\"1.0\""), null, null));
+        assertUnavailable(client.suggest(48.0, 16.0, takeoff));
+
+        observation.set(observationResponse("2026-01-02T10:20:00+00:00",
+                data("10.0"), null, null, null));
+        assertUnavailable(client.suggest(48.0, 16.0, takeoff));
+    }
+
+    @Test
+    void roundsAndNormalizesWindDirection() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-01-02T10:00:00Z"));
+        String stations = stationResponse(station("station-1", "Station One", 48.0, 16.0));
+        AtomicReference<String> observation = new AtomicReference<>(observationResponse(
+                "2026-01-02T10:10:00Z", data("10.0"), data("1.0"), data("359.5"), data("1.5")));
+        StubServer stub = server((path, query) -> path.equals(STATION_PATH)
+                ? StubResponse.json(200, stations)
+                : path.equals(OBSERVATION_PATH)
+                        ? StubResponse.json(200, observation.get())
+                        : StubResponse.json(404, "{}"));
+        GeosphereWeatherClient client = new GeosphereWeatherClient(stub.baseUrl(), 5000, clock);
+        Instant takeoff = Instant.parse("2026-01-02T10:15:00Z");
+
+        assertEquals(0, client.suggest(48.0, 16.0, takeoff).windDirectionDegrees());
+        observation.set(observationResponse("2026-01-02T10:10:00Z", data("10.0"), data("1.0"), data("180.5"), data("1.5")));
+        assertEquals(181, client.suggest(48.0, 16.0, takeoff).windDirectionDegrees());
+        observation.set(observationResponse("2026-01-02T10:10:00Z", data("10.0"), data("1.0"), data("-0.5"), data("1.5")));
+        assertEquals(359, client.suggest(48.0, 16.0, takeoff).windDirectionDegrees());
+        observation.set(observationResponse("2026-01-02T10:10:00Z", data("10.0"), data("1.0"), data("720.0"), data("1.5")));
+        assertEquals(0, client.suggest(48.0, 16.0, takeoff).windDirectionDegrees());
+    }
+
+    private StubServer server(Responder responder) {
+        StubServer server = new StubServer(responder);
+        servers.add(server);
+        return server;
+    }
+
+    private static int stationRequestCount(StubServer stub) {
+        return (int) stub.requests().stream().filter(request -> request.path().equals(STATION_PATH)).count();
+    }
+
+    private static int observationRequestCount(StubServer stub) {
+        return (int) stub.requests().stream().filter(request -> request.path().equals(OBSERVATION_PATH)).count();
+    }
+
+    private static void assertUnavailable(WeatherSuggestionResponse response) {
+        assertFalse(response.available());
+        assertNull(response.stationName());
+        assertNull(response.observedAt());
+        assertNull(response.temperatureCelsius());
+        assertNull(response.windSpeedKmh());
+        assertNull(response.windGustKmh());
+        assertNull(response.windDirectionDegrees());
+    }
+
+    private static void assertDecimal(String expected, BigDecimal actual) {
+        assertNotNull(actual);
+        assertEquals(0, new BigDecimal(expected).compareTo(actual),
+                "Expected " + expected + " but got " + actual.toPlainString());
+    }
+
+    private static String station(String id, String name, double latitude, double longitude) {
+        return "{\"id\":\"" + id + "\",\"name\":\"" + name + "\",\"lat\":" + latitude
+                + ",\"lon\":" + longitude + "}";
+    }
+
+    private static String stationResponse(String... stations) {
+        return "{\"matching_stations\":[" + String.join(",", stations) + "]}";
+    }
+
+    private static String observationResponse(String timestamp, String temperature, String windSpeed,
+            String windDirection, String windGust) {
+        StringBuilder parameters = new StringBuilder();
+        appendParameter(parameters, "TL", temperature);
+        appendParameter(parameters, "FF", windSpeed);
+        appendParameter(parameters, "DD", windDirection);
+        appendParameter(parameters, "FFX", windGust);
+        return "{\"timestamps\":[\"" + timestamp + "\"],\"features\":[{\"properties\":{\"parameters\":{"
+                + parameters + "}}}]}";
+    }
+
+    private static void appendParameter(StringBuilder parameters, String name, String value) {
+        if (value == null) {
+            return;
+        }
+        if (parameters.length() > 0) {
+            parameters.append(',');
+        }
+        parameters.append('"').append(name).append("\":").append(value);
+    }
+
+    private static String data(String value) {
+        return "{\"data\":[" + value + "]}";
+    }
+
+    private static final class MutableClock extends Clock {
+        private Instant instant;
+
+        private MutableClock(Instant instant) {
+            this.instant = instant;
+        }
+
+        void set(Instant value) {
+            instant = value;
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return instant;
+        }
+    }
+
+    private record RecordedRequest(String method, String path, String query) {
+    }
+
+    private record StubResponse(int status, String body, long delayMillis) {
+        static StubResponse json(int status, String body) {
+            return new StubResponse(status, body, 0);
+        }
+    }
+
+    @FunctionalInterface
+    private interface Responder {
+        StubResponse respond(String path, String query);
+    }
+
+    private static final class StubServer {
+        private final HttpServer server;
+        private final ExecutorService executor = Executors.newCachedThreadPool();
+        private final List<RecordedRequest> requests = new CopyOnWriteArrayList<>();
+
+        private StubServer(Responder responder) {
+            try {
+                server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            } catch (IOException exception) {
+                throw new IllegalStateException(exception);
+            }
+            server.createContext("/", exchange -> handle(exchange, responder));
+            server.setExecutor(executor);
+            server.start();
+        }
+
+        String baseUrl() {
+            return "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
+        }
+
+        List<RecordedRequest> requests() {
+            return List.copyOf(requests);
+        }
+
+        private void handle(HttpExchange exchange, Responder responder) throws IOException {
+            String path = exchange.getRequestURI().getPath();
+            String query = exchange.getRequestURI().getRawQuery();
+            requests.add(new RecordedRequest(exchange.getRequestMethod(), path, query));
+            StubResponse response = responder.respond(path, query);
+            if (response.delayMillis() > 0) {
+                try {
+                    Thread.sleep(response.delayMillis());
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    exchange.close();
+                    return;
+                }
+            }
+            byte[] body = response.body().getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(response.status(), body.length);
+            try (OutputStream output = exchange.getResponseBody()) {
+                output.write(body);
+            }
+        }
+
+        void stop() {
+            server.stop(0);
+            executor.shutdownNow();
+        }
+    }
+}

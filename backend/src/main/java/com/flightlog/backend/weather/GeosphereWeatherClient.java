@@ -1,0 +1,319 @@
+package com.flightlog.backend.weather;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+
+@Component
+public class GeosphereWeatherClient {
+    private static final String STATION_FILTER_PATH = "/station/current/tawes-v1-10min/filter?is_active=true";
+    private static final String OBSERVATION_PATH = "/station/historical/tawes-v1-10min";
+    private static final String OBSERVATION_PARAMETERS = "parameters=TL,FF,DD,FFX";
+    private static final String TIMESTAMP_PATTERN = "yyyy-MM-dd'T'HH:mm";
+    private static final String PARAMETER_TEMPERATURE = "TL";
+    private static final String PARAMETER_WIND_SPEED = "FF";
+    private static final String PARAMETER_WIND_DIRECTION = "DD";
+    private static final String PARAMETER_WIND_GUST = "FFX";
+    private static final String ACCEPT_HEADER = "application/json";
+    private static final long TEN_MINUTE_SECONDS = 600L;
+    private static final double EARTH_RADIUS_KM = 6371.0;
+    private static final double MAX_STATION_DISTANCE_KM = 50.0;
+    private static final double DISTANCE_EPSILON_KM = 1e-9;
+    private static final BigDecimal WIND_SPEED_FACTOR = new BigDecimal("3.6");
+    private static final int FULL_CIRCLE_DEGREES = 360;
+    private static final int DECIMAL_SCALE = 1;
+    private static final int HTTP_OK = 200;
+    private static final Duration STATION_CACHE_DURATION = Duration.ofHours(1);
+
+    private final String baseUrl;
+    private final long timeoutMillis;
+    private final Clock clock;
+    private final HttpClient httpClient;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final DateTimeFormatter timestampFormatter = DateTimeFormatter.ofPattern(TIMESTAMP_PATTERN)
+            .withZone(ZoneOffset.UTC);
+    private JsonNode cachedStations;
+    private Instant stationCacheExpiry;
+
+    @Autowired
+    public GeosphereWeatherClient(
+            @Value("${flightlog.weather.geosphere.base-url:https://dataset.api.hub.geosphere.at/v1}")
+            String baseUrl,
+            @Value("${flightlog.weather.geosphere.timeout-millis:5000}") long timeoutMillis) {
+        this(baseUrl, timeoutMillis, Clock.systemUTC());
+    }
+
+    public GeosphereWeatherClient(String baseUrl, long timeoutMillis, Clock clock) {
+        String trimmed = baseUrl.trim();
+        this.baseUrl = trimmed.endsWith("/") ? trimmed.substring(0, trimmed.length() - 1) : trimmed;
+        this.timeoutMillis = timeoutMillis;
+        this.clock = clock;
+        this.httpClient = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofMillis(timeoutMillis))
+                .build();
+    }
+
+    public WeatherSuggestionResponse suggest(double latitude, double longitude, Instant takeoffAt) {
+        JsonNode station = nearestStation(activeStations(), latitude, longitude);
+        if (station == null) {
+            return WeatherSuggestionResponse.unavailable();
+        }
+        Instant boundary = truncateToTenMinutes(takeoffAt);
+        String url = observationUrl(station.path("id").asText(), boundary);
+        return observationResponse(getJson(url), station.path("name").asText(), boundary);
+    }
+
+    private synchronized JsonNode activeStations() {
+        Instant now = clock.instant();
+        if (cachedStations != null && now.isBefore(stationCacheExpiry)) {
+            return cachedStations;
+        }
+        JsonNode loaded = loadStations();
+        if (loaded == null) {
+            return null;
+        }
+        cachedStations = loaded;
+        stationCacheExpiry = now.plus(STATION_CACHE_DURATION);
+        return loaded;
+    }
+
+    private JsonNode loadStations() {
+        JsonNode root = getJson(baseUrl + STATION_FILTER_PATH);
+        if (root == null) {
+            return null;
+        }
+        JsonNode stations = root.path("matching_stations");
+        if (!stations.isArray()) {
+            return null;
+        }
+        for (JsonNode station : stations) {
+            if (!isValidStation(station)) {
+                return null;
+            }
+        }
+        return stations;
+    }
+
+    private static boolean isValidStation(JsonNode station) {
+        return station.isObject() && hasValidIdentity(station) && hasValidCoordinates(station);
+    }
+
+    private static boolean hasValidIdentity(JsonNode station) {
+        JsonNode id = station.path("id");
+        return id.isTextual() && !id.asText().isBlank() && station.path("name").isTextual();
+    }
+
+    private static boolean hasValidCoordinates(JsonNode station) {
+        return station.path("lat").isNumber() && station.path("lon").isNumber();
+    }
+
+    private static JsonNode nearestStation(JsonNode stations, double latitude, double longitude) {
+        if (stations == null) {
+            return null;
+        }
+        JsonNode nearest = null;
+        double nearestDistance = Double.MAX_VALUE;
+        for (JsonNode station : stations) {
+            double distance = distanceKm(latitude, longitude,
+                    station.path("lat").asDouble(), station.path("lon").asDouble());
+            if (distance <= MAX_STATION_DISTANCE_KM + DISTANCE_EPSILON_KM && distance < nearestDistance) {
+                nearestDistance = distance;
+                nearest = station;
+            }
+        }
+        return nearest;
+    }
+
+    private static double distanceKm(double lat1, double lon1, double lat2, double lon2) {
+        double deltaLat = Math.toRadians(lat2 - lat1);
+        double deltaLon = Math.toRadians(lon2 - lon1);
+        double sinLat = Math.sin(deltaLat / 2);
+        double sinLon = Math.sin(deltaLon / 2);
+        double a = sinLat * sinLat
+                + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2)) * sinLon * sinLon;
+        return 2 * EARTH_RADIUS_KM * Math.asin(Math.min(1, Math.sqrt(a)));
+    }
+
+    private static Instant truncateToTenMinutes(Instant takeoffAt) {
+        long seconds = Math.floorDiv(takeoffAt.getEpochSecond(), TEN_MINUTE_SECONDS) * TEN_MINUTE_SECONDS;
+        return Instant.ofEpochSecond(seconds);
+    }
+
+    private String observationUrl(String stationId, Instant boundary) {
+        String minute = timestampFormatter.format(boundary);
+        return baseUrl + OBSERVATION_PATH + "?" + OBSERVATION_PARAMETERS
+                + "&start=" + minute + "&end=" + minute + "&station_ids=" + stationId;
+    }
+
+    private JsonNode getJson(String url) {
+        HttpRequest request = HttpRequest.newBuilder(URI.create(url))
+                .timeout(Duration.ofMillis(timeoutMillis))
+                .header("Accept", ACCEPT_HEADER)
+                .GET()
+                .build();
+        try {
+            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() != HTTP_OK) {
+                return null;
+            }
+            return objectMapper.readTree(response.body());
+        } catch (IOException exception) {
+            return null;
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            return null;
+        }
+    }
+
+    private static WeatherSuggestionResponse observationResponse(JsonNode root, String stationName,
+            Instant boundary) {
+        if (root == null) {
+            return WeatherSuggestionResponse.unavailable();
+        }
+        try {
+            return parseObservation(root, stationName, boundary);
+        } catch (InvalidWeatherResponse exception) {
+            return WeatherSuggestionResponse.unavailable();
+        }
+    }
+
+    private static WeatherSuggestionResponse parseObservation(JsonNode root, String stationName,
+            Instant boundary) {
+        String observedAt = matchingTimestamp(root.path("timestamps"), boundary);
+        if (observedAt == null) {
+            return WeatherSuggestionResponse.unavailable();
+        }
+        JsonNode features = root.path("features");
+        if (!hasFeature(features)) {
+            return WeatherSuggestionResponse.unavailable();
+        }
+        return parseParameters(features.get(0).path("properties").path("parameters"), stationName, observedAt);
+    }
+
+    private static boolean hasFeature(JsonNode features) {
+        return features.isArray() && !features.isEmpty();
+    }
+
+    private static WeatherSuggestionResponse parseParameters(JsonNode parameters, String stationName,
+            String observedAt) {
+        if (!parameters.isObject()) {
+            return WeatherSuggestionResponse.unavailable();
+        }
+        BigDecimal temperature = readParameter(parameters, PARAMETER_TEMPERATURE);
+        BigDecimal windSpeed = readParameter(parameters, PARAMETER_WIND_SPEED);
+        BigDecimal windDirection = readParameter(parameters, PARAMETER_WIND_DIRECTION);
+        BigDecimal windGust = readParameter(parameters, PARAMETER_WIND_GUST);
+        if (!hasUsableParameter(temperature, windSpeed, windDirection, windGust)) {
+            return WeatherSuggestionResponse.unavailable();
+        }
+        return new WeatherSuggestionResponse(true, stationName, observedAt,
+                roundOneDecimal(temperature), windKmh(windSpeed), windKmh(windGust),
+                windDirection(windDirection));
+    }
+
+    private static boolean hasUsableParameter(BigDecimal... values) {
+        for (BigDecimal value : values) {
+            if (value != null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String matchingTimestamp(JsonNode timestamps, Instant boundary) {
+        if (!timestamps.isArray() || timestamps.isEmpty()) {
+            return null;
+        }
+        for (JsonNode timestamp : timestamps) {
+            if (!timestamp.isTextual()) {
+                throw new InvalidWeatherResponse();
+            }
+            String text = timestamp.asText();
+            Instant parsed = parseTimestamp(text);
+            if (boundary.equals(parsed)) {
+                return text;
+            }
+        }
+        return null;
+    }
+
+    private static Instant parseTimestamp(String text) {
+        try {
+            return Instant.parse(text);
+        } catch (RuntimeException exception) {
+            return null;
+        }
+    }
+
+    private static BigDecimal readParameter(JsonNode parameters, String name) {
+        JsonNode parameter = parameters.path(name);
+        if (parameter.isMissingNode() || parameter.isNull()) {
+            return null;
+        }
+        return readParameterData(parameter);
+    }
+
+    private static BigDecimal readParameterData(JsonNode parameter) {
+        if (!parameter.isObject()) {
+            throw new InvalidWeatherResponse();
+        }
+        JsonNode data = parameter.path("data");
+        if (!data.isArray()) {
+            throw new InvalidWeatherResponse();
+        }
+        if (data.isEmpty()) {
+            return null;
+        }
+        return readFirstValue(data.get(0));
+    }
+
+    private static BigDecimal readFirstValue(JsonNode value) {
+        if (value.isNull()) {
+            return null;
+        }
+        if (!value.isNumber()) {
+            throw new InvalidWeatherResponse();
+        }
+        return value.decimalValue();
+    }
+
+    private static BigDecimal roundOneDecimal(BigDecimal value) {
+        return value == null ? null : value.setScale(DECIMAL_SCALE, RoundingMode.HALF_UP);
+    }
+
+    private static BigDecimal windKmh(BigDecimal metersPerSecond) {
+        return metersPerSecond == null
+                ? null
+                : metersPerSecond.multiply(WIND_SPEED_FACTOR).setScale(DECIMAL_SCALE, RoundingMode.HALF_UP);
+    }
+
+    private static Integer windDirection(BigDecimal degrees) {
+        if (degrees == null) {
+            return null;
+        }
+        try {
+            int rounded = degrees.setScale(0, RoundingMode.HALF_UP).intValueExact();
+            return Math.floorMod(rounded, FULL_CIRCLE_DEGREES);
+        } catch (ArithmeticException exception) {
+            throw new InvalidWeatherResponse();
+        }
+    }
+
+    private static final class InvalidWeatherResponse extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+    }
+}
