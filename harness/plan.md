@@ -119,7 +119,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Dev-T54](tickets/done/Dev-T54.md) | done | Fit the PILOT battery record guide capture within the viewport | 2026-12-28 | 12123206 |
 | [Dev-T55](tickets/done/Dev-T55.md) | done | Restore the ADMIN JSON merge preview guide capture identity | 2026-12-28 | 14349569 |
 | [Dev-T56](tickets/done/Dev-T56.md) | done | Fit the VIEWER battery record guide capture within the viewport | 2026-12-28 | 10745784 |
-| [Dev-T57](tickets/Dev-T57.md) | to-do | Document the English-locale user-guide command and host-locale rendering |  |  |
+| [Dev-T57](tickets/done/Dev-T57.md) | done | Document the English-locale user-guide command and host-locale rendering | 2026-12-29 |  |
 
 ### Features
 
