@@ -3849,6 +3849,116 @@ test("token-usage-ticket-mode: invalid or ambiguous ticket lookups fail closed",
   assert.deepEqual(fs.readFileSync(planPath), before);
 });
 
+test("token-usage-ticket-mode: archived run folders are discovered", () => {
+  const dir = tmpDir();
+  const workDir = path.join(dir, "work");
+  const runsDir = path.join(workDir, "harness", "runs");
+  const archiveDir = path.join(workDir, "harness", "archive", "runs");
+  fs.mkdirSync(runsDir, { recursive: true });
+  fs.mkdirSync(archiveDir, { recursive: true });
+  const sessionLog = writeEvents(dir, "session.jsonl", [
+    sessionStart(),
+    ...mainInteractionEvents({
+      interactionId: "i1",
+      turns: [{ input: 10, output: 5 }],
+    }),
+    ...mainInteractionEvents({
+      interactionId: "i2",
+      turns: [{ input: 20, output: 2 }],
+    }),
+    ...mainInteractionEvents({
+      interactionId: "i-other",
+      turns: [{ input: 9000, output: 9000 }],
+    }),
+  ]);
+  writeUsageRun(
+    archiveDir,
+    "Bug-T1-20261217-0001",
+    makeUsageRunRecords(sessionLog, "Bug-T1", ["i1"], ["i1"]),
+  );
+  fs.mkdirSync(path.join(archiveDir, "Bug-T1-legacy"));
+  writeUsageRun(runsDir, "Bug-T1-20261217-0002", {
+    start: {
+      ticketId: "Bug-T1",
+      sessionLogPath: sessionLog,
+      interactionIds: ["i2"],
+    },
+  });
+  writeUsageRun(
+    archiveDir,
+    "Dev-T1-20261217-0001",
+    makeUsageRunRecords(sessionLog, "Dev-T1", ["i-other"], ["i-other"]),
+  );
+
+  const explicit = assertSuccess(
+    run([
+      "report",
+      "--session",
+      sessionLog,
+      "--interaction",
+      "i1",
+      "--interaction",
+      "i2",
+      "--ticket",
+      "Bug-T1",
+    ]),
+  );
+  const discovered = assertSuccess(
+    run(["report", "--ticket", "Bug-T1"], { cwd: workDir }),
+  );
+  assert.deepEqual(discovered, explicit);
+  assert.deepEqual(discovered.interactions, ["i1", "i2"]);
+  assert.equal(discovered.requestCount, 2);
+  assert.equal(discovered.totalTokens, 37);
+
+  const planPath = writeRaw(dir, "plan.md", simplePlan4());
+  const update = run(
+    ["update-plan", "--plan", planPath, "--ticket", "Bug-T1"],
+    { cwd: workDir },
+  );
+  assert.equal(update.status, 0, update.stderr);
+  assert.equal(update.stderr, "");
+  assert.equal(
+    update.stdout,
+    `OK: Bug-T1 37 tokens (2 requests)\nOK: plan updated: ${planPath}\n`,
+  );
+  assert.ok(
+    fs
+      .readFileSync(planPath, "utf8")
+      .includes("| [Bug-T1](tickets/Bug-T1.md) | to-do | Bug one |  | 37 |"),
+  );
+
+  assertSuccess(run(["report", "--ticket", "Dev-T1"], { cwd: workDir }));
+  writeUsageRun(
+    archiveDir,
+    "Dev-T1-20261217-0002",
+    makeUsageRunRecords(sessionLog, "Dev-T1", ["i2"], ["i2"]),
+  );
+  const sharedReport = run(["report", "--ticket", "Bug-T1"], {
+    cwd: workDir,
+  });
+  assertFailure(sharedReport);
+  assert.match(
+    sharedReport.stderr,
+    /shared interaction mapped to multiple tickets: i2/,
+  );
+
+  const archiveOnly = path.join(dir, "archive-only");
+  fs.mkdirSync(path.join(archiveOnly, "harness", "archive", "runs"), {
+    recursive: true,
+  });
+  writeUsageRun(
+    path.join(archiveOnly, "harness", "archive", "runs"),
+    "Dev-T1-20261217-0001",
+    makeUsageRunRecords(sessionLog, "Dev-T1", ["i-other"], ["i-other"]),
+  );
+  const archiveOnlyReport = assertSuccess(
+    run(["report", "--ticket", "Dev-T1"], { cwd: archiveOnly }),
+  );
+  assert.equal(archiveOnlyReport.requestCount, 1);
+  assert.equal(archiveOnlyReport.totalTokens, 18000);
+});
+
 test("updated summary table is Prettier-stable", () => {
   const dir = tmpDir();
   const prettier = path.join(REAL, "frontend", "node_modules", ".bin", "prettier");

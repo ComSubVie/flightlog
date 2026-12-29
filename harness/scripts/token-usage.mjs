@@ -1171,22 +1171,37 @@ function runRecordPathExists(filePath) {
   }
 }
 
-function ticketUsageRecords(ticketId) {
-  const runsDir = path.join(process.cwd(), "harness", "runs");
-  let entries;
-  try {
-    entries = fs.readdirSync(runsDir, { withFileTypes: true });
-  } catch (error) {
-    if (error.code === "ENOENT") {
-      fail(`no token-usage run records found for ticket: ${ticketId}`);
+const RUN_FOLDER_ROOTS = [
+  ["harness", "runs"],
+  ["harness", "archive", "runs"],
+];
+
+function runRecordFolders(ticketId, failOnReadError) {
+  const prefix = ticketId === null ? "" : `${ticketId}-`;
+  const folders = [];
+  for (const parts of RUN_FOLDER_ROOTS) {
+    const dir = path.join(process.cwd(), ...parts);
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch (error) {
+      if (error.code === "ENOENT") continue;
+      if (failOnReadError) fail(`cannot read run folders: ${dir}`);
+      continue;
     }
-    fail(`cannot read run folders: ${runsDir}`);
+    for (const entry of entries) {
+      if (entry.isDirectory() && entry.name.startsWith(prefix)) {
+        folders.push(path.join(dir, entry.name));
+      }
+    }
   }
-  const prefix = `${ticketId}-`;
-  const folders = entries
-    .filter((entry) => entry.isDirectory() && entry.name.startsWith(prefix))
-    .map((entry) => path.join(runsDir, entry.name))
-    .sort(cmpStr);
+  return folders.sort(
+    (a, b) => cmpStr(path.basename(a), path.basename(b)) || cmpStr(a, b),
+  );
+}
+
+function ticketUsageRecords(ticketId) {
+  const folders = runRecordFolders(ticketId, true);
   const records = [];
   for (const folder of folders) {
     const hasStart = runRecordPathExists(path.join(folder, RUN_START_RECORD));
@@ -1220,17 +1235,7 @@ function ticketUsageRecords(ticketId) {
 }
 
 function allUsageRunRecords() {
-  const runsDir = path.join(process.cwd(), "harness", "runs");
-  let entries;
-  try {
-    entries = fs.readdirSync(runsDir, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-  const folders = entries
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => path.join(runsDir, entry.name))
-    .sort(cmpStr);
+  const folders = runRecordFolders(null, false);
   const records = [];
   for (const folder of folders) {
     const hasStart = runRecordPathExists(path.join(folder, RUN_START_RECORD));
