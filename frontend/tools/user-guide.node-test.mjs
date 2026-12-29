@@ -3033,7 +3033,8 @@ test("role guidance and browser checks document battery import, overrides, and t
   for (const role of ["admin", "pilot"]) {
     assert.match(sources[role], /Import batteries/u, `${role} names Import batteries`);
     assert.match(sources[role], /Default pilots/u, `${role} names default pilots`);
-    assert.match(sources[role], /Per-battery pilot overrides/u, `${role} names overrides`);
+    assert.match(sources[role], /Current pilots/u, `${role} names Current pilots`);
+    assert.match(sources[role], /Override pilots/u, `${role} names Override pilots`);
     assert.match(sources[role], /Preview merge/u, `${role} names Preview merge`);
     assert.match(sources[role], /Import merge/u, `${role} names Import merge`);
     assert.match(sources[role], /never remove/iu, `${role} states add-only associations`);
