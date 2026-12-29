@@ -234,6 +234,48 @@
             <FormField label="Incident / event" field-id="flight-event" class="form-field-full">
               <textarea id="flight-event" v-model.trim="form.event" class="form-control" maxlength="2000" />
             </FormField>
+            <FormField label="Purpose" field-id="flight-purpose" :error="fieldErrors.purpose">
+              <select id="flight-purpose" v-model="form.purpose" class="form-control">
+                <option value="">Not recorded</option>
+                <option value="TRAINING">Training</option>
+                <option value="COMPETITION">Competition</option>
+                <option value="TEST">Test</option>
+                <option value="OTHER">Other</option>
+              </select>
+            </FormField>
+            <FormField label="Weather" field-id="flight-weather" :error="fieldErrors.weather">
+              <input id="flight-weather" v-model="form.weather" class="form-control" maxlength="200" />
+            </FormField>
+            <FormField label="Temperature (°C)" field-id="flight-temperature" :error="fieldErrors.temperatureCelsius">
+              <input id="flight-temperature" v-model="form.temperatureCelsius" class="form-control" type="number"
+                min="-100" max="100" step="any" />
+            </FormField>
+            <FormField label="Wind speed (km/h)" field-id="flight-wind-speed" :error="fieldErrors.windSpeedKmh">
+              <input id="flight-wind-speed" v-model="form.windSpeedKmh" class="form-control" type="number"
+                min="0" step="any" />
+            </FormField>
+            <FormField label="Wind gust (km/h)" field-id="flight-wind-gust" :error="fieldErrors.windGustKmh">
+              <input id="flight-wind-gust" v-model="form.windGustKmh" class="form-control" type="number"
+                min="0" step="any" />
+            </FormField>
+            <FormField label="Wind direction (°)" field-id="flight-wind-direction"
+              :error="fieldErrors.windDirectionDegrees">
+              <input id="flight-wind-direction" v-model="form.windDirectionDegrees" class="form-control"
+                type="number" min="0" max="359" step="1" />
+            </FormField>
+            <FormField label="Energy used (Wh)" field-id="flight-energy-used" :error="fieldErrors.energyUsedWh">
+              <input id="flight-energy-used" v-model="form.energyUsedWh" class="form-control" type="number"
+                min="0" step="any" />
+            </FormField>
+            <FormField label="Fuel used (ml)" field-id="flight-fuel-used" :error="fieldErrors.fuelUsedMl">
+              <input id="flight-fuel-used" v-model="form.fuelUsedMl" class="form-control" type="number"
+                min="0" step="any" />
+            </FormField>
+            <FormField label="Motor run time (seconds)" field-id="flight-motor-run-time"
+              :error="fieldErrors.motorRunTimeSeconds">
+              <input id="flight-motor-run-time" v-model="form.motorRunTimeSeconds" class="form-control"
+                type="number" min="1" max="2147483647" step="1" />
+            </FormField>
           </template>
         </div>
 
@@ -297,7 +339,9 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { CircleAlert, LoaderCircle, Save, X } from '@lucide/vue'
 import FormField from '../../components/FormField.vue'
 import { ApiError } from '../../api/client'
-import type { AirfieldResponse, BatteryResponse, ModelResponse, ModelStatus, ModelType, PilotResponse } from '../../api/types'
+import type {
+  AirfieldResponse, BatteryResponse, FlightRequest, ModelResponse, ModelStatus, ModelType, PilotResponse,
+} from '../../api/types'
 import { flightlogApi } from '../../services/flightlogApi'
 import { useAuthStore } from '../../stores/auth'
 import AirfieldMap from './AirfieldMap.vue'
@@ -348,7 +392,9 @@ const form = reactive({ name: '', description: '', registration: '', latitude: '
   emptyWeightGrams: '' as number | '', modelManufacturer: '', modelSourceUrl: '', modelNotes: '',
   modelId: 0, airfieldId: 0, batteryIds: [] as string[],
   batteryConnectionMode: '' as '' | 'SERIES' | 'PARALLEL', showAllBatteries: false,
-  takeoffAt: '', durationSeconds: 300, takeoffLandingCount: 1, event: '' })
+  takeoffAt: '', durationSeconds: 300, takeoffLandingCount: 1, event: '',
+  purpose: '', weather: '', temperatureCelsius: '', windSpeedKmh: '', windGustKmh: '',
+  windDirectionDegrees: '', energyUsedWh: '', fuelUsedMl: '', motorRunTimeSeconds: '' })
 const createHeading = computed(() => `Add ${resourceLabels[props.kind].singular}`)
 const pickerHasDraftCenter = computed(() => {
   const latitude = coordinateNumber(form.latitude)
@@ -474,7 +520,9 @@ function resetForm(): void {
     modelManufacturer: '', modelSourceUrl: '', modelNotes: '', modelId: 0, airfieldId: 0, batteryIds: [],
     batteryConnectionMode: '', showAllBatteries: false,
     takeoffAt: new Date(Date.now() - new Date().getTimezoneOffset() * 60_000)
-      .toISOString().slice(0, 16), durationSeconds: 300, takeoffLandingCount: 1, event: '' })
+      .toISOString().slice(0, 16), durationSeconds: 300, takeoffLandingCount: 1, event: '',
+    purpose: '', weather: '', temperatureCelsius: '', windSpeedKmh: '', windGustKmh: '',
+    windDirectionDegrees: '', energyUsedWh: '', fuelUsedMl: '', motorRunTimeSeconds: '' })
   Object.keys(fieldErrors).forEach((key) => delete fieldErrors[key])
   formError.value = ''
   optionsError.value = ''
@@ -733,7 +781,16 @@ async function submit(): Promise<void> {
           takeoffAt: new Date(form.takeoffAt).toISOString(), durationSeconds: form.durationSeconds,
           takeoffLandingCount: form.takeoffLandingCount,
           event: form.event || undefined,
-          batteryConnectionMode: form.batteryConnectionMode || undefined })
+          batteryConnectionMode: form.batteryConnectionMode || undefined,
+          purpose: (form.purpose || null) as FlightRequest['purpose'],
+          weather: form.weather.trim() || null,
+          temperatureCelsius: nullableNumber(form.temperatureCelsius),
+          windSpeedKmh: nullableNumber(form.windSpeedKmh),
+          windGustKmh: nullableNumber(form.windGustKmh),
+          windDirectionDegrees: nullableNumber(form.windDirectionDegrees),
+          energyUsedWh: nullableNumber(form.energyUsedWh),
+          fuelUsedMl: nullableNumber(form.fuelUsedMl),
+          motorRunTimeSeconds: nullableNumber(form.motorRunTimeSeconds) })
         break
     }
     if (!isCurrentAirfieldSave()) {

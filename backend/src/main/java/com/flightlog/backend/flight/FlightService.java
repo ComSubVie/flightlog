@@ -108,6 +108,7 @@ public class FlightService {
     }
 
     private Flight createOrCorrect(Flight existing, FlightRequest request) {
+        FlightContext.Values context = FlightContext.normalizeRaw(request.flightContext(), request.durationSeconds());
         Pilot pilot = resourceLookup.pilot(request.pilotId());
         AircraftModel model = modelService.findModel(request.modelId());
         if (!model.hasPilot(pilot.getId())) {
@@ -121,6 +122,7 @@ public class FlightService {
         candidate.setFlightDetails(takeoffAt, request.durationSeconds(),
                 request.normalizedTakeoffLandingCount(), request.event(),
                 request.batteryConnectionMode());
+        candidate.setFlightContext(context);
         FlightOverlapValidator.requireNoOverlapForFlights(flightRepository.findAll(), existing, candidate);
         if (existing == null) {
             return flightRepository.save(candidate);
@@ -128,6 +130,7 @@ public class FlightService {
         existing.updateResources(pilot, airfield, model, Set.copyOf(batteries));
         existing.setFlightDetails(takeoffAt, request.durationSeconds(),
                 request.normalizedTakeoffLandingCount(), request.event(), request.batteryConnectionMode());
+        existing.setFlightContext(context);
         return existing;
     }
 

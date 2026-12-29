@@ -345,11 +345,15 @@ class FlightLogApiIntegrationTest {
         assertEquals("#/components/schemas/FlightResponse",
                 JsonPath.read(document, "$.paths['/api/flights/{id}'].put.responses['200'].content['application/json'].schema.$ref"));
         assertEquals(Set.of("pilotId", "airfieldId", "modelId", "batteryIds", "takeoffAt",
-                        "durationSeconds", "takeoffLandingCount", "event", "batteryConnectionMode"),
+                        "durationSeconds", "takeoffLandingCount", "event", "batteryConnectionMode", "purpose",
+                        "weather", "temperatureCelsius", "windSpeedKmh", "windGustKmh", "windDirectionDegrees",
+                        "energyUsedWh", "fuelUsedMl", "motorRunTimeSeconds"),
                 ((Map<String, Object>) JsonPath.read(document,
                         "$.components.schemas.FlightRequest.properties")).keySet());
         assertEquals(Set.of("id", "pilotId", "airfieldId", "modelId", "batteryIds", "takeoffAt",
-                        "durationSeconds", "takeoffLandingCount", "event", "modelImageUrl", "batteryConnectionMode"),
+                        "durationSeconds", "takeoffLandingCount", "event", "modelImageUrl", "batteryConnectionMode",
+                        "purpose", "weather", "temperatureCelsius", "windSpeedKmh", "windGustKmh",
+                        "windDirectionDegrees", "energyUsedWh", "fuelUsedMl", "motorRunTimeSeconds"),
                 ((Map<String, Object>) JsonPath.read(document,
                         "$.components.schemas.FlightResponse.properties")).keySet());
         Map<String, Object> countRequest = JsonPath.read(document,
@@ -465,6 +469,96 @@ class FlightLogApiIntegrationTest {
         Map<String, Object> responseTypes = (Map<String, Object>) responseProperties.get("types");
         assertEquals("array", responseTypes.get("type"));
         assertFalse(responseTypes.containsKey("nullable"));
+    }
+
+    @Test
+    void flightContextSchemasExposeExactTypesLimitsAndDescriptions() throws Exception {
+        String document = mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        Map<String, Map<String, Object>> schemas = JsonPath.read(document, "$.components.schemas");
+        List<String> contextFields = List.of("purpose", "weather", "temperatureCelsius", "windSpeedKmh",
+                "windGustKmh", "windDirectionDegrees", "energyUsedWh", "fuelUsedMl", "motorRunTimeSeconds");
+        assertEquals(Set.of("pilotId", "airfieldId", "modelId", "batteryIds", "takeoffAt", "durationSeconds"),
+                Set.copyOf((List<?>) schemas.get("FlightRequest").get("required")));
+        for (String field : contextFields) {
+            assertFalse(((List<?>) schemas.get("FlightRequest").get("required")).contains(field),
+                    "FlightRequest." + field + " remains optional");
+            assertTrue(((List<?>) schemas.get("FlightResponse").get("required")).contains(field),
+                    "FlightResponse." + field + " is always present");
+            assertTrue(((List<?>) schemas.get("FlightRecord").get("required")).contains(field),
+                    "FlightRecord." + field + " is always present");
+        }
+        for (String schemaName : List.of("FlightRequest", "FlightResponse", "FlightRecord")) {
+            Map<String, Object> properties = JsonPath.read(document,
+                    "$.components.schemas." + schemaName + ".properties");
+            assertGeneratedType(properties, schemaName, "purpose", List.of("string", "null"));
+            assertEquals(java.util.Arrays.asList("TRAINING", "COMPETITION", "TEST", "OTHER", null),
+                    ((Map<?, ?>) properties.get("purpose")).get("enum"), schemaName + ".purpose enum");
+            assertContainsDescription(properties, schemaName, "purpose", "TRAINING", "COMPETITION", "TEST",
+                    "OTHER", "Omission or null", "clears");
+            assertGeneratedType(properties, schemaName, "weather", List.of("string", "null"));
+            assertEquals(200, ((Number) ((Map<?, ?>) properties.get("weather")).get("maxLength")).intValue());
+            assertContainsDescription(properties, schemaName, "weather", "trimmed", "200", "blank becomes null",
+                    "Omission or null", "clears");
+            assertGeneratedType(properties, schemaName, "temperatureCelsius", List.of("number", "null"));
+            assertNumberBound(properties, schemaName, "temperatureCelsius", "minimum", -100);
+            assertNumberBound(properties, schemaName, "temperatureCelsius", "maximum", 100);
+            assertContainsDescription(properties, schemaName, "temperatureCelsius", "degrees Celsius", "-100",
+                    "100", "exact decimal", "numeric strings", "Omission or null", "clears");
+            for (String field : List.of("windSpeedKmh", "windGustKmh")) {
+                assertGeneratedType(properties, schemaName, field, List.of("number", "null"));
+                assertNumberBound(properties, schemaName, field, "minimum", 0);
+                assertFalse(((Map<?, ?>) properties.get(field)).containsKey("maximum"), schemaName + "." + field);
+                assertContainsDescription(properties, schemaName, field, "km/h", "at least 0", "no maximum",
+                        "exact decimal", "numeric strings");
+            }
+            assertGeneratedType(properties, schemaName, "windDirectionDegrees", List.of("integer", "null"));
+            assertEquals("int32", ((Map<?, ?>) properties.get("windDirectionDegrees")).get("format"));
+            assertNumberBound(properties, schemaName, "windDirectionDegrees", "minimum", 0);
+            assertNumberBound(properties, schemaName, "windDirectionDegrees", "maximum", 359);
+            assertContainsDescription(properties, schemaName, "windDirectionDegrees", "degrees", "0", "359",
+                    "JSON integer", "fractional");
+            for (String field : List.of("energyUsedWh", "fuelUsedMl")) {
+                assertGeneratedType(properties, schemaName, field, List.of("number", "null"));
+                assertNumberBound(properties, schemaName, field, "exclusiveMinimum", 0);
+                assertFalse(((Map<?, ?>) properties.get(field)).containsKey("minimum"), schemaName + "." + field);
+                assertFalse(((Map<?, ?>) properties.get(field)).containsKey("maximum"), schemaName + "." + field);
+                assertContainsDescription(properties, schemaName, field, "strictly greater than 0", "no maximum",
+                        "exact decimal", "numeric strings");
+            }
+            assertContainsDescription(properties, schemaName, "energyUsedWh", "watt-hours");
+            assertContainsDescription(properties, schemaName, "fuelUsedMl", "millilitres");
+            assertGeneratedType(properties, schemaName, "motorRunTimeSeconds", List.of("integer", "null"));
+            assertEquals("int32", ((Map<?, ?>) properties.get("motorRunTimeSeconds")).get("format"));
+            assertNumberBound(properties, schemaName, "motorRunTimeSeconds", "minimum", 1);
+            assertNumberBound(properties, schemaName, "motorRunTimeSeconds", "maximum", 2147483647);
+            assertContainsDescription(properties, schemaName, "motorRunTimeSeconds", "whole seconds", "1",
+                    "2147483647", "JSON integer", "must not be greater than durationSeconds");
+        }
+    }
+
+    private void assertGeneratedType(Map<String, Object> properties, String schemaName, String field,
+            List<String> expectedType) {
+        Map<?, ?> property = (Map<?, ?>) properties.get(field);
+        Object type = property.get("type");
+        assertTrue(type instanceof List<?>, schemaName + "." + field + " type array");
+        assertEquals(expectedType, ((List<?>) type).stream().map(item -> item == null ? null : item.toString())
+                .toList(), schemaName + "." + field + " type");
+    }
+
+    private void assertNumberBound(Map<String, Object> properties, String schemaName, String field,
+            String bound, int expected) {
+        Map<?, ?> property = (Map<?, ?>) properties.get(field);
+        assertTrue(property.get(bound) instanceof Number, schemaName + "." + field + " " + bound);
+        assertEquals(expected, ((Number) property.get(bound)).intValue(), schemaName + "." + field + " " + bound);
+    }
+
+    private void assertContainsDescription(Map<String, Object> properties, String schemaName, String field,
+            String... tokens) {
+        String description = String.valueOf(((Map<?, ?>) properties.get(field)).get("description"));
+        for (String token : tokens) {
+            assertTrue(description.contains(token), schemaName + "." + field + " description names " + token);
+        }
     }
 
     @Test
@@ -892,8 +986,12 @@ class FlightLogApiIntegrationTest {
                 Map.entry("BatteryResponse", List.of("weightGrams")),
                 Map.entry("AirfieldRequest", List.of("elevationMeters", "types", "websiteUrl", "madbId")),
                 Map.entry("AirfieldResponse", List.of("elevationMeters", "websiteUrl", "madbId")),
-                Map.entry("FlightRequest", List.of("event", "batteryConnectionMode")),
-                Map.entry("FlightResponse", List.of("event", "batteryConnectionMode")),
+                Map.entry("FlightRequest", List.of("event", "batteryConnectionMode", "purpose", "weather",
+                        "temperatureCelsius", "windSpeedKmh", "windGustKmh", "windDirectionDegrees",
+                        "energyUsedWh", "fuelUsedMl", "motorRunTimeSeconds")),
+                Map.entry("FlightResponse", List.of("event", "batteryConnectionMode", "purpose", "weather",
+                        "temperatureCelsius", "windSpeedKmh", "windGustKmh", "windDirectionDegrees",
+                        "energyUsedWh", "fuelUsedMl", "motorRunTimeSeconds")),
                 Map.entry("RegisterRequest", List.of("role")));
         nullableFields.forEach((name, fields) -> fields.forEach(field -> {
             Map<String, Object> property = JsonPath.read(document,

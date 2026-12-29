@@ -6,8 +6,10 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Set;
+import tools.jackson.databind.JsonNode;
 
 @Schema(requiredProperties = {
         "pilotId", "airfieldId", "modelId", "batteryIds", "takeoffAt", "durationSeconds"
@@ -49,6 +51,42 @@ public class FlightRequest {
             description = "SERIES or PARALLEL. Omission or null preserves legacy unspecified mode, including "
                     + "multi-battery requests; compatibility and parallel-layout mismatches are advisory.")
     private BatteryConnectionMode batteryConnectionMode;
+
+    @Schema(implementation = FlightPurpose.class, types = {"string", "null"},
+            description = FlightContext.PURPOSE_DESCRIPTION)
+    private JsonNode purpose;
+
+    @Schema(implementation = String.class, types = {"string", "null"},
+            maxLength = FlightContext.WEATHER_MAX_LENGTH, description = FlightContext.WEATHER_DESCRIPTION)
+    private JsonNode weather;
+
+    @Schema(implementation = BigDecimal.class, types = {"number", "null"}, minimum = "-100", maximum = "100",
+            description = FlightContext.TEMPERATURE_DESCRIPTION)
+    private JsonNode temperatureCelsius;
+
+    @Schema(implementation = BigDecimal.class, types = {"number", "null"}, minimum = "0",
+            description = FlightContext.WIND_SPEED_DESCRIPTION)
+    private JsonNode windSpeedKmh;
+
+    @Schema(implementation = BigDecimal.class, types = {"number", "null"}, minimum = "0",
+            description = FlightContext.WIND_GUST_DESCRIPTION)
+    private JsonNode windGustKmh;
+
+    @Schema(implementation = Integer.class, types = {"integer", "null"}, format = "int32", minimum = "0",
+            maximum = "359", description = FlightContext.WIND_DIRECTION_DESCRIPTION)
+    private JsonNode windDirectionDegrees;
+
+    @Schema(implementation = BigDecimal.class, types = {"number", "null"},
+            description = FlightContext.ENERGY_USED_DESCRIPTION)
+    private JsonNode energyUsedWh;
+
+    @Schema(implementation = BigDecimal.class, types = {"number", "null"},
+            description = FlightContext.FUEL_USED_DESCRIPTION)
+    private JsonNode fuelUsedMl;
+
+    @Schema(implementation = Integer.class, types = {"integer", "null"}, format = "int32", minimum = "1",
+            maximum = "2147483647", description = FlightContext.MOTOR_RUN_TIME_DESCRIPTION)
+    private JsonNode motorRunTimeSeconds;
 
     private boolean airfieldIdPresent;
 
@@ -95,6 +133,51 @@ public class FlightRequest {
     @JsonProperty("batteryConnectionMode")
     public BatteryConnectionMode batteryConnectionMode() {
         return batteryConnectionMode;
+    }
+
+    @JsonProperty("purpose")
+    public JsonNode purpose() {
+        return purpose;
+    }
+
+    @JsonProperty("weather")
+    public JsonNode weather() {
+        return weather;
+    }
+
+    @JsonProperty("temperatureCelsius")
+    public JsonNode temperatureCelsius() {
+        return temperatureCelsius;
+    }
+
+    @JsonProperty("windSpeedKmh")
+    public JsonNode windSpeedKmh() {
+        return windSpeedKmh;
+    }
+
+    @JsonProperty("windGustKmh")
+    public JsonNode windGustKmh() {
+        return windGustKmh;
+    }
+
+    @JsonProperty("windDirectionDegrees")
+    public JsonNode windDirectionDegrees() {
+        return windDirectionDegrees;
+    }
+
+    @JsonProperty("energyUsedWh")
+    public JsonNode energyUsedWh() {
+        return energyUsedWh;
+    }
+
+    @JsonProperty("fuelUsedMl")
+    public JsonNode fuelUsedMl() {
+        return fuelUsedMl;
+    }
+
+    @JsonProperty("motorRunTimeSeconds")
+    public JsonNode motorRunTimeSeconds() {
+        return motorRunTimeSeconds;
     }
 
     public boolean airfieldIdPresent() {
@@ -147,7 +230,57 @@ public class FlightRequest {
         batteryConnectionMode = value;
     }
 
+    @JsonSetter("purpose")
+    public void setPurpose(JsonNode value) {
+        purpose = value;
+    }
+
+    @JsonSetter("weather")
+    public void setWeather(JsonNode value) {
+        weather = value;
+    }
+
+    @JsonSetter("temperatureCelsius")
+    public void setTemperatureCelsius(JsonNode value) {
+        temperatureCelsius = value;
+    }
+
+    @JsonSetter("windSpeedKmh")
+    public void setWindSpeedKmh(JsonNode value) {
+        windSpeedKmh = value;
+    }
+
+    @JsonSetter("windGustKmh")
+    public void setWindGustKmh(JsonNode value) {
+        windGustKmh = value;
+    }
+
+    @JsonSetter("windDirectionDegrees")
+    public void setWindDirectionDegrees(JsonNode value) {
+        windDirectionDegrees = value;
+    }
+
+    @JsonSetter("energyUsedWh")
+    public void setEnergyUsedWh(JsonNode value) {
+        energyUsedWh = value;
+    }
+
+    @JsonSetter("fuelUsedMl")
+    public void setFuelUsedMl(JsonNode value) {
+        fuelUsedMl = value;
+    }
+
+    @JsonSetter("motorRunTimeSeconds")
+    public void setMotorRunTimeSeconds(JsonNode value) {
+        motorRunTimeSeconds = value;
+    }
+
     public Integer normalizedTakeoffLandingCount() {
         return takeoffLandingCount == null ? 1 : (Integer) takeoffLandingCount;
+    }
+
+    public FlightContext.Raw flightContext() {
+        return new FlightContext.Raw(purpose, weather, temperatureCelsius, windSpeedKmh, windGustKmh,
+                windDirectionDegrees, energyUsedWh, fuelUsedMl, motorRunTimeSeconds);
     }
 }

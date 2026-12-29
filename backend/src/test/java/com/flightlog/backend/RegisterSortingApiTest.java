@@ -72,7 +72,8 @@ class RegisterSortingApiTest {
             + "is case-sensitive; an order without sort or any other value returns 400.";
     private static final Set<String> FLIGHT_PROPERTIES = Set.of("id", "pilotId", "airfieldId", "modelId",
             "modelImageUrl", "batteryIds", "takeoffAt", "durationSeconds", "takeoffLandingCount", "event",
-            "batteryConnectionMode");
+            "batteryConnectionMode", "purpose", "weather", "temperatureCelsius", "windSpeedKmh", "windGustKmh",
+            "windDirectionDegrees", "energyUsedWh", "fuelUsedMl", "motorRunTimeSeconds");
     private static final Set<String> BATTERY_PROPERTIES = Set.of("id", "pilots", "name", "cellCount", "capacity",
             "cRating", "chargeCRating", "maxDischargeCRating", "manufacturer", "batteryType", "cycles",
             "purchaseDate", "status", "weightGrams", "health");

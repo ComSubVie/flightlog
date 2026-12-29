@@ -153,6 +153,8 @@ type BatteryImportPreviewResponse = Schemas['BatteryImportPreviewResponse']
 type BatteryImportResponse = Schemas['BatteryImportResponse']
 type FlightRequest = Schemas['FlightRequest']
 type FlightResponse = Schemas['FlightResponse']
+type FlightContextField = 'purpose' | 'weather' | 'temperatureCelsius' | 'windSpeedKmh' | 'windGustKmh'
+  | 'windDirectionDegrees' | 'energyUsedWh' | 'fuelUsedMl' | 'motorRunTimeSeconds'
 type FlightImportPreviewResponse = Schemas['FlightImportPreviewResponse']
 type FlightImportScope = Schemas['FlightImportScope']
 
@@ -307,6 +309,12 @@ describe('generated response contract types', () => {
       key: 'flight-1', pilotKey: 'pilot-1', airfieldKey: 'airfield-1', modelKey: 'model-1',
       batteryKeys: [], takeoffAt: '2025-01-01T10:00:00Z', durationSeconds: 60,
       takeoffLandingCount: 1, event: null,
+      purpose: null, weather: null, temperatureCelsius: null, windSpeedKmh: null, windGustKmh: null,
+      windDirectionDegrees: null, energyUsedWh: null, fuelUsedMl: null, motorRunTimeSeconds: null,
+    }
+    for (const field of ['batteryConnectionMode', 'purpose', 'weather', 'temperatureCelsius', 'windSpeedKmh',
+      'windGustKmh', 'windDirectionDegrees', 'energyUsedWh', 'fuelUsedMl', 'motorRunTimeSeconds']) {
+      expect(openApi.components.schemas.FlightRecord.required).toContain(field)
     }
     for (const mode of ['SERIES', 'PARALLEL', null]) {
       expect(validate({ ...record, batteryConnectionMode: mode }), `backup mode ${mode}`).toBe(true)
@@ -951,8 +959,28 @@ describe('generated response contract types', () => {
       .toEqualTypeOf<'SERIES' | 'PARALLEL' | null | undefined>()
     expectTypeOf<FlightResponse['batteryConnectionMode']>().toEqualTypeOf<'SERIES' | 'PARALLEL' | null>()
     expectTypeOf<OptionalKeys<FlightRequest>>()
-      .toEqualTypeOf<'batteryConnectionMode' | 'event' | 'takeoffLandingCount'>()
+      .toEqualTypeOf<'batteryConnectionMode' | 'event' | 'takeoffLandingCount' | FlightContextField>()
     expectTypeOf<FlightRequest['takeoffLandingCount']>().toEqualTypeOf<number | null | undefined>()
+    expectTypeOf<FlightRequest['purpose']>()
+      .toEqualTypeOf<'TRAINING' | 'COMPETITION' | 'TEST' | 'OTHER' | null | undefined>()
+    expectTypeOf<FlightRequest['weather']>().toEqualTypeOf<string | null | undefined>()
+    expectTypeOf<FlightRequest['temperatureCelsius']>().toEqualTypeOf<number | null | undefined>()
+    expectTypeOf<FlightRequest['windSpeedKmh']>().toEqualTypeOf<number | null | undefined>()
+    expectTypeOf<FlightRequest['windGustKmh']>().toEqualTypeOf<number | null | undefined>()
+    expectTypeOf<FlightRequest['windDirectionDegrees']>().toEqualTypeOf<number | null | undefined>()
+    expectTypeOf<FlightRequest['energyUsedWh']>().toEqualTypeOf<number | null | undefined>()
+    expectTypeOf<FlightRequest['fuelUsedMl']>().toEqualTypeOf<number | null | undefined>()
+    expectTypeOf<FlightRequest['motorRunTimeSeconds']>().toEqualTypeOf<number | null | undefined>()
+    expectTypeOf<FlightResponse['purpose']>()
+      .toEqualTypeOf<'TRAINING' | 'COMPETITION' | 'TEST' | 'OTHER' | null>()
+    expectTypeOf<FlightResponse['weather']>().toEqualTypeOf<string | null>()
+    expectTypeOf<FlightResponse['temperatureCelsius']>().toEqualTypeOf<number | null>()
+    expectTypeOf<FlightResponse['windSpeedKmh']>().toEqualTypeOf<number | null>()
+    expectTypeOf<FlightResponse['windGustKmh']>().toEqualTypeOf<number | null>()
+    expectTypeOf<FlightResponse['windDirectionDegrees']>().toEqualTypeOf<number | null>()
+    expectTypeOf<FlightResponse['energyUsedWh']>().toEqualTypeOf<number | null>()
+    expectTypeOf<FlightResponse['fuelUsedMl']>().toEqualTypeOf<number | null>()
+    expectTypeOf<FlightResponse['motorRunTimeSeconds']>().toEqualTypeOf<number | null>()
     expectTypeOf<OptionalKeys<FlightResponse>>().toEqualTypeOf<never>()
     expectTypeOf<FlightResponse['takeoffLandingCount']>().toEqualTypeOf<number>()
   })
@@ -979,16 +1007,22 @@ describe('generated response contract types', () => {
       'pilotId', 'airfieldId', 'modelId', 'batteryIds', 'takeoffAt', 'durationSeconds',
     ]))
     expect(Object.keys(flightRequestSchema.properties ?? {}).sort()).toEqual([
-      'airfieldId', 'batteryConnectionMode', 'batteryIds', 'durationSeconds', 'event', 'modelId',
-      'pilotId', 'takeoffAt', 'takeoffLandingCount',
+      'airfieldId', 'batteryConnectionMode', 'batteryIds', 'durationSeconds', 'energyUsedWh', 'event',
+      'fuelUsedMl', 'modelId', 'motorRunTimeSeconds', 'pilotId', 'purpose', 'takeoffAt',
+      'takeoffLandingCount', 'temperatureCelsius', 'weather', 'windDirectionDegrees', 'windGustKmh',
+      'windSpeedKmh',
     ])
     expect(new Set(flightResponseSchema.required)).toEqual(new Set([
       'id', 'pilotId', 'airfieldId', 'modelId', 'modelImageUrl', 'batteryIds', 'takeoffAt',
-      'durationSeconds', 'takeoffLandingCount', 'event', 'batteryConnectionMode',
+      'durationSeconds', 'takeoffLandingCount', 'event', 'batteryConnectionMode', 'purpose', 'weather',
+      'temperatureCelsius', 'windSpeedKmh', 'windGustKmh', 'windDirectionDegrees', 'energyUsedWh',
+      'fuelUsedMl', 'motorRunTimeSeconds',
     ]))
     expect(Object.keys(flightResponseSchema.properties ?? {}).sort()).toEqual([
-      'airfieldId', 'batteryConnectionMode', 'batteryIds', 'durationSeconds', 'event', 'id', 'modelId',
-      'modelImageUrl', 'pilotId', 'takeoffAt', 'takeoffLandingCount',
+      'airfieldId', 'batteryConnectionMode', 'batteryIds', 'durationSeconds', 'energyUsedWh', 'event',
+      'fuelUsedMl', 'id', 'modelId', 'modelImageUrl', 'motorRunTimeSeconds', 'pilotId', 'purpose',
+      'takeoffAt', 'takeoffLandingCount', 'temperatureCelsius', 'weather', 'windDirectionDegrees',
+      'windGustKmh', 'windSpeedKmh',
     ])
     expectTypeOf<OptionalKeys<AirfieldRequest>>()
       .toEqualTypeOf<'elevationMeters' | 'types' | 'websiteUrl' | 'madbId' | 'ownerPilotId' | 'visibility'>()
@@ -1006,7 +1040,7 @@ describe('generated response contract types', () => {
     expectTypeOf<FlightResponse['batteryConnectionMode']>().toEqualTypeOf<'SERIES' | 'PARALLEL' | null>()
     expectTypeOf<FlightResponse['modelImageUrl']>().toEqualTypeOf<string>()
     expectTypeOf<OptionalKeys<FlightRequest>>()
-      .toEqualTypeOf<'takeoffLandingCount' | 'event' | 'batteryConnectionMode'>()
+      .toEqualTypeOf<'takeoffLandingCount' | 'event' | 'batteryConnectionMode' | FlightContextField>()
 
     const createAirfield = validateComponent('AirfieldRequest')
     const valid = { name: 'Synthetic field', latitude: 12, longitude: 34 }
@@ -1033,6 +1067,8 @@ describe('generated response contract types', () => {
       id: 1, pilotId: 2, airfieldId: null, modelId: 3, modelImageUrl: '/api/models/3/image',
       batteryIds: [], takeoffAt: '2026-01-02T03:04:05Z', durationSeconds: 60,
       takeoffLandingCount: 1, event: null, batteryConnectionMode: null,
+      purpose: null, weather: null, temperatureCelsius: null, windSpeedKmh: null, windGustKmh: null,
+      windDirectionDegrees: null, energyUsedWh: null, fuelUsedMl: null, motorRunTimeSeconds: null,
     }
     expect(flightResponse(redactedFlight)).toBe(true)
     const missingAirfield = { ...redactedFlight }
@@ -1205,6 +1241,8 @@ describe('generated response contract types', () => {
       id: 3, pilotId: 1, airfieldId: 2, modelId: 1, modelImageUrl: '/api/models/1/image',
       batteryIds: [], takeoffAt: '2025-01-01T10:00:00Z', durationSeconds: 60,
       takeoffLandingCount: 1, event: null, batteryConnectionMode: null,
+      purpose: null, weather: null, temperatureCelsius: null, windSpeedKmh: null, windGustKmh: null,
+      windDirectionDegrees: null, energyUsedWh: null, fuelUsedMl: null, motorRunTimeSeconds: null,
     }
     expect(openApi.components.schemas.FlightResponse.required?.includes('batteryConnectionMode') ?? false)
       .toBe(true)

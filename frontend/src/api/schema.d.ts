@@ -1066,6 +1066,33 @@ export interface components {
              * @enum {string|null}
              */
             batteryConnectionMode?: "SERIES" | "PARALLEL" | null;
+            /**
+             * @description Optional flight purpose: TRAINING, COMPETITION, TEST, or OTHER. Omission or null records no purpose; a correction replaces the stored value and omission or null clears it.
+             * @enum {string|null}
+             */
+            purpose?: "TRAINING" | "COMPETITION" | "TEST" | "OTHER" | null;
+            /** @description Optional free-text weather, trimmed to at most 200 characters; blank becomes null. Omission or null records no weather; a correction replaces the stored value and omission or null clears it. */
+            weather?: string | null;
+            /** @description Optional temperature in degrees Celsius from -100 through 100 inclusive, stored as an exact decimal JSON number; numeric strings and other non-number values are rejected. Omission or null records no temperature; a correction replaces the stored value and omission or null clears it. */
+            temperatureCelsius?: number | null;
+            /** @description Optional wind speed in km/h, at least 0 with no maximum, stored as an exact decimal JSON number; numeric strings and other non-number values are rejected. Omission or null records no wind speed; a correction replaces the stored value and omission or null clears it. */
+            windSpeedKmh?: number | null;
+            /** @description Optional wind gust in km/h, at least 0 with no maximum, stored as an exact decimal JSON number; numeric strings and other non-number values are rejected. Omission or null records no wind gust; a correction replaces the stored value and omission or null clears it. */
+            windGustKmh?: number | null;
+            /**
+             * Format: int32
+             * @description Optional whole wind direction in degrees from 0 through 359 inclusive, as a JSON integer; fractional numbers, numeric strings, and booleans are rejected. Omission or null records no wind direction; a correction replaces the stored value and omission or null clears it.
+             */
+            windDirectionDegrees?: number | null;
+            /** @description Optional energy used in watt-hours, strictly greater than 0 with no maximum, stored as an exact decimal JSON number; numeric strings and other non-number values are rejected. Omission or null records no energy used; a correction replaces the stored value and omission or null clears it. */
+            energyUsedWh?: number | null;
+            /** @description Optional fuel used in millilitres, strictly greater than 0 with no maximum, stored as an exact decimal JSON number; numeric strings and other non-number values are rejected. Omission or null records no fuel used; a correction replaces the stored value and omission or null clears it. */
+            fuelUsedMl?: number | null;
+            /**
+             * Format: int32
+             * @description Optional motor run time in whole seconds from 1 through 2147483647 inclusive, as a JSON integer; numeric strings, booleans, and fractional numbers are rejected. When durationSeconds is present, motorRunTimeSeconds must not be greater than durationSeconds. Omission or null records no motor run time; a correction replaces the stored value and omission or null clears it.
+             */
+            motorRunTimeSeconds?: number | null;
         };
         FlightResponse: {
             /** Format: int64 */
@@ -1090,6 +1117,33 @@ export interface components {
             event: string | null;
             /** @enum {string|null} */
             batteryConnectionMode: "SERIES" | "PARALLEL" | null;
+            /**
+             * @description Optional flight purpose: TRAINING, COMPETITION, TEST, or OTHER. Omission or null records no purpose; a correction replaces the stored value and omission or null clears it.
+             * @enum {string|null}
+             */
+            purpose: "TRAINING" | "COMPETITION" | "TEST" | "OTHER" | null;
+            /** @description Optional free-text weather, trimmed to at most 200 characters; blank becomes null. Omission or null records no weather; a correction replaces the stored value and omission or null clears it. */
+            weather: string | null;
+            /** @description Optional temperature in degrees Celsius from -100 through 100 inclusive, stored as an exact decimal JSON number; numeric strings and other non-number values are rejected. Omission or null records no temperature; a correction replaces the stored value and omission or null clears it. */
+            temperatureCelsius: number | null;
+            /** @description Optional wind speed in km/h, at least 0 with no maximum, stored as an exact decimal JSON number; numeric strings and other non-number values are rejected. Omission or null records no wind speed; a correction replaces the stored value and omission or null clears it. */
+            windSpeedKmh: number | null;
+            /** @description Optional wind gust in km/h, at least 0 with no maximum, stored as an exact decimal JSON number; numeric strings and other non-number values are rejected. Omission or null records no wind gust; a correction replaces the stored value and omission or null clears it. */
+            windGustKmh: number | null;
+            /**
+             * Format: int32
+             * @description Optional whole wind direction in degrees from 0 through 359 inclusive, as a JSON integer; fractional numbers, numeric strings, and booleans are rejected. Omission or null records no wind direction; a correction replaces the stored value and omission or null clears it.
+             */
+            windDirectionDegrees: number | null;
+            /** @description Optional energy used in watt-hours, strictly greater than 0 with no maximum, stored as an exact decimal JSON number; numeric strings and other non-number values are rejected. Omission or null records no energy used; a correction replaces the stored value and omission or null clears it. */
+            energyUsedWh: number | null;
+            /** @description Optional fuel used in millilitres, strictly greater than 0 with no maximum, stored as an exact decimal JSON number; numeric strings and other non-number values are rejected. Omission or null records no fuel used; a correction replaces the stored value and omission or null clears it. */
+            fuelUsedMl: number | null;
+            /**
+             * Format: int32
+             * @description Optional motor run time in whole seconds from 1 through 2147483647 inclusive, as a JSON integer; numeric strings, booleans, and fractional numbers are rejected. When durationSeconds is present, motorRunTimeSeconds must not be greater than durationSeconds. Omission or null records no motor run time; a correction replaces the stored value and omission or null clears it.
+             */
+            motorRunTimeSeconds: number | null;
         };
         BatteryUpdateRequest: {
             name: string;
@@ -2169,6 +2223,33 @@ export interface components {
             event: string | null;
             /** @enum {string|null} */
             batteryConnectionMode: "SERIES" | "PARALLEL" | null;
+            /**
+             * @description Optional flight purpose: TRAINING, COMPETITION, TEST, or OTHER. Omission or null records no purpose; a correction replaces the stored value and omission or null clears it.
+             * @enum {string|null}
+             */
+            purpose: "TRAINING" | "COMPETITION" | "TEST" | "OTHER" | null;
+            /** @description Optional free-text weather, trimmed to at most 200 characters; blank becomes null. Omission or null records no weather; a correction replaces the stored value and omission or null clears it. */
+            weather: string | null;
+            /** @description Optional temperature in degrees Celsius from -100 through 100 inclusive, stored as an exact decimal JSON number; numeric strings and other non-number values are rejected. Omission or null records no temperature; a correction replaces the stored value and omission or null clears it. */
+            temperatureCelsius: number | null;
+            /** @description Optional wind speed in km/h, at least 0 with no maximum, stored as an exact decimal JSON number; numeric strings and other non-number values are rejected. Omission or null records no wind speed; a correction replaces the stored value and omission or null clears it. */
+            windSpeedKmh: number | null;
+            /** @description Optional wind gust in km/h, at least 0 with no maximum, stored as an exact decimal JSON number; numeric strings and other non-number values are rejected. Omission or null records no wind gust; a correction replaces the stored value and omission or null clears it. */
+            windGustKmh: number | null;
+            /**
+             * Format: int32
+             * @description Optional whole wind direction in degrees from 0 through 359 inclusive, as a JSON integer; fractional numbers, numeric strings, and booleans are rejected. Omission or null records no wind direction; a correction replaces the stored value and omission or null clears it.
+             */
+            windDirectionDegrees: number | null;
+            /** @description Optional energy used in watt-hours, strictly greater than 0 with no maximum, stored as an exact decimal JSON number; numeric strings and other non-number values are rejected. Omission or null records no energy used; a correction replaces the stored value and omission or null clears it. */
+            energyUsedWh: number | null;
+            /** @description Optional fuel used in millilitres, strictly greater than 0 with no maximum, stored as an exact decimal JSON number; numeric strings and other non-number values are rejected. Omission or null records no fuel used; a correction replaces the stored value and omission or null clears it. */
+            fuelUsedMl: number | null;
+            /**
+             * Format: int32
+             * @description Optional motor run time in whole seconds from 1 through 2147483647 inclusive, as a JSON integer; numeric strings, booleans, and fractional numbers are rejected. When durationSeconds is present, motorRunTimeSeconds must not be greater than durationSeconds. Omission or null records no motor run time; a correction replaces the stored value and omission or null clears it.
+             */
+            motorRunTimeSeconds: number | null;
         };
         /** @description Typed identity for a legitimately removed target referenced by retained history. */
         HistoricalTargetRecord: {

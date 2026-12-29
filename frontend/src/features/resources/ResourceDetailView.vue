@@ -576,6 +576,52 @@
                   class="form-control" type="number" min="1" max="2147483647" step="1" required />
               </FormField>
               <FormField label="Incident / event" field-id="edit-flight-event" class="form-field-full"><textarea id="edit-flight-event" v-model.trim="editDraft.event" class="form-control" maxlength="2000" /></FormField>
+              <FormField label="Purpose" field-id="edit-flight-purpose" :error="editFieldErrors.purpose">
+                <select id="edit-flight-purpose" v-model="editDraft.purpose" class="form-control">
+                  <option value="">Not recorded</option>
+                  <option value="TRAINING">Training</option>
+                  <option value="COMPETITION">Competition</option>
+                  <option value="TEST">Test</option>
+                  <option value="OTHER">Other</option>
+                </select>
+              </FormField>
+              <FormField label="Weather" field-id="edit-flight-weather" :error="editFieldErrors.weather">
+                <input id="edit-flight-weather" v-model="editDraft.weather" class="form-control" maxlength="200" />
+              </FormField>
+              <FormField label="Temperature (°C)" field-id="edit-flight-temperature"
+                :error="editFieldErrors.temperatureCelsius">
+                <input id="edit-flight-temperature" v-model="editDraft.temperatureCelsius" class="form-control"
+                  type="number" min="-100" max="100" step="any" />
+              </FormField>
+              <FormField label="Wind speed (km/h)" field-id="edit-flight-wind-speed"
+                :error="editFieldErrors.windSpeedKmh">
+                <input id="edit-flight-wind-speed" v-model="editDraft.windSpeedKmh" class="form-control"
+                  type="number" min="0" step="any" />
+              </FormField>
+              <FormField label="Wind gust (km/h)" field-id="edit-flight-wind-gust"
+                :error="editFieldErrors.windGustKmh">
+                <input id="edit-flight-wind-gust" v-model="editDraft.windGustKmh" class="form-control"
+                  type="number" min="0" step="any" />
+              </FormField>
+              <FormField label="Wind direction (°)" field-id="edit-flight-wind-direction"
+                :error="editFieldErrors.windDirectionDegrees">
+                <input id="edit-flight-wind-direction" v-model="editDraft.windDirectionDegrees" class="form-control"
+                  type="number" min="0" max="359" step="1" />
+              </FormField>
+              <FormField label="Energy used (Wh)" field-id="edit-flight-energy-used"
+                :error="editFieldErrors.energyUsedWh">
+                <input id="edit-flight-energy-used" v-model="editDraft.energyUsedWh" class="form-control"
+                  type="number" min="0" step="any" />
+              </FormField>
+              <FormField label="Fuel used (ml)" field-id="edit-flight-fuel-used" :error="editFieldErrors.fuelUsedMl">
+                <input id="edit-flight-fuel-used" v-model="editDraft.fuelUsedMl" class="form-control"
+                  type="number" min="0" step="any" />
+              </FormField>
+              <FormField label="Motor run time (seconds)" field-id="edit-flight-motor-run-time"
+                :error="editFieldErrors.motorRunTimeSeconds">
+                <input id="edit-flight-motor-run-time" v-model="editDraft.motorRunTimeSeconds" class="form-control"
+                  type="number" min="1" max="2147483647" step="1" />
+              </FormField>
               <p class="field-hint form-field-full">Saved connection mode: {{ (record as FlightResponse).batteryConnectionMode ? humanize((record as FlightResponse).batteryConnectionMode ?? '') : 'Unspecified (legacy)' }}.</p>
             </template>
             <p v-if="formError" class="form-error form-field-full" role="alert"><CircleAlert :size="16" /> {{ formError }}</p>
@@ -897,6 +943,15 @@ const flightDraftChanged = computed(() => {
     || Number(editDraft.durationSeconds) !== flight.durationSeconds
     || Number(editDraft.takeoffLandingCount) !== flight.takeoffLandingCount
     || String(editDraft.event ?? '') !== (flight.event ?? '')
+    || String(editDraft.purpose ?? '') !== (flight.purpose ?? '')
+    || String(editDraft.weather ?? '').trim() !== (flight.weather ?? '')
+    || nullableDraftNumber(editDraft.temperatureCelsius) !== (flight.temperatureCelsius ?? null)
+    || nullableDraftNumber(editDraft.windSpeedKmh) !== (flight.windSpeedKmh ?? null)
+    || nullableDraftNumber(editDraft.windGustKmh) !== (flight.windGustKmh ?? null)
+    || nullableDraftNumber(editDraft.windDirectionDegrees) !== (flight.windDirectionDegrees ?? null)
+    || nullableDraftNumber(editDraft.energyUsedWh) !== (flight.energyUsedWh ?? null)
+    || nullableDraftNumber(editDraft.fuelUsedMl) !== (flight.fuelUsedMl ?? null)
+    || nullableDraftNumber(editDraft.motorRunTimeSeconds) !== (flight.motorRunTimeSeconds ?? null)
 })
 const pilotManagers = computed(() => (record.value as PilotResponse | null)?.managerIds ?? [])
 const availableUsers = computed(() => users.value.filter((user) => user.role === 'PILOT' && !pilotManagers.value.includes(user.id ?? -1)))
@@ -969,6 +1024,7 @@ const detailFields = computed<DetailField[]>(() => {
   const item = record.value as Record<string, unknown> | null
   if (!item) return []
   const modelItem = item as ModelResponse
+  const flightItem = item as FlightResponse
   const sourceUrlHref = safeSourceUrl(modelItem.sourceUrl)
   const values: Record<Exclude<ResourceKind, 'batteries'>, Array<[string, unknown, string?]>> = {
     pilots: [['Registration', item.registration || 'Not registered'], ['Assigned managers', pilotManagers.value.length],
@@ -984,7 +1040,27 @@ const detailFields = computed<DetailField[]>(() => {
     airfields: [['Coordinates', `${item.latitude}, ${item.longitude}`],
       ['Elevation', item.elevationMeters == null ? 'Not recorded' : `${item.elevationMeters} m above sea level`],
       ['Flying types', ((item as AirfieldResponse).types ?? []).map(humanize).join(', ') || 'Not recorded']],
-    flights: [['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? 'Unnamed pilot'], ['Model', modelNames.value.get(Number(item.modelId)) ?? 'Unnamed model'], ['Airfield', item.airfieldId == null ? 'Hidden airfield' : airfieldNames.value.get(Number(item.airfieldId)) ?? 'Unnamed airfield'], ['Takeoff', formatDate(item.takeoffAt as string)], ['Duration', formatDuration(item.durationSeconds as number)], ['Takeoffs and landings', `${item.takeoffLandingCount} each`], ['Batteries', Array.isArray(item.batteryIds) ? `${item.batteryIds.length} packs` : '—'], ['Connection mode', (item as FlightResponse).batteryConnectionMode ?? 'Unspecified (legacy)'], ['Event', item.event || 'None']],
+    flights: [
+      ['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? 'Unnamed pilot'],
+      ['Model', modelNames.value.get(Number(item.modelId)) ?? 'Unnamed model'],
+      ['Airfield', item.airfieldId == null ? 'Hidden airfield'
+        : airfieldNames.value.get(Number(item.airfieldId)) ?? 'Unnamed airfield'],
+      ['Takeoff', formatDate(item.takeoffAt as string)],
+      ['Duration', formatDuration(item.durationSeconds as number)],
+      ['Takeoffs and landings', `${item.takeoffLandingCount} each`],
+      ['Batteries', Array.isArray(item.batteryIds) ? `${item.batteryIds.length} packs` : '—'],
+      ['Connection mode', flightItem.batteryConnectionMode ?? 'Unspecified (legacy)'],
+      ['Event', item.event || 'None'],
+      ['Purpose', flightItem.purpose ? humanize(flightItem.purpose) : '—'],
+      ['Weather', flightItem.weather || '—'],
+      ['Temperature', formattedUnit(flightItem.temperatureCelsius, '°C')],
+      ['Wind speed', formattedUnit(flightItem.windSpeedKmh, 'km/h')],
+      ['Wind gust', formattedUnit(flightItem.windGustKmh, 'km/h')],
+      ['Wind direction', formattedDegrees(flightItem.windDirectionDegrees)],
+      ['Energy used', formattedUnit(flightItem.energyUsedWh, 'Wh')],
+      ['Fuel used', formattedUnit(flightItem.fuelUsedMl, 'ml')],
+      ['Motor run time', formatDuration(flightItem.motorRunTimeSeconds)],
+    ],
   }
   if (kind.value === 'batteries') {
     const batteryItem = record.value as BatteryResponse
@@ -1046,6 +1122,18 @@ function formatDate(value?: string): string {
 
 function nullableDraftNumber(value: string | number | undefined): number | null {
   return value == null || value === '' ? null : Number(value)
+}
+
+function decimalDraftText(value: unknown): string {
+  return value == null ? '' : String(value)
+}
+
+function formattedUnit(value: unknown, unit: string): string {
+  return value == null ? '—' : `${value} ${unit}`
+}
+
+function formattedDegrees(value: unknown): string {
+  return value == null ? '—' : `${value}°`
 }
 
 function humanize(value?: string): string {
@@ -1393,6 +1481,15 @@ function beginEdit(): void {
   Object.assign(editDraft, { ...item, takeoffAt: takeoff, buildDate: item.buildDate ?? '',
     registration: item.registration ?? '', description: item.description ?? '', event: item.event ?? '',
     takeoffLandingCount: (item as FlightResponse).takeoffLandingCount ?? 1,
+    purpose: (item as FlightResponse).purpose ?? '',
+    weather: (item as FlightResponse).weather ?? '',
+    temperatureCelsius: decimalDraftText((item as FlightResponse).temperatureCelsius),
+    windSpeedKmh: decimalDraftText((item as FlightResponse).windSpeedKmh),
+    windGustKmh: decimalDraftText((item as FlightResponse).windGustKmh),
+    windDirectionDegrees: decimalDraftText((item as FlightResponse).windDirectionDegrees),
+    energyUsedWh: decimalDraftText((item as FlightResponse).energyUsedWh),
+    fuelUsedMl: decimalDraftText((item as FlightResponse).fuelUsedMl),
+    motorRunTimeSeconds: decimalDraftText((item as FlightResponse).motorRunTimeSeconds),
     weightGrams: (item as BatteryResponse).weightGrams ?? '',
     cRating: item.cRating ?? '', chargeCRating: item.chargeCRating ?? '',
     maxDischargeCRating: item.maxDischargeCRating ?? '', cycles: item.cycles ?? '',
@@ -1650,7 +1747,16 @@ async function saveEdit(): Promise<void> {
         airfieldId: flight.airfieldId ?? null, modelId: Number(flight.modelId), batteryIds: flight.batteryIds ?? [],
         takeoffAt: new Date(String(editDraft.takeoffAt)).toISOString(), durationSeconds: Number(editDraft.durationSeconds),
         takeoffLandingCount: Number(editDraft.takeoffLandingCount), event: String(editDraft.event) || undefined,
-        batteryConnectionMode: flight.batteryConnectionMode ?? null } as FlightRequest)
+        batteryConnectionMode: flight.batteryConnectionMode ?? null,
+        purpose: (String(editDraft.purpose ?? '') || null) as FlightRequest['purpose'],
+        weather: String(editDraft.weather ?? '').trim() || null,
+        temperatureCelsius: nullableDraftNumber(editDraft.temperatureCelsius),
+        windSpeedKmh: nullableDraftNumber(editDraft.windSpeedKmh),
+        windGustKmh: nullableDraftNumber(editDraft.windGustKmh),
+        windDirectionDegrees: nullableDraftNumber(editDraft.windDirectionDegrees),
+        energyUsedWh: nullableDraftNumber(editDraft.energyUsedWh),
+        fuelUsedMl: nullableDraftNumber(editDraft.fuelUsedMl),
+        motorRunTimeSeconds: nullableDraftNumber(editDraft.motorRunTimeSeconds) } as FlightRequest)
       if (!isCurrentOperation()) return
       record.value = corrected
       editing.value = false

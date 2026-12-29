@@ -28,6 +28,8 @@ import com.flightlog.backend.comment.CommentRepository;
 import com.flightlog.backend.common.engagement.EntityType;
 import com.flightlog.backend.flight.BatteryConnectionMode;
 import com.flightlog.backend.flight.Flight;
+import com.flightlog.backend.flight.FlightContext;
+import com.flightlog.backend.flight.FlightPurpose;
 import com.flightlog.backend.flight.FlightRepository;
 import com.flightlog.backend.maintenance.MaintenanceEntry;
 import com.flightlog.backend.maintenance.MaintenanceRepository;
@@ -340,6 +342,9 @@ class BackupExportApiTest {
         historyFlight.setTransferKey("flight-retired-battery");
         historyFlight.setFlightDetails(SOURCE_TIME, 615, 5, "Synthetic retained history",
                 BatteryConnectionMode.SERIES);
+        historyFlight.setFlightContext(new FlightContext.Values(FlightPurpose.COMPETITION, "Light crosswind",
+                new BigDecimal("12.50"), new BigDecimal("15.25"), new BigDecimal("22.75"), 180,
+                new BigDecimal("123.4500"), new BigDecimal("12.50"), 45));
         historyFlight = flightRepository.saveAndFlush(historyFlight);
 
         model.removePilot(pilotB);
@@ -557,13 +562,28 @@ class BackupExportApiTest {
         assertEquals(615, historicFlight.path("durationSeconds").asInt());
         assertTrue(historicFlight.path("takeoffLandingCount").isIntegralNumber());
         assertEquals(5, historicFlight.path("takeoffLandingCount").intValue());
+        assertEquals("COMPETITION", historicFlight.path("purpose").asText());
+        assertEquals("Light crosswind", historicFlight.path("weather").asText());
+        assertJsonDecimal(new BigDecimal("12.50"), historicFlight.path("temperatureCelsius"));
+        assertJsonDecimal(new BigDecimal("15.25"), historicFlight.path("windSpeedKmh"));
+        assertJsonDecimal(new BigDecimal("22.75"), historicFlight.path("windGustKmh"));
+        assertEquals(180, historicFlight.path("windDirectionDegrees").intValue());
+        assertJsonDecimal(new BigDecimal("123.4500"), historicFlight.path("energyUsedWh"));
+        assertJsonDecimal(new BigDecimal("12.50"), historicFlight.path("fuelUsedMl"));
+        assertEquals(45, historicFlight.path("motorRunTimeSeconds").intValue());
         JsonNode pagedFlight = find(backup.path("flights"), "key", "flight-bulk-000");
         assertEquals("pilot-primary", pagedFlight.path("pilotKey").asText());
         assertEquals("airfield-north", pagedFlight.path("airfieldKey").asText());
         assertEquals("model-shared", pagedFlight.path("modelKey").asText());
         assertEquals(Set.of("battery-active"), values(pagedFlight.path("batteryKeys")));
-        assertTrue(find(backup.path("flights"), "key", "flight-bulk-001")
-                .path("batteryConnectionMode").isNull());
+        JsonNode flightWithoutContext = find(backup.path("flights"), "key", "flight-bulk-001");
+        assertTrue(flightWithoutContext.path("batteryConnectionMode").isNull());
+        for (String field : List.of("purpose", "weather", "temperatureCelsius", "windSpeedKmh", "windGustKmh",
+                "windDirectionDegrees", "energyUsedWh", "fuelUsedMl", "motorRunTimeSeconds")) {
+            assertTrue(flightWithoutContext.has(field), "Unset flight context must be present: " + field);
+            assertTrue(flightWithoutContext.path(field).isNull(), "Unset flight context must be explicit null: "
+                    + field);
+        }
         JsonNode maintenance = find(backup.path("maintenanceEntries"), "key", "maintenance-inspection");
         assertEquals("model-shared", maintenance.path("modelKey").asText());
         assertEquals("2025-01-02", maintenance.path("date").asText());
@@ -1031,7 +1051,9 @@ class BackupExportApiTest {
             case "flights" -> {
                 assertExactFields(record, Set.of(
                         "key", "pilotKey", "airfieldKey", "modelKey", "batteryKeys", "takeoffAt",
-                        "durationSeconds", "takeoffLandingCount", "event", "batteryConnectionMode"));
+                        "durationSeconds", "takeoffLandingCount", "event", "batteryConnectionMode", "purpose",
+                        "weather", "temperatureCelsius", "windSpeedKmh", "windGustKmh", "windDirectionDegrees",
+                        "energyUsedWh", "fuelUsedMl", "motorRunTimeSeconds"));
                 assertTextFields(record, "key", "pilotKey", "airfieldKey", "modelKey", "takeoffAt");
                 assertStringArray(record, "batteryKeys");
                 assertInteger(record, "durationSeconds");
@@ -1039,6 +1061,15 @@ class BackupExportApiTest {
                 assertTrue(record.path("takeoffLandingCount").intValue() > 0);
                 assertTextOrNull(record, "event");
                 assertTextOrNull(record, "batteryConnectionMode");
+                assertTextOrNull(record, "purpose");
+                assertTextOrNull(record, "weather");
+                assertNumberOrNull(record, "temperatureCelsius");
+                assertNumberOrNull(record, "windSpeedKmh");
+                assertNumberOrNull(record, "windGustKmh");
+                assertIntegerOrNull(record, "windDirectionDegrees");
+                assertNumberOrNull(record, "energyUsedWh");
+                assertNumberOrNull(record, "fuelUsedMl");
+                assertIntegerOrNull(record, "motorRunTimeSeconds");
             }
             case "charges" -> {
                 assertExactFields(record, Set.of(

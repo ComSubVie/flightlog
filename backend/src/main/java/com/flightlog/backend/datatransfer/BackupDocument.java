@@ -8,6 +8,8 @@ import com.flightlog.backend.user.UserRole;
 import com.flightlog.backend.model.ModelStatus;
 import com.flightlog.backend.model.ModelType;
 import com.flightlog.backend.flight.BatteryConnectionMode;
+import com.flightlog.backend.flight.FlightContext;
+import com.flightlog.backend.flight.FlightPurpose;
 import com.flightlog.backend.battery.BatteryStatus;
 import com.flightlog.backend.model.BatteryCompatibilityResponse;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
@@ -874,11 +876,15 @@ public record BackupDocument(
 
     @JsonPropertyOrder({
             "key", "pilotKey", "airfieldKey", "modelKey", "batteryKeys", "takeoffAt", "durationSeconds",
-            "takeoffLandingCount", "event", "batteryConnectionMode"
+            "takeoffLandingCount", "event", "batteryConnectionMode", "purpose", "weather",
+            "temperatureCelsius", "windSpeedKmh", "windGustKmh", "windDirectionDegrees", "energyUsedWh",
+            "fuelUsedMl", "motorRunTimeSeconds"
     })
     @Schema(requiredProperties = {
             "key", "pilotKey", "airfieldKey", "modelKey", "batteryKeys", "takeoffAt", "durationSeconds",
-            "takeoffLandingCount", "event", "batteryConnectionMode"
+            "takeoffLandingCount", "event", "batteryConnectionMode", "purpose", "weather",
+            "temperatureCelsius", "windSpeedKmh", "windGustKmh", "windDirectionDegrees", "energyUsedWh",
+            "fuelUsedMl", "motorRunTimeSeconds"
     })
     public record FlightRecord(
             String key,
@@ -891,19 +897,59 @@ public record BackupDocument(
             @JsonUnwrapped FlightDetails details) {
         public FlightRecord {
             batteryKeys = List.copyOf(batteryKeys);
-            details = details == null ? new FlightDetails(null, null, null) : details;
+            details = details == null ? new FlightDetails(null, null, null, null, null, null, null, null, null,
+                    null, null, null) : details;
         }
     }
 
-    @JsonPropertyOrder({"takeoffLandingCount", "event", "batteryConnectionMode"})
-    @Schema(requiredProperties = {"takeoffLandingCount", "event", "batteryConnectionMode"})
+    @JsonPropertyOrder({"takeoffLandingCount", "event", "batteryConnectionMode", "purpose", "weather",
+            "temperatureCelsius", "windSpeedKmh", "windGustKmh", "windDirectionDegrees", "energyUsedWh",
+            "fuelUsedMl", "motorRunTimeSeconds"})
+    @Schema(requiredProperties = {"takeoffLandingCount", "event", "batteryConnectionMode", "purpose", "weather",
+            "temperatureCelsius", "windSpeedKmh", "windGustKmh", "windDirectionDegrees", "energyUsedWh",
+            "fuelUsedMl", "motorRunTimeSeconds"})
     public record FlightDetails(
             @Schema(minimum = "1", maximum = "2147483647")
             Integer takeoffLandingCount,
             @Schema(types = {"string", "null"})
             String event,
             @Schema(types = {"string", "null"})
-            BatteryConnectionMode batteryConnectionMode) {
+            BatteryConnectionMode batteryConnectionMode,
+            @JsonDeserialize(using = FlightContext.StrictPurposeDeserializer.class)
+            @Schema(types = {"string", "null"}, description = FlightContext.PURPOSE_DESCRIPTION)
+            FlightPurpose purpose,
+            @JsonDeserialize(using = FlightContext.StrictTextDeserializer.class)
+            @Schema(types = {"string", "null"}, maxLength = FlightContext.WEATHER_MAX_LENGTH,
+                    description = FlightContext.WEATHER_DESCRIPTION)
+            String weather,
+            @JsonDeserialize(using = FlightContext.StrictDecimalDeserializer.class)
+            @Schema(types = {"number", "null"}, minimum = "-100", maximum = "100",
+                    description = FlightContext.TEMPERATURE_DESCRIPTION)
+            BigDecimal temperatureCelsius,
+            @JsonDeserialize(using = FlightContext.StrictDecimalDeserializer.class)
+            @Schema(types = {"number", "null"}, minimum = "0",
+                    description = FlightContext.WIND_SPEED_DESCRIPTION)
+            BigDecimal windSpeedKmh,
+            @JsonDeserialize(using = FlightContext.StrictDecimalDeserializer.class)
+            @Schema(types = {"number", "null"}, minimum = "0",
+                    description = FlightContext.WIND_GUST_DESCRIPTION)
+            BigDecimal windGustKmh,
+            @JsonDeserialize(using = FlightContext.StrictIntegerDeserializer.class)
+            @Schema(types = {"integer", "null"}, format = "int32", minimum = "0", maximum = "359",
+                    description = FlightContext.WIND_DIRECTION_DESCRIPTION)
+            Integer windDirectionDegrees,
+            @JsonDeserialize(using = FlightContext.StrictDecimalDeserializer.class)
+            @Schema(types = {"number", "null"},
+                    description = FlightContext.ENERGY_USED_DESCRIPTION)
+            BigDecimal energyUsedWh,
+            @JsonDeserialize(using = FlightContext.StrictDecimalDeserializer.class)
+            @Schema(types = {"number", "null"},
+                    description = FlightContext.FUEL_USED_DESCRIPTION)
+            BigDecimal fuelUsedMl,
+            @JsonDeserialize(using = FlightContext.StrictIntegerDeserializer.class)
+            @Schema(types = {"integer", "null"}, format = "int32", minimum = "1", maximum = "2147483647",
+                    description = FlightContext.MOTOR_RUN_TIME_DESCRIPTION)
+            Integer motorRunTimeSeconds) {
         public FlightDetails {
             takeoffLandingCount = takeoffLandingCount == null ? 1 : takeoffLandingCount;
         }

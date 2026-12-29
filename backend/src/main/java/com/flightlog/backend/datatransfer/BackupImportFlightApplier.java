@@ -2,6 +2,7 @@ package com.flightlog.backend.datatransfer;
 
 import com.flightlog.backend.battery.Battery;
 import com.flightlog.backend.flight.Flight;
+import com.flightlog.backend.flight.FlightContext;
 import java.util.Map;
 import java.util.Set;
 import org.springframework.stereotype.Component;
@@ -30,10 +31,15 @@ class BackupImportFlightApplier {
                         state.models().get(item.modelKey()), flightBatteries);
                 row.setTransferKey(item.key());
             }
+            FlightContext.Values context = FlightContext.normalize(new FlightContext.Values(
+                    item.details().purpose(), item.details().weather(), item.details().temperatureCelsius(),
+                    item.details().windSpeedKmh(), item.details().windGustKmh(),
+                    item.details().windDirectionDegrees(), item.details().energyUsedWh(),
+                    item.details().fuelUsedMl(), item.details().motorRunTimeSeconds()), item.durationSeconds());
             row.restoreBackupFields(new Flight.BackupValues(state.pilots().get(item.pilotKey()),
                     state.airfields().get(item.airfieldKey()), state.models().get(item.modelKey()), flightBatteries,
                     item.takeoffAt(), item.durationSeconds(), item.details().takeoffLandingCount(),
-                    item.details().event(), item.details().batteryConnectionMode()));
+                    item.details().event(), item.details().batteryConnectionMode(), context));
             state.flights().put(item.key(), repositories.flights().saveAndFlush(row));
             changed = true;
         }
