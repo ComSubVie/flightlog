@@ -57,7 +57,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Bug-T29](tickets/done/Bug-T29.md) | done | Align chart typography with the surrounding text | 2026-12-25 | 31059230 |
 | [Bug-T30](tickets/done/Bug-T30.md) | done | Align model detail activity charts with pilot detail charts | 2026-12-25 | 13747191 |
 | [Bug-T31](tickets/Bug-T31.md) | awaiting-human | Let the reverse proxy accept the documented 64 MiB transfer files |  |  |
-| [Bug-T32](tickets/Bug-T32.md) | to-do | Update the stale battery-import override assertion in the user-guide node test |  |  |
+| [Bug-T32](tickets/done/Bug-T32.md) | done | Update the stale battery-import override assertion in the user-guide node test | 2026-12-29 |  |
 
 ### Development
 
