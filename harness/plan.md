@@ -56,8 +56,8 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Bug-T28](tickets/done/Bug-T28.md) | done | Deduplicate and group flight-import association mismatches in the combined message | 2026-12-24 | 9932899 |
 | [Bug-T29](tickets/done/Bug-T29.md) | done | Align chart typography with the surrounding text | 2026-12-25 | 31059230 |
 | [Bug-T30](tickets/done/Bug-T30.md) | done | Align model detail activity charts with pilot detail charts | 2026-12-25 | 13747191 |
-| [Bug-T31](tickets/done/Bug-T31.md) | done | Let the reverse proxy accept the documented 64 MiB transfer files | 2026-12-29 |  |
-| [Bug-T32](tickets/done/Bug-T32.md) | done | Update the stale battery-import override assertion in the user-guide node test | 2026-12-29 |  |
+| [Bug-T31](tickets/done/Bug-T31.md) | done | Let the reverse proxy accept the documented 64 MiB transfer files | 2026-12-29 | 27780123 |
+| [Bug-T32](tickets/done/Bug-T32.md) | done | Update the stale battery-import override assertion in the user-guide node test | 2026-12-29 | 21888370 |
 
 ### Development
 
@@ -119,7 +119,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Dev-T54](tickets/done/Dev-T54.md) | done | Fit the PILOT battery record guide capture within the viewport | 2026-12-28 | 12123206 |
 | [Dev-T55](tickets/done/Dev-T55.md) | done | Restore the ADMIN JSON merge preview guide capture identity | 2026-12-28 | 14349569 |
 | [Dev-T56](tickets/done/Dev-T56.md) | done | Fit the VIEWER battery record guide capture within the viewport | 2026-12-28 | 10745784 |
-| [Dev-T57](tickets/done/Dev-T57.md) | done | Document the English-locale user-guide command and host-locale rendering | 2026-12-29 |  |
+| [Dev-T57](tickets/done/Dev-T57.md) | done | Document the English-locale user-guide command and host-locale rendering | 2026-12-29 | 564034 |
 
 ### Features
 
@@ -175,6 +175,12 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Feature-T48](tickets/done/Feature-T48.md) | done | Add page number navigation to paginated lists | 2026-12-27 | 26529393 |
 | [Feature-T49](tickets/done/Feature-T49.md) | done | Add sorting to the flights, batteries, and airfields registers | 2026-12-27 | 59748268 |
 | [Feature-T50](tickets/done/Feature-T50.md) | done | Show hours in long flight durations | 2026-12-26 | 18567593 |
+| [Feature-T51](tickets/Feature-T51.md) | to-do | Add optional flight context fields |  |  |
+| [Feature-T52](tickets/Feature-T52.md) | to-do | Suggest flight weather and wind from GeoSphere Austria |  |  |
+| [Feature-T53](tickets/Feature-T53.md) | to-do | Add copy-last-flight and clone-flight actions |  |  |
+| [Feature-T54](tickets/Feature-T54.md) | to-do | Add a single-flight delete endpoint and control |  |  |
+| [Feature-T55](tickets/Feature-T55.md) | to-do | Add flight and maintenance attachments |  |  |
+| [Feature-T56](tickets/Feature-T56.md) | to-do | Add flying-day summaries and a calendar view |  |  |
 
 ### Optimizations
 
@@ -245,7 +251,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Agent-T99](tickets/done/Agent-T99.md) | done | Harden bounded audit command evidence and exclusion rules | 2026-12-21 | 10692235 |
 | [Agent-T100](tickets/done/Agent-T100.md) | done | Align recurring Compliance check definitions and follow-up repair rules | 2026-12-21 | 23189360 |
 | [Agent-T101](tickets/done/Agent-T101.md) | done | Separate declaration-only corrections from technical rejection | 2026-12-22 | 19814809 |
-| [Agent-T102](tickets/done/Agent-T102.md) | done | Reconcile role-core word counts with recorded targets and the item 3 measurements | 2026-12-28 |  |
+| [Agent-T102](tickets/done/Agent-T102.md) | done | Reconcile role-core word counts with recorded targets and the item 3 measurements | 2026-12-28 | 8074535 |
 
 Use the [Ticket Author role](roles/ticket-author.md) to create or refine one bounded ticket. Use the [Orchestrator role](roles/orchestrator.md) to run implementation and evaluation.
 
@@ -268,9 +274,9 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 
 | Group         | Recorded tickets | Tokens     |
 | ------------- | ---------------- | ---------- |
-| Bugs          | 14               | 219833057  |
-| Development   | 27               | 424695601  |
+| Bugs          | 16               | 269501550  |
+| Development   | 28               | 425259635  |
 | Features      | 23               | 1645973974 |
 | Optimizations | 3                | 52345683   |
-| Agents        | 31               | 491240229  |
-| Total         | 98               | 2834088544 |
+| Agents        | 32               | 499314764  |
+| Total         | 102              | 2892395606 |
