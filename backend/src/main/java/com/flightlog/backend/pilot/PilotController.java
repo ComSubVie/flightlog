@@ -30,6 +30,9 @@ public class PilotController {
     private static final String ORDER_DESCRIPTION = "Optional sort direction, asc or desc. Missing, empty, or "
             + "whitespace-only defaults to desc when sort is present; surrounding whitespace is trimmed; an order "
             + "without sort or any other value returns 400.";
+    private static final String SEARCH_DESCRIPTION = "Optional pilot search text. Missing, empty, or whitespace-only "
+            + "values apply no filter; otherwise surrounding whitespace is trimmed and a case-insensitive substring "
+            + "match is applied to the non-null name, description, and registration fields.";
 
     private final PilotService pilotService;
 
@@ -53,6 +56,9 @@ public class PilotController {
             @Parameter(schema = @Schema(type = "integer", format = "int32", minimum = "1", maximum = "100",
                     defaultValue = "20"))
             @RequestParam(defaultValue = "20") int size,
+            @Parameter(description = SEARCH_DESCRIPTION,
+                    schema = @Schema(type = "string", description = SEARCH_DESCRIPTION))
+            @RequestParam(required = false) String search,
             @Parameter(description = SORT_DESCRIPTION,
                     schema = @Schema(type = "string", description = SORT_DESCRIPTION,
                             allowableValues = {"flightCount", "totalDurationSeconds",
@@ -62,7 +68,7 @@ public class PilotController {
                     schema = @Schema(type = "string", description = ORDER_DESCRIPTION,
                             allowableValues = {"asc", "desc"}))
             @RequestParam(required = false) String order) {
-        return pilotService.list(page, size, sort, order);
+        return pilotService.list(page, size, search, sort, order);
     }
 
     @GetMapping("/{id}")

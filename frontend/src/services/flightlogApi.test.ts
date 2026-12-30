@@ -131,6 +131,9 @@ describe('flight list query contract', () => {
     await flightlogApi.flights.list({})
     await flightlogApi.flights.list({ sort: 'pilotName' })
     await flightlogApi.flights.list({ order: 'desc' })
+    await flightlogApi.flights.list({ search: '  Dawn  ' })
+    await flightlogApi.flights.list({ search: '   ' })
+    await flightlogApi.flights.list({ search: 'Dawn', sort: 'takeoffAt', order: 'desc' })
 
     expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
       '/api/flights?page=0&size=20',
@@ -138,6 +141,9 @@ describe('flight list query contract', () => {
       '/api/flights?page=0&size=20',
       '/api/flights?page=0&size=20&sort=pilotName',
       '/api/flights?page=0&size=20&order=desc',
+      '/api/flights?page=0&size=20&search=Dawn',
+      '/api/flights?page=0&size=20',
+      '/api/flights?page=0&size=20&search=Dawn&sort=takeoffAt&order=desc',
     ])
     expect(fetchMock.mock.calls.every((call) => (call[1].method ?? 'GET') === 'GET')).toBe(true)
   })
@@ -706,6 +712,9 @@ describe('airfield list query contract', () => {
     await flightlogApi.airfields.list(0, 20, undefined, { sort: '\t', order: '' })
     await flightlogApi.airfields.list(0, 20, undefined, { sort: 'name' })
     await flightlogApi.airfields.list(0, 20, undefined, { order: 'asc' })
+    await flightlogApi.airfields.list(0, 20, undefined, { search: '  Field  ' })
+    await flightlogApi.airfields.list(0, 20, undefined, { search: '   ' })
+    await flightlogApi.airfields.list(2, 10, 7, { search: 'Field', sort: ' name ', order: ' desc ' })
 
     expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
       '/api/airfields?page=0&size=20',
@@ -713,6 +722,9 @@ describe('airfield list query contract', () => {
       '/api/airfields?page=0&size=20',
       '/api/airfields?page=0&size=20&sort=name',
       '/api/airfields?page=0&size=20&order=asc',
+      '/api/airfields?page=0&size=20&search=Field',
+      '/api/airfields?page=0&size=20',
+      '/api/airfields?page=2&size=10&pilotId=7&search=Field&sort=name&order=desc',
     ])
     expect(fetchMock.mock.calls.every((call) => (call[1].method ?? 'GET') === 'GET')).toBe(true)
   })
@@ -920,6 +932,9 @@ describe('pilot list query contract', () => {
     await flightlogApi.pilots.list(1, 20, { sort: ' lastFlightDate ', order: ' asc ' })
     await flightlogApi.pilots.list(0, 20, { sort: '   ', order: '' })
     await flightlogApi.pilots.list(0, 20, { sort: 'flightCount', order: undefined })
+    await flightlogApi.pilots.list(0, 20, { search: '  Alpha  ' })
+    await flightlogApi.pilots.list(0, 20, { search: '   ' })
+    await flightlogApi.pilots.list(0, 20, { search: 'Alpha', sort: ' flightCount ', order: ' asc ' })
 
     expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
       '/api/pilots?page=0&size=20',
@@ -928,6 +943,9 @@ describe('pilot list query contract', () => {
       '/api/pilots?page=1&size=20&sort=lastFlightDate&order=asc',
       '/api/pilots?page=0&size=20',
       '/api/pilots?page=0&size=20&sort=flightCount',
+      '/api/pilots?page=0&size=20&search=Alpha',
+      '/api/pilots?page=0&size=20',
+      '/api/pilots?page=0&size=20&search=Alpha&sort=flightCount&order=asc',
     ])
     expect(fetchMock.mock.calls.every((call) => (call[1].method ?? 'GET') === 'GET')).toBe(true)
   })

@@ -51,13 +51,75 @@ public class PilotService {
 
     @Transactional(readOnly = true)
     @PreAuthorize("isAuthenticated()")
-    public PageResponse<PilotResponse> list(int page, int size, String sort, String order) {
+    public PageResponse<PilotResponse> list(int page, int size, String search, String sort, String order) {
         PageParameters.pageable(page, size);
         var sortRequest = PilotListSort.parse(sort, order);
+        String trimmedSearch = trimmedSearch(search);
+        if (trimmedSearch != null) {
+            return searchedList(page, size, trimmedSearch, sortRequest);
+        }
         if (!sortRequest.active()) {
             return defaultList(page, size);
         }
         return sortedList(page, size, sortRequest);
+    }
+
+    private PageResponse<PilotResponse> searchedList(int page, int size, String search,
+            PilotListSort.Request sortRequest) {
+        var matching = pilotRepository.findAll().stream()
+            .filter(pilot -> matchesSearch(pilot, search)).toList();
+        var ids = matching.stream().map(Pilot::getId).toList();
+        Map<Long, Pilot> withManagers = pilotRepository.findWithManagersByIdIn(ids).stream()
+            .collect(Collectors.toMap(Pilot::getId, Function.identity()));
+        var totals = ids.isEmpty() ? null : flightRepository.summarizeFlightsByPilotIds(ids);
+        Map<Long, PilotListSort.Metrics> metrics = totals == null ? Map.of() : totals.stream()
+            .collect(Collectors.toMap(row -> ((Number) row[0]).longValue(),
+                row -> new PilotListSort.Metrics(number(row[1]), number(row[2]),
+                        PilotListSort.lastFlightDate(row[3]))));
+        var ordered = PilotListSort.sort(matching.stream()
+            .map(pilot -> withManagers.getOrDefault(pilot.getId(), pilot)).toList(), metrics, sortRequest);
+        int totalElements = ordered.size();
+        int totalPages = (totalElements + size - 1) / size;
+        long offset = (long) page * size;
+        int fromIndex = offset > totalElements ? totalElements : (int) offset;
+        long upper = offset + size;
+        int toIndex = upper > totalElements ? totalElements : (int) upper;
+        var content = ordered.subList(fromIndex, toIndex).stream()
+            .map(pilot -> {
+                var metric = metrics.get(pilot.getId());
+                return metric == null ? PilotResponse.from(pilot, 0, 0, null)
+                    : PilotResponse.from(pilot, metric.flightCount(), metric.totalDurationSeconds(),
+                            metric.lastFlightDate());
+            })
+            .toList();
+        return new PageResponse<>(content, page, size, totalElements, totalPages);
+    }
+
+    private static String trimmedSearch(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private static boolean matchesSearch(Pilot pilot, String search) {
+        return containsIgnoreCase(pilot.getName(), search)
+                || containsIgnoreCase(pilot.getDescription(), search)
+                || containsIgnoreCase(pilot.getRegistration(), search);
+    }
+
+    private static boolean containsIgnoreCase(String value, String search) {
+        if (value == null) {
+            return false;
+        }
+        int maximum = value.length() - search.length();
+        for (int index = 0; index <= maximum; index++) {
+            if (value.regionMatches(true, index, search, 0, search.length())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private PageResponse<PilotResponse> defaultList(int page, int size) {

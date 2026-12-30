@@ -4056,6 +4056,8 @@ export interface operations {
             query?: {
                 page?: number;
                 size?: number;
+                /** @description Optional pilot search text. Missing, empty, or whitespace-only values apply no filter; otherwise surrounding whitespace is trimmed and a case-insensitive substring match is applied to the non-null name, description, and registration fields. */
+                search?: string;
                 /** @description Optional pilot sort key. Missing, empty, or whitespace-only applies the default order; surrounding whitespace is trimmed; the value must be flightCount, totalDurationSeconds, averageDurationSeconds, or lastFlightDate and any other value returns 400. */
                 sort?: "flightCount" | "totalDurationSeconds" | "averageDurationSeconds" | "lastFlightDate";
                 /** @description Optional sort direction, asc or desc. Missing, empty, or whitespace-only defaults to desc when sort is present; surrounding whitespace is trimmed; an order without sort or any other value returns 400. */
@@ -4542,6 +4544,8 @@ export interface operations {
                 modelId?: number;
                 airfieldId?: number;
                 batteryId?: number;
+                /** @description Optional flight search text. Missing, empty, or whitespace-only values apply no filter; otherwise surrounding whitespace is trimmed and a case-insensitive substring match is applied to the flight event, weather, pilot name, model name, readable airfield name, and any associated battery name. */
+                search?: string;
                 fromDate?: string;
                 toDate?: string;
                 page?: number;
@@ -5511,6 +5515,8 @@ export interface operations {
                 size?: number;
                 /** @description ADMIN receives all airfields and pilotId has no effect; VIEWER receives public airfields and pilotId has no effect. A PILOT receives public airfields plus airfields visible through the selected profile when the PILOT currently manages that profile, including owner-visible and explicitly shared airfields. When pilotId is omitted, unknown, or unmanaged, a PILOT receives public airfields plus airfields visible through all profiles the PILOT currently manages, or public airfields only if no profiles are managed. This parameter does not grant access. */
                 pilotId?: number;
+                /** @description Optional airfield search text. Missing, empty, or whitespace-only values apply no filter; otherwise surrounding whitespace is trimmed and a case-insensitive substring match is applied to the non-null name and madbId fields. */
+                search?: string;
                 /** @description Optional airfield sort key. Missing, empty, or whitespace-only applies the existing default order; surrounding whitespace is trimmed; the value is case-sensitive and must be name, latitude, longitude, elevationMeters, visibility, or madbId, and any other value returns 400. */
                 sort?: "name" | "latitude" | "longitude" | "elevationMeters" | "visibility" | "madbId";
                 /** @description Optional sort direction, asc or desc. Missing, empty, or whitespace-only defaults to desc when sort is present; surrounding whitespace is trimmed; the value is case-sensitive; an order without sort or any other value returns 400. */

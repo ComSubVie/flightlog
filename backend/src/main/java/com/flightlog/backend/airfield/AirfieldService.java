@@ -12,7 +12,6 @@ import com.flightlog.backend.user.UserAccount;
 import com.flightlog.backend.user.UserRole;
 import java.util.List;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Page;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -50,30 +49,69 @@ public class AirfieldService {
 
     @Transactional(readOnly = true)
     @PreAuthorize("isAuthenticated()")
-    public PageResponse<AirfieldResponse> list(int page, int size, Long pilotId, String sort, String order) {
-        Pageable pageable = PageParameters.pageable(page, size);
-        var sortRequest = AirfieldListSort.parse(sort, order);
+    public PageResponse<AirfieldResponse> list(ListQuery query) {
+        Pageable pageable = PageParameters.pageable(query.page(), query.size());
+        var sortRequest = AirfieldListSort.parse(query.sort(), query.order());
         UserAccount actor = accessPolicy.currentUser();
-        if (!sortRequest.active()) {
-            return PageResponse.from(pageAirfields(actor, pilotId, pageable), this::response);
+        String search = trimmedSearch(query.search());
+        if (search == null) {
+            if (!sortRequest.active()) {
+                return pageAirfields(actor, query.pilotId(), pageable);
+            }
+            return sortedList(matchingAirfields(actor, query.pilotId()), pageable, sortRequest);
         }
-        return sortedList(matchingAirfields(actor, pilotId), pageable, sortRequest);
+        var matching = matchingAirfields(actor, query.pilotId()).stream()
+                .filter(field -> matchesSearch(field, search)).toList();
+        return sortedList(matching, pageable, sortRequest);
     }
 
-    private Page<Airfield> pageAirfields(UserAccount actor, Long pilotId, Pageable pageable) {
+    private static String trimmedSearch(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private static boolean matchesSearch(Airfield airfield, String search) {
+        return containsIgnoreCase(airfield.getName(), search)
+                || containsIgnoreCase(airfield.getMadbId(), search);
+    }
+
+    private static boolean containsIgnoreCase(String value, String search) {
+        if (value == null) {
+            return false;
+        }
+        int maximum = value.length() - search.length();
+        for (int index = 0; index <= maximum; index++) {
+            if (value.regionMatches(true, index, search, 0, search.length())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public record ListQuery(int page, int size, Long pilotId, String search, String sort, String order) {
+    }
+
+    private PageResponse<AirfieldResponse> pageAirfields(UserAccount actor, Long pilotId, Pageable pageable) {
         if (actor.getRole() == UserRole.ADMIN) {
-            return airfieldRepository.findAll(pageable);
+            return PageResponse.from(airfieldRepository.findAll(pageable), this::response);
         }
         if (actor.getRole() != UserRole.PILOT) {
-            return airfieldRepository.findByVisibility(AirfieldVisibility.PUBLIC, pageable);
+            return PageResponse.from(airfieldRepository.findByVisibility(AirfieldVisibility.PUBLIC, pageable),
+                    this::response);
         }
         if (pilotId != null && accessPolicy.canManagePilot(pilotId)) {
-            return airfieldRepository.findVisibleToProfiles(AirfieldVisibility.PUBLIC, List.of(pilotId), pageable);
+            return PageResponse.from(
+                    airfieldRepository.findVisibleToProfiles(AirfieldVisibility.PUBLIC, List.of(pilotId), pageable),
+                    this::response);
         }
         var managed = managedPilotIds(actor);
-        return managed.isEmpty()
+        return PageResponse.from(managed.isEmpty()
                 ? airfieldRepository.findByVisibility(AirfieldVisibility.PUBLIC, pageable)
-                : airfieldRepository.findVisibleToProfiles(AirfieldVisibility.PUBLIC, managed, pageable);
+                : airfieldRepository.findVisibleToProfiles(AirfieldVisibility.PUBLIC, managed, pageable),
+                this::response);
     }
 
     private List<Airfield> matchingAirfields(UserAccount actor, Long pilotId) {

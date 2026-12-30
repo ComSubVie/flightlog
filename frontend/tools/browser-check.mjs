@@ -15658,6 +15658,484 @@ async function createRegisterSortingFixture(setup) {
   };
 }
 
+async function createRegisterSearchFixture(setup) {
+  const nonce = randomBytes(6).toString("hex");
+  const login = await authenticatedRequest("/api/auth/login", {
+    method: "POST",
+    body: { username: setup.admin.username, password: setup.admin.password },
+  });
+  const token = login.token;
+  const prefix = `T57 ${nonce}`;
+  const pilot = await authenticatedRequest("/api/pilots", {
+    method: "POST", token,
+    body: {
+      name: `${prefix} Pilot`,
+      description: `${prefix} Search Description`,
+      registration: `T-${nonce}`,
+    },
+  });
+  const airfield = await authenticatedRequest("/api/airfields", {
+    method: "POST", token,
+    body: { name: `${prefix} Airfield`, latitude: 47.61, longitude: 15.62, visibility: "PUBLIC" },
+  });
+  const model = await authenticatedRequest("/api/models", {
+    method: "POST", token,
+    body: { pilotId: pilot.id, name: `${prefix} Model`, status: "READY", type: "PLANE" },
+  });
+  const battery = await authenticatedRequest("/api/batteries", {
+    method: "POST", token,
+    body: { pilotId: pilot.id, name: `${prefix} Battery`, cellCount: 2, capacity: 1500, cRating: 20 },
+  });
+  const flight = await authenticatedRequest("/api/flights", {
+    method: "POST", token,
+    body: {
+      pilotId: pilot.id, modelId: model.id, airfieldId: airfield.id, batteryIds: [battery.id],
+      takeoffAt: "2041-05-06T10:00:00Z", durationSeconds: 600, takeoffLandingCount: 1,
+      event: `${prefix} Flight`, weather: `${prefix} Weather`,
+    },
+  });
+  return { nonce, prefix, pilot, airfield, model, battery, flight };
+}
+
+async function readRegisterSearchControl(cdp, formLabel) {
+  return browserEvaluate(
+    cdp,
+    `(() => {
+    const label = ${JSON.stringify(formLabel)};
+    const form = [...document.querySelectorAll('form[role="search"]')]
+      .find((element) => element.getAttribute("aria-label") === label);
+    if (!form) return null;
+    const fieldLabel = form.querySelector("label");
+    const input = form.querySelector('input[type="text"]') ?? form.querySelector("input");
+    const submit = form.querySelector('button[type="submit"]');
+    return {
+      formTag: form.tagName,
+      labelText: fieldLabel ? fieldLabel.innerText.trim() : null,
+      labelFor: fieldLabel ? fieldLabel.getAttribute("for") : null,
+      inputId: input ? input.id : null,
+      inputAriaLabel: input ? input.getAttribute("aria-label") : null,
+      placeholder: input ? input.placeholder : null,
+      inputValue: input ? input.value : null,
+      submitText: submit ? submit.innerText.trim() : null,
+      submitType: submit ? submit.getAttribute("type") : null,
+    };
+  })()`,
+  );
+}
+
+function searchQueryEqual(actual, expected) {
+  return JSON.stringify(Object.entries(actual ?? {}).sort())
+    === JSON.stringify(Object.entries(expected).sort());
+}
+
+function assertSingleRegisterSearchRequest(browser, startedAt, pathname, expectedQuery, label) {
+  const requests = browser.apiEvents.filter(
+    (event) => event.type === "request" && event.method === "GET" && event.pathname === pathname
+      && event.startedAtSequence > startedAt,
+  );
+  if (requests.length !== 1) {
+    throw new Error(
+      `${label} expected exactly one GET ${pathname}, observed ${requests.length}: ${JSON.stringify(
+        requests.map((request) => ({ query: request.query, sequence: request.startedAtSequence })),
+      )}.`,
+    );
+  }
+  if (!searchQueryEqual(requests[0].query, expectedQuery)) {
+    throw new Error(
+      `${label} queried ${JSON.stringify(requests[0].query)}, expected ${JSON.stringify(expectedQuery)}.`,
+    );
+  }
+  return requests[0];
+}
+
+async function verifyRegisterSearchAdmin({ cdp, browser, signal, credentials, fixture, evidenceDir }) {
+  await signIn(cdp, FRONTEND_URL, credentials, signal);
+  await setBrowserViewport(cdp, 1280, 900, signal);
+  const nonce = fixture.nonce;
+
+  await visit(cdp, `${FRONTEND_URL}/pilots`, signal);
+  await waitForBrowser(
+    cdp,
+    `Boolean(document.querySelector(".table-shell .data-table tbody tr"))
+      && !document.querySelector(".table-shell .async-state")`,
+    signal,
+    "The ADMIN pilot register did not finish loading for search.",
+  );
+  const pilotControl = await readRegisterSearchControl(cdp, "Search pilots");
+  if (!pilotControl || pilotControl.formTag !== "FORM" || pilotControl.labelText !== "Search pilots"
+    || pilotControl.labelFor !== "pilot-search-input" || pilotControl.inputId !== "pilot-search-input"
+    || pilotControl.placeholder !== "Name, registration, or description"
+    || !(pilotControl.submitText ?? "").includes("Apply") || pilotControl.submitType !== "submit") {
+    throw new Error(`The ADMIN pilot search control was wrong: ${JSON.stringify(pilotControl)}.`);
+  }
+  await typeTextWithBrowserKeyboard(cdp, "#pilot-search-input", `  ${nonce}  `);
+  const pilotSearchStart = browser.apiEventSequence;
+  await clickWithBrowserInput(
+    cdp, 'form[role="search"][aria-label="Search pilots"] button[type="submit"]', signal,
+  );
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/pilots"
+      && event.status === 200 && event.startedAtSequence > pilotSearchStart
+      && event.query.search === nonce && event.query.page === "0",
+    signal,
+    "The ADMIN pilot search did not request the trimmed search on page zero.",
+  );
+  assertSingleRegisterSearchRequest(browser, pilotSearchStart, "/api/pilots",
+    { page: "0", size: "20", search: nonce }, "ADMIN pilot search");
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const query = new URLSearchParams(location.search);
+      const rows = [...document.querySelectorAll(".table-shell .data-table tbody tr")];
+      return location.pathname === "/pilots" && query.get("search") === ${JSON.stringify(nonce)}
+        && !query.has("page") && !query.has("sort") && !query.has("order")
+        && rows.length === 1
+        && rows[0].innerText.includes(${JSON.stringify(fixture.pilot.name)})
+        && document.querySelector(".table-toolbar-title")?.innerText.trim() === "1 RECORDS"
+        && document.querySelector("#pilot-search-input")?.value === ${JSON.stringify(nonce)};
+    })()`,
+    signal,
+    "The ADMIN pilot search did not show the single matching row and route query.",
+  );
+  await waitForPageEntryAnimation(cdp, signal, "ADMIN pilot register search evidence");
+  await browserEvaluate(cdp, "window.scrollTo(0, 0); true");
+  await captureTicketEvidence(cdp, evidenceDir, "register-search-pilots");
+
+  await clickWithBrowserInput(cdp, '.table-shell .data-table tbody tr a.table-link', signal);
+  await waitForBrowser(
+    cdp,
+    `location.pathname === ${JSON.stringify(`/pilots/${fixture.pilot.id}`)}
+      && Boolean(document.querySelector(".detail-grid"))`,
+    signal,
+    "The pilot detail did not open from the filtered register.",
+  );
+  const pilotBackStart = browser.apiEventSequence;
+  await browserEvaluate(cdp, "history.back(); true");
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/pilots"
+      && event.status === 200 && event.startedAtSequence > pilotBackStart && event.query.search === nonce,
+    signal,
+    "Browser Back did not reload the filtered pilot register search.",
+  );
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const query = new URLSearchParams(location.search);
+      return location.pathname === "/pilots" && query.get("search") === ${JSON.stringify(nonce)}
+        && document.querySelectorAll(".table-shell .data-table tbody tr").length === 1
+        && document.querySelector("#pilot-search-input")?.value === ${JSON.stringify(nonce)};
+    })()`,
+    signal,
+    "Browser Back did not restore the filtered pilot register search.",
+  );
+
+  await typeTextWithBrowserKeyboard(cdp, "#pilot-search-input", "   ");
+  const pilotClearStart = browser.apiEventSequence;
+  await clickWithBrowserInput(
+    cdp, 'form[role="search"][aria-label="Search pilots"] button[type="submit"]', signal,
+  );
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/pilots"
+      && event.status === 200 && event.startedAtSequence > pilotClearStart
+      && event.query.search === undefined && event.query.page === "0",
+    signal,
+    "Clearing the pilot search did not request the unfiltered page zero.",
+  );
+  assertSingleRegisterSearchRequest(browser, pilotClearStart, "/api/pilots",
+    { page: "0", size: "20" }, "ADMIN pilot search clear");
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const query = new URLSearchParams(location.search);
+      const rows = [...document.querySelectorAll(".table-shell .data-table tbody tr")];
+      return !query.has("search") && !query.has("page")
+        && document.querySelector("#pilot-search-input")?.value === ""
+        && rows.length > 1 && rows.every((row) => !row.innerText.includes(${JSON.stringify(nonce)}));
+    })()`,
+    signal,
+    "Clearing the pilot search did not restore the unfiltered rows.",
+  );
+
+  await visit(cdp, `${FRONTEND_URL}/airfields`, signal);
+  await waitForBrowser(
+    cdp,
+    `Boolean(document.querySelector(".table-shell .data-table tbody tr"))
+      && !document.querySelector(".table-shell .async-state")`,
+    signal,
+    "The ADMIN airfield register did not finish loading for search.",
+  );
+  const airfieldControl = await readRegisterSearchControl(cdp, "Search airfields");
+  if (!airfieldControl || airfieldControl.formTag !== "FORM"
+    || airfieldControl.labelText !== "Search airfields"
+    || airfieldControl.labelFor !== "airfield-search-input"
+    || airfieldControl.inputId !== "airfield-search-input"
+    || airfieldControl.placeholder !== "Airfield name or MA-DB ID"
+    || !(airfieldControl.submitText ?? "").includes("Apply") || airfieldControl.submitType !== "submit") {
+    throw new Error(`The ADMIN airfield search control was wrong: ${JSON.stringify(airfieldControl)}.`);
+  }
+  await clickText(cdp, "Map", { selector: ".airfield-view-controls button" });
+  await waitForBrowser(
+    cdp,
+    `new URLSearchParams(location.search).get("view") === "map"
+      && Boolean(document.querySelector(".airfield-overview"))
+      && !document.querySelector(".airfield-overview .inline-state")
+      && !document.querySelector('form[role="search"][aria-label="Search airfields"]')`,
+    signal,
+    "The airfield search control stayed visible in the Map view.",
+  );
+  await clickText(cdp, "List", { selector: ".airfield-view-controls button" });
+  await waitForBrowser(
+    cdp,
+    `!new URLSearchParams(location.search).has("view")
+      && Boolean(document.querySelector('form[role="search"][aria-label="Search airfields"]'))`,
+    signal,
+    "The airfield search control did not return in the List view.",
+  );
+  await typeTextWithBrowserKeyboard(cdp, "#airfield-search-input", `  ${nonce}  `);
+  const airfieldSearchStart = browser.apiEventSequence;
+  await clickWithBrowserInput(
+    cdp, 'form[role="search"][aria-label="Search airfields"] button[type="submit"]', signal,
+  );
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/airfields"
+      && event.status === 200 && event.startedAtSequence > airfieldSearchStart
+      && event.query.search === nonce && event.query.page === "0",
+    signal,
+    "The ADMIN airfield search did not request the trimmed search on page zero.",
+  );
+  assertSingleRegisterSearchRequest(browser, airfieldSearchStart, "/api/airfields",
+    { page: "0", size: "20", search: nonce }, "ADMIN airfield search");
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const query = new URLSearchParams(location.search);
+      const rows = [...document.querySelectorAll(".table-shell .data-table tbody tr")];
+      return location.pathname === "/airfields" && query.get("search") === ${JSON.stringify(nonce)}
+        && !query.has("page") && !query.has("sort") && !query.has("order") && !query.has("view")
+        && rows.length === 1
+        && rows[0].innerText.includes(${JSON.stringify(fixture.airfield.name)})
+        && document.querySelector(".table-toolbar-title")?.innerText.trim() === "1 RECORDS"
+        && document.querySelector("#airfield-search-input")?.value === ${JSON.stringify(nonce)};
+    })()`,
+    signal,
+    "The ADMIN airfield search did not show the single matching row and route query.",
+  );
+  await waitForPageEntryAnimation(cdp, signal, "ADMIN airfield register search evidence");
+  await browserEvaluate(cdp, "window.scrollTo(0, 0); true");
+  await captureTicketEvidence(cdp, evidenceDir, "register-search-airfields");
+
+  await clickWithBrowserInput(cdp, '.table-shell .data-table tbody tr a.table-link', signal);
+  await waitForBrowser(
+    cdp,
+    `location.pathname === ${JSON.stringify(`/airfields/${fixture.airfield.id}`)}
+      && Boolean(document.querySelector(".detail-grid"))`,
+    signal,
+    "The airfield detail did not open from the filtered register.",
+  );
+  const airfieldBackStart = browser.apiEventSequence;
+  await browserEvaluate(cdp, "history.back(); true");
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/airfields"
+      && event.status === 200 && event.startedAtSequence > airfieldBackStart && event.query.search === nonce,
+    signal,
+    "Browser Back did not reload the filtered airfield register search.",
+  );
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const query = new URLSearchParams(location.search);
+      return location.pathname === "/airfields" && query.get("search") === ${JSON.stringify(nonce)}
+        && document.querySelectorAll(".table-shell .data-table tbody tr").length === 1
+        && document.querySelector("#airfield-search-input")?.value === ${JSON.stringify(nonce)};
+    })()`,
+    signal,
+    "Browser Back did not restore the filtered airfield register search.",
+  );
+
+  await typeTextWithBrowserKeyboard(cdp, "#airfield-search-input", "   ");
+  const airfieldClearStart = browser.apiEventSequence;
+  await clickWithBrowserInput(
+    cdp, 'form[role="search"][aria-label="Search airfields"] button[type="submit"]', signal,
+  );
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/airfields"
+      && event.status === 200 && event.startedAtSequence > airfieldClearStart
+      && event.query.search === undefined && event.query.page === "0",
+    signal,
+    "Clearing the airfield search did not request the unfiltered page zero.",
+  );
+  assertSingleRegisterSearchRequest(browser, airfieldClearStart, "/api/airfields",
+    { page: "0", size: "20" }, "ADMIN airfield search clear");
+
+  await visit(cdp, `${FRONTEND_URL}/flights`, signal);
+  await waitForBrowser(
+    cdp,
+    `Boolean(document.querySelector(".table-shell .data-table tbody tr"))
+      && !document.querySelector(".table-shell .async-state")`,
+    signal,
+    "The ADMIN flight register did not finish loading for search.",
+  );
+  const flightControl = await readRegisterSearchControl(cdp, "Filter flights");
+  if (!flightControl || flightControl.formTag !== "FORM"
+    || flightControl.inputId !== "flight-search-input"
+    || flightControl.inputAriaLabel !== "Search flights"
+    || flightControl.placeholder !== "Event, weather, pilot, model, airfield, or battery"
+    || !(flightControl.submitText ?? "").includes("Apply") || flightControl.submitType !== "submit") {
+    throw new Error(`The ADMIN flight search control was wrong: ${JSON.stringify(flightControl)}.`);
+  }
+  const flightFilterNames = await browserEvaluate(
+    cdp,
+    `(() => ({
+    selects: [...document.querySelectorAll('form[aria-label="Filter flights"] select.filter-select')]
+      .map((select) => select.getAttribute("aria-label")),
+    dates: [...document.querySelectorAll('form[aria-label="Filter flights"] input[type="date"]')]
+      .map((input) => input.getAttribute("aria-label")),
+  }))()`,
+  );
+  assertEqualJson(flightFilterNames, {
+    selects: ["Filter by pilot", "Filter by model", "Filter by airfield", "Filter by battery"],
+    dates: ["Takeoff on or after", "Takeoff on or before"],
+  }, "ADMIN flight search kept existing filter accessible names");
+  await typeTextWithBrowserKeyboard(cdp, '[aria-label="Search flights"]', `  ${nonce}  `);
+  const flightSearchStart = browser.apiEventSequence;
+  await pressBrowserKey(cdp, "Enter", 13);
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/flights"
+      && event.status === 200 && event.startedAtSequence > flightSearchStart
+      && event.query.search === nonce && event.query.page === "0",
+    signal,
+    "The ADMIN flight search did not request the trimmed search on page zero.",
+  );
+  assertSingleRegisterSearchRequest(browser, flightSearchStart, "/api/flights",
+    { page: "0", size: "20", search: nonce }, "ADMIN flight search");
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const query = new URLSearchParams(location.search);
+      const rows = [...document.querySelectorAll(".table-shell .data-table tbody tr")];
+      return location.pathname === "/flights" && query.get("search") === ${JSON.stringify(nonce)}
+        && !query.has("page") && !query.has("sort") && !query.has("order") && !query.has("pilotId")
+        && rows.length === 1 && rows[0].innerText.includes(${JSON.stringify(fixture.flight.event)})
+        && document.querySelector(".table-toolbar-title")?.innerText.trim() === "1 RECORDS"
+        && document.querySelector('[aria-label="Search flights"]')?.value === ${JSON.stringify(nonce)};
+    })()`,
+    signal,
+    "The ADMIN flight search did not show the single matching row and route query.",
+  );
+  await waitForPageEntryAnimation(cdp, signal, "ADMIN flight register search evidence");
+  await browserEvaluate(cdp, "window.scrollTo(0, 0); true");
+  await captureTicketEvidence(cdp, evidenceDir, "register-search-flights");
+
+  const noMatch = `znomatch${nonce}`;
+  await typeTextWithBrowserKeyboard(cdp, '[aria-label="Search flights"]', noMatch);
+  const flightEmptyStart = browser.apiEventSequence;
+  await pressBrowserKey(cdp, "Enter", 13);
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/flights"
+      && event.status === 200 && event.startedAtSequence > flightEmptyStart
+      && event.query.search === noMatch,
+    signal,
+    "The ADMIN empty flight search did not request the non-matching search.",
+  );
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const query = new URLSearchParams(location.search);
+      return query.get("search") === ${JSON.stringify(noMatch)}
+        && !document.querySelector(".table-shell .data-table tbody tr")
+        && document.querySelector(".async-state h3")?.innerText.trim() === "No flights match this search"
+        && !document.querySelector(".table-shell")?.innerText.includes(${JSON.stringify(fixture.flight.event)});
+    })()`,
+    signal,
+    "The ADMIN empty flight search did not show the distinct no-match title.",
+  );
+
+  await typeTextWithBrowserKeyboard(cdp, '[aria-label="Search flights"]', "   ");
+  const flightClearStart = browser.apiEventSequence;
+  await pressBrowserKey(cdp, "Enter", 13);
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/flights"
+      && event.status === 200 && event.startedAtSequence > flightClearStart
+      && event.query.search === undefined && event.query.page === "0",
+    signal,
+    "Clearing the flight search did not request the unfiltered page zero.",
+  );
+  assertSingleRegisterSearchRequest(browser, flightClearStart, "/api/flights",
+    { page: "0", size: "20" }, "ADMIN flight search clear");
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const query = new URLSearchParams(location.search);
+      return !query.has("search") && !query.has("page")
+        && document.querySelectorAll(".table-shell .data-table tbody tr").length > 1;
+    })()`,
+    signal,
+    "Clearing the flight search did not restore the unfiltered rows.",
+  );
+
+  await setBrowserViewport(cdp, 390, 844, signal);
+  await visit(cdp, `${FRONTEND_URL}/flights`, signal);
+  await waitForBrowser(
+    cdp,
+    `innerWidth === 390 && innerHeight === 844
+      && Boolean(document.querySelector(".table-shell .data-table tbody tr"))
+      && !document.querySelector(".table-shell .async-state")
+      && document.documentElement.scrollWidth <= innerWidth + 1
+      && document.body.scrollWidth <= innerWidth + 1`,
+    signal,
+    "The ADMIN flight register did not render at 390x844 without page-level overflow.",
+  );
+  await typeTextWithBrowserKeyboard(cdp, '[aria-label="Search flights"]', `  ${nonce}  `);
+  const flightMobileStart = browser.apiEventSequence;
+  await pressBrowserKey(cdp, "Enter", 13);
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/flights"
+      && event.status === 200 && event.startedAtSequence > flightMobileStart
+      && event.query.search === nonce && event.query.page === "0",
+    signal,
+    "The 390x844 ADMIN flight search did not request the trimmed search on page zero.",
+  );
+  assertSingleRegisterSearchRequest(browser, flightMobileStart, "/api/flights",
+    { page: "0", size: "20", search: nonce }, "ADMIN 390x844 flight search");
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const query = new URLSearchParams(location.search);
+      const rows = [...document.querySelectorAll(".table-shell .data-table tbody tr")];
+      const form = document.querySelector('form[role="search"][aria-label="Filter flights"]');
+      const input = form?.querySelector('[aria-label="Search flights"]');
+      if (!form || !input || rows.length !== 1
+        || query.get("search") !== ${JSON.stringify(nonce)}
+        || !rows[0].innerText.includes(${JSON.stringify(fixture.flight.event)})) return false;
+      const formRect = form.getBoundingClientRect();
+      const inputRect = input.getBoundingClientRect();
+      return innerWidth === 390 && innerHeight === 844
+        && document.documentElement.scrollWidth <= innerWidth + 1
+        && document.body.scrollWidth <= innerWidth + 1
+        && formRect.left >= 0 && formRect.right <= innerWidth
+        && inputRect.left >= 0 && inputRect.right <= innerWidth
+        && inputRect.top >= 0 && inputRect.bottom <= innerHeight
+        && document.querySelector(".table-toolbar-title")?.innerText.trim() === "1 RECORDS";
+    })()`,
+    signal,
+    "The 390x844 flight register search controls were clipped or overflowed.",
+  );
+  await waitForPageEntryAnimation(cdp, signal, "ADMIN 390x844 flight register search evidence");
+  await browserEvaluate(cdp, "window.scrollTo(0, 0); true");
+  await captureTicketEvidence(cdp, evidenceDir, "register-search-flights");
+  await setBrowserViewport(cdp, 1280, 900, signal);
+}
+
 async function readRegisterSortingControls(cdp) {
   return browserEvaluate(
     cdp,
@@ -20769,6 +21247,7 @@ async function runRealScenarios(
     "flight-delete-admin",
     "flight-attachments-admin",
     "maintenance-attachments-admin",
+    "register-search-admin",
   ]);
   const scenario = async (role, name, run) => {
     checkAborted(signal);
@@ -22387,8 +22866,9 @@ async function runRealScenarios(
       cdp,
       `(() => {
       const selects = [...document.querySelectorAll(".filter-row select.filter-select")];
-      const dateInputs = [...document.querySelectorAll(".filter-row input.filter-input")];
-      return selects.length === 4 && dateInputs.length === 2
+      const dateInputs = [...document.querySelectorAll('.filter-row input.filter-input[type="date"]')];
+      const searchInput = document.querySelector('.filter-row input[aria-label="Search flights"]');
+      return selects.length === 4 && dateInputs.length === 2 && Boolean(searchInput)
         && selects.every((select) => select.options.length > 1)
         && Boolean(document.querySelector("button.filter-apply"));
     })()`,
@@ -48109,6 +48589,14 @@ async function runRealScenarios(
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
+  });
+
+
+  await scenario("ADMIN", "register-search-admin", async () => {
+    const fixture = await createRegisterSearchFixture(setup);
+    await verifyRegisterSearchAdmin({
+      cdp, browser, signal, credentials: setup.admin, fixture, evidenceDir,
+    });
   });
 
 

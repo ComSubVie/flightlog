@@ -454,7 +454,7 @@ describe('generated response contract types', () => {
     const expected = [
       {
         path: '/api/flights',
-        names: ['pilotId', 'modelId', 'airfieldId', 'batteryId', 'fromDate', 'toDate', 'page', 'size',
+        names: ['pilotId', 'modelId', 'airfieldId', 'batteryId', 'search', 'fromDate', 'toDate', 'page', 'size',
           'sort', 'order'],
         keys: ['pilotName', 'modelName', 'takeoffAt', 'durationSeconds', 'takeoffLandingCount'],
       },
@@ -465,7 +465,7 @@ describe('generated response contract types', () => {
       },
       {
         path: '/api/airfields',
-        names: ['page', 'size', 'pilotId', 'sort', 'order'],
+        names: ['page', 'size', 'pilotId', 'search', 'sort', 'order'],
         keys: ['name', 'latitude', 'longitude', 'elevationMeters', 'visibility', 'madbId'],
       },
     ] as const
@@ -497,14 +497,14 @@ describe('generated response contract types', () => {
     }
     expectTypeOf<FlightListQuery>().toEqualTypeOf<NonNullable<FlightFilters>>()
     expectTypeOf<FlightListQuery>().toEqualTypeOf<{
-      pilotId?: number; modelId?: number; airfieldId?: number; batteryId?: number;
+      pilotId?: number; modelId?: number; airfieldId?: number; batteryId?: number; search?: string;
       fromDate?: string; toDate?: string; page?: number; size?: number;
       sort?: 'pilotName' | 'modelName' | 'takeoffAt' | 'durationSeconds' | 'takeoffLandingCount';
       order?: 'asc' | 'desc';
     }>()
     expectTypeOf<AirfieldListQuery>().toEqualTypeOf<NonNullable<paths['/api/airfields']['get']['parameters']['query']>>()
     expectTypeOf<AirfieldListQuery>().toEqualTypeOf<{
-      page?: number; size?: number; pilotId?: number;
+      page?: number; size?: number; pilotId?: number; search?: string;
       sort?: 'name' | 'latitude' | 'longitude' | 'elevationMeters' | 'visibility' | 'madbId';
       order?: 'asc' | 'desc';
     }>()
@@ -528,6 +528,53 @@ describe('generated response contract types', () => {
     } finally {
       rmSync(temporaryDirectory, { recursive: true, force: true })
     }
+  })
+
+  it('documents register search query parameters in exact order with string schemas and field lists', () => {
+    const expected = [
+      {
+        path: '/api/pilots',
+        names: ['page', 'size', 'search', 'sort', 'order'],
+        fields: ['name', 'description', 'registration'],
+      },
+      {
+        path: '/api/airfields',
+        names: ['page', 'size', 'pilotId', 'search', 'sort', 'order'],
+        fields: ['name', 'madbId'],
+      },
+      {
+        path: '/api/flights',
+        names: ['pilotId', 'modelId', 'airfieldId', 'batteryId', 'search', 'fromDate', 'toDate', 'page', 'size',
+          'sort', 'order'],
+        fields: ['event', 'weather', 'pilot name', 'model name', 'airfield name', 'battery name'],
+      },
+    ] as const
+    for (const { path, names, fields } of expected) {
+      const operation = openApi.paths[path].get
+      expect(operation?.parameters.map((parameter) => parameter.name), path).toEqual([...names])
+      const searchParameter = operation?.parameters.find((parameter) => parameter.name === 'search')
+      expect(searchParameter, `${path} search parameter`).toBeDefined()
+      expect(searchParameter?.in, `${path} search location`).toBe('query')
+      expect(searchParameter?.required, `${path} search required`).toBe(false)
+      expect(searchParameter?.schema, `${path} search schema`).toMatchObject({ type: 'string' })
+      expect(searchParameter?.schema, `${path} search schema`).not.toHaveProperty('format')
+      expect(searchParameter?.schema, `${path} search schema`).not.toHaveProperty('enum')
+      expect(searchParameter?.schema, `${path} search schema`).not.toHaveProperty('nullable')
+      const description = searchParameter?.description ?? ''
+      expect(description, `${path} search description`).toMatch(/\S/u)
+      for (const pattern of [/trimmed/u, /case-insensitive substring/u, /Missing, empty, or whitespace-only/u,
+        /no filter/u]) {
+        expect(description, `${path} search description`).toMatch(pattern)
+      }
+      for (const field of fields) {
+        expect(description, `${path} search description names ${field}`).toContain(field)
+      }
+    }
+    const tracked = readFileSync(path.resolve(process.cwd(), 'src/api/schema.d.ts'), 'utf8')
+    expect(tracked).toContain('search?: string;')
+    expect(tracked).toContain('Optional pilot search text.')
+    expect(tracked).toContain('Optional airfield search text.')
+    expect(tracked).toContain('Optional flight search text.')
   })
 
   it('documents every optional model list query parameter and the retired status enum', () => {
@@ -881,6 +928,7 @@ describe('generated response contract types', () => {
       .toEqualTypeOf<{
         page?: number
         size?: number
+        search?: string
         sort?: 'flightCount' | 'totalDurationSeconds' | 'averageDurationSeconds' | 'lastFlightDate'
         order?: 'asc' | 'desc'
       }>()
