@@ -550,14 +550,15 @@ class RegisterSortingApiTest {
         JsonNode document = tree(mockMvc.perform(get("/v3/api-docs"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         assertQueryParameters(document, "/api/flights",
-                Set.of("pilotId", "modelId", "airfieldId", "batteryId", "fromDate", "toDate", "page", "size",
-                        "sort", "order"),
+                Set.of("pilotId", "modelId", "airfieldId", "batteryId", "search", "fromDate", "toDate", "page",
+                        "size", "sort", "order"),
                 FLIGHT_SORT_DESCRIPTION, List.of("pilotName", "modelName", "takeoffAt", "durationSeconds",
                         "takeoffLandingCount"));
         assertQueryParameters(document, "/api/batteries", Set.of("page", "size", "name", "sort", "order"),
                 BATTERY_SORT_DESCRIPTION, List.of("name", "cellCount", "capacity", "cycles", "healthScore",
                         "status"));
-        assertQueryParameters(document, "/api/airfields", Set.of("page", "size", "pilotId", "sort", "order"),
+        assertQueryParameters(document, "/api/airfields", Set.of("page", "size", "pilotId", "search", "sort",
+                "order"),
                 AIRFIELD_SORT_DESCRIPTION, List.of("name", "latitude", "longitude", "elevationMeters",
                         "visibility", "madbId"));
         JsonNode flightParameters = document.path("paths").path("/api/flights").path("get").path("parameters");

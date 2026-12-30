@@ -62,6 +62,10 @@ public class FlightService {
         }
         var sortRequest = FlightListSort.parse(filters.getSort(), filters.getOrder());
         var specification = FlightSpecifications.from(filters);
+        String search = trimmedSearch(filters.getSearch());
+        if (search != null) {
+            return searchedList(flightRepository.findAll(specification), search, pageable, sortRequest);
+        }
         if (!sortRequest.active()) {
             var flights = flightRepository.findAll(specification, pageable);
             List<Long> ids = flights.getContent().stream().map(Flight::getId).toList();
@@ -85,6 +89,70 @@ public class FlightService {
         var content = slice.stream().map(flight -> withAssociations.getOrDefault(flight.getId(), flight))
             .map(this::response).toList();
         return new PageResponse<>(content, pageable.getPageNumber(), size, totalElements, totalPages);
+    }
+
+    private PageResponse<FlightResponse> searchedList(List<Flight> candidates, String search,
+            Pageable pageable, FlightListSort.Request sortRequest) {
+        List<Long> ids = candidates.stream().map(Flight::getId).toList();
+        Map<Long, Flight> withAssociations = flightRepository.findWithAssociationsByIdIn(ids).stream()
+            .collect(Collectors.toMap(Flight::getId, Function.identity()));
+        var matching = candidates.stream()
+            .map(flight -> withAssociations.getOrDefault(flight.getId(), flight))
+            .filter(flight -> matchesSearch(flight, search))
+            .toList();
+        var ordered = FlightListSort.sort(matching, sortRequest);
+        int totalElements = ordered.size();
+        int size = pageable.getPageSize();
+        int totalPages = (totalElements + size - 1) / size;
+        long offset = (long) pageable.getPageNumber() * size;
+        int fromIndex = offset > totalElements ? totalElements : (int) offset;
+        long upper = offset + size;
+        int toIndex = upper > totalElements ? totalElements : (int) upper;
+        return new PageResponse<>(ordered.subList(fromIndex, toIndex).stream().map(this::response).toList(),
+                pageable.getPageNumber(), size, totalElements, totalPages);
+    }
+
+    private static String trimmedSearch(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private boolean matchesSearch(Flight flight, String search) {
+        return matchesFlightFields(flight, search) || matchesRelatedNames(flight, search);
+    }
+
+    private static boolean matchesFlightFields(Flight flight, String search) {
+        return containsIgnoreCase(flight.getEvent(), search)
+                || containsIgnoreCase(flight.getWeather(), search)
+                || containsIgnoreCase(flight.getPilot().getName(), search)
+                || containsIgnoreCase(flight.getModel().getName(), search);
+    }
+
+    private boolean matchesRelatedNames(Flight flight, String search) {
+        return matchesAirfieldName(flight, search)
+                || flight.getBatteries().stream()
+                        .anyMatch(battery -> containsIgnoreCase(battery.getName(), search));
+    }
+
+    private boolean matchesAirfieldName(Flight flight, String search) {
+        return writeSupport.canReadAirfield(flight.getAirfield())
+                && containsIgnoreCase(flight.getAirfield().getName(), search);
+    }
+
+    private static boolean containsIgnoreCase(String value, String search) {
+        if (value == null) {
+            return false;
+        }
+        int maximum = value.length() - search.length();
+        for (int index = 0; index <= maximum; index++) {
+            if (value.regionMatches(true, index, search, 0, search.length())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Transactional(readOnly = true)

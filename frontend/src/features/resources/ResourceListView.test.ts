@@ -499,6 +499,478 @@ describe('battery register search', () => {
   })
 })
 
+describe('register text search', () => {
+  function registerPage(rows: Record<string, unknown>[], totalElements = rows.length, totalPages = 1) {
+    return { ...emptyPage, content: rows, totalElements, totalPages }
+  }
+  const pilotRow = { id: 7, name: 'Alpha Pilot', description: null, registration: 'D-ALP', managerIds: [],
+    imageUrl: '/api/pilots/7/image' }
+  const airfieldRow = { id: 12, name: 'Meadow Field', latitude: 47.5, longitude: 11.25, elevationMeters: null,
+    types: [], websiteUrl: null, madbId: 'AT101', ownerPilotId: null, visibility: 'PUBLIC', canEdit: false,
+    aeroclub: null }
+  const flightRow = { id: 8, pilotId: 7, modelId: 11, airfieldId: 12, takeoffAt: '2026-02-03T10:00:00Z',
+    durationSeconds: 300, takeoffLandingCount: 1, event: 'synthetic flight' }
+
+  it.each(['ADMIN', 'VIEWER'] as const)('%s sees exact register search controls only on their registers',
+    async (role) => {
+      mocks.role = role
+      route.fullPath = '/pilots'
+      route.meta.resource = 'pilots'
+      route.query = {}
+      const pilots = trackedMount()
+      await flushPromises()
+      const pilotForms = pilots.findAll('form[role="search"][aria-label="Search pilots"]')
+      expect(pilotForms).toHaveLength(1)
+      const pilotForm = pilotForms[0]
+      const pilotLabel = pilotForm.get('label')
+      const pilotInput = pilotForm.get('input')
+      expect(pilotLabel.text()).toBe('Search pilots')
+      expect(pilotLabel.attributes('for')).toBe('pilot-search-input')
+      expect(pilotInput.attributes('id')).toBe('pilot-search-input')
+      expect(pilotInput.attributes('placeholder')).toBe('Name, registration, or description')
+      expect(pilotForm.get('button[type="submit"]').text()).toContain('Apply')
+      expect(pilots.find('form[aria-label="Search airfields"]').exists()).toBe(false)
+      expect(pilots.find('form[aria-label="Search batteries"]').exists()).toBe(false)
+      expect(pilots.find('input[aria-label="Search flights"]').exists()).toBe(false)
+      pilots.unmount()
+      mounted.splice(mounted.indexOf(pilots), 1)
+
+      route.fullPath = '/airfields'
+      route.meta.resource = 'airfields'
+      const airfields = trackedMount()
+      await flushPromises()
+      const airfieldForms = airfields.findAll('form[role="search"][aria-label="Search airfields"]')
+      expect(airfieldForms).toHaveLength(1)
+      const airfieldForm = airfieldForms[0]
+      expect(airfieldForm.get('label').text()).toBe('Search airfields')
+      expect(airfieldForm.get('label').attributes('for')).toBe('airfield-search-input')
+      expect(airfieldForm.get('input').attributes('id')).toBe('airfield-search-input')
+      expect(airfieldForm.get('input').attributes('placeholder')).toBe('Airfield name or MA-DB ID')
+      expect(airfieldForm.get('button[type="submit"]').text()).toContain('Apply')
+      expect(airfields.find('form[aria-label="Search pilots"]').exists()).toBe(false)
+      expect(airfields.find('input[aria-label="Search flights"]').exists()).toBe(false)
+      airfields.unmount()
+      mounted.splice(mounted.indexOf(airfields), 1)
+
+      route.fullPath = '/flights'
+      route.meta.resource = 'flights'
+      const flights = trackedMount()
+      await flushPromises()
+      const flightForm = flights.get('form[role="search"][aria-label="Filter flights"]')
+      const flightSearch = flightForm.get('input[aria-label="Search flights"]')
+      expect(flightSearch.attributes('placeholder')).toBe(
+        'Event, weather, pilot, model, airfield, or battery',
+      )
+      expect(flightForm.get('button[type="submit"]').text()).toContain('Apply')
+      expect(flightForm.findAll('select.filter-select')).toHaveLength(4)
+      expect(flightForm.findAll('input[type="date"]')).toHaveLength(2)
+      expect(flights.find('form[aria-label="Search pilots"]').exists()).toBe(false)
+      expect(flights.find('form[aria-label="Search airfields"]').exists()).toBe(false)
+      flights.unmount()
+      mounted.splice(mounted.indexOf(flights), 1)
+
+      route.fullPath = '/models'
+      route.meta.resource = 'models'
+      const models = trackedMount()
+      await flushPromises()
+      expect(models.find('form[role="search"][aria-label="Search and filter models"]').exists()).toBe(true)
+      expect(models.find('form[aria-label="Search pilots"]').exists()).toBe(false)
+      expect(models.find('form[aria-label="Search airfields"]').exists()).toBe(false)
+      expect(models.find('input[aria-label="Search flights"]').exists()).toBe(false)
+      models.unmount()
+      mounted.splice(mounted.indexOf(models), 1)
+
+      route.fullPath = '/batteries'
+      route.meta.resource = 'batteries'
+      const batteries = trackedMount()
+      await flushPromises()
+      expect(batteries.find('form[role="search"][aria-label="Search batteries"]').exists()).toBe(true)
+      expect(batteries.find('form[aria-label="Search pilots"]').exists()).toBe(false)
+      expect(batteries.find('form[aria-label="Search airfields"]').exists()).toBe(false)
+      expect(batteries.find('input[aria-label="Search flights"]').exists()).toBe(false)
+      batteries.unmount()
+      mounted.splice(mounted.indexOf(batteries), 1)
+    })
+
+  it('hides the airfield search form while the Map view is active and shows it again in List view', async () => {
+    route.meta.resource = 'airfields'
+    route.fullPath = '/airfields'
+    route.query = {}
+    mocks.role = 'ADMIN'
+    const wrapper = trackedMount()
+    await flushPromises()
+    expect(wrapper.find('form[aria-label="Search airfields"]').exists()).toBe(true)
+    const mapButton = wrapper.findAll('.airfield-view-controls button')
+      .find((button) => button.text() === 'Map')!
+    await mapButton.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('form[aria-label="Search airfields"]').exists()).toBe(false)
+    expect(wrapper.find('.airfield-overview').exists()).toBe(true)
+    const listButton = wrapper.findAll('.airfield-view-controls button')
+      .find((button) => button.text() === 'List')!
+    await listButton.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('form[aria-label="Search airfields"]').exists()).toBe(true)
+  })
+
+  it('applies a trimmed pilot search on page zero keeping sort, rows, paging, and query keys', async () => {
+    route.meta.resource = 'pilots'
+    route.fullPath = '/pilots?page=2&sort=flightCount&order=desc&search=Alpha'
+    route.query = { page: '2', sort: 'flightCount', order: 'desc', search: 'Alpha' }
+    mocks.role = 'ADMIN'
+    mocks.listPilots.mockReset()
+      .mockResolvedValueOnce(registerPage([{ ...pilotRow }], 41, 3))
+      .mockResolvedValueOnce(registerPage([{ ...pilotRow, id: 8, name: 'Beta Pilot' }], 1, 1))
+    const wrapper = trackedMount()
+    await flushPromises()
+    expect(mocks.listPilots).toHaveBeenLastCalledWith(2, 20,
+      { search: 'Alpha', sort: 'flightCount', order: 'desc' })
+    expect((wrapper.get('#pilot-search-input').element as HTMLInputElement).value).toBe('Alpha')
+    mocks.replace.mockClear()
+    const form = wrapper.get('form[role="search"][aria-label="Search pilots"]')
+    await form.get('input').setValue('  Beta  ')
+    await form.trigger('submit')
+    await flushPromises()
+    expect(mocks.listPilots).toHaveBeenLastCalledWith(0, 20,
+      { search: 'Beta', sort: 'flightCount', order: 'desc' })
+    expect((wrapper.get('#pilot-search-input').element as HTMLInputElement).value).toBe('Beta')
+    expect(wrapper.get('.table-shell').text()).toContain('Beta Pilot')
+    expect(wrapper.get('.table-toolbar-title').text()).toBe('1 RECORDS')
+    expect(mocks.replace).toHaveBeenLastCalledWith({
+      query: { page: undefined, search: 'Beta', sort: 'flightCount', order: 'desc' },
+    })
+
+    await wrapper.get('form[role="search"][aria-label="Search pilots"]').get('input').setValue('   ')
+    await wrapper.get('form[role="search"][aria-label="Search pilots"]').trigger('submit')
+    await flushPromises()
+    expect(mocks.listPilots).toHaveBeenLastCalledWith(0, 20,
+      { sort: 'flightCount', order: 'desc' })
+    expect(mocks.replace).toHaveBeenLastCalledWith({
+      query: { page: undefined, sort: 'flightCount', order: 'desc' },
+    })
+  })
+
+  it('applies a trimmed airfield search on page zero keeping sort and query keys', async () => {
+    route.meta.resource = 'airfields'
+    route.fullPath = '/airfields?sort=name&order=asc&search=Meadow'
+    route.query = { sort: 'name', order: 'asc', search: 'Meadow' }
+    mocks.role = 'ADMIN'
+    mocks.listAirfields.mockReset()
+      .mockResolvedValueOnce(registerPage([{ ...airfieldRow }], 2, 1))
+      .mockResolvedValueOnce(registerPage([{ ...airfieldRow, id: 13, name: 'Other Field' }], 1, 1))
+    const wrapper = trackedMount()
+    await flushPromises()
+    expect(mocks.listAirfields).toHaveBeenLastCalledWith(0, 20, undefined,
+      { search: 'Meadow', sort: 'name', order: 'asc' })
+    expect((wrapper.get('#airfield-search-input').element as HTMLInputElement).value).toBe('Meadow')
+    mocks.replace.mockClear()
+    const form = wrapper.get('form[role="search"][aria-label="Search airfields"]')
+    await form.get('input').setValue('  Field  ')
+    await form.trigger('submit')
+    await flushPromises()
+    expect(mocks.listAirfields).toHaveBeenLastCalledWith(0, 20, undefined,
+      { search: 'Field', sort: 'name', order: 'asc' })
+    expect(wrapper.get('.table-shell').text()).toContain('Other Field')
+    expect(wrapper.get('.table-toolbar-title').text()).toBe('1 RECORDS')
+    expect(mocks.replace).toHaveBeenLastCalledWith({
+      query: { page: undefined, search: 'Field', sort: 'name', order: 'asc' },
+    })
+
+    await wrapper.get('form[role="search"][aria-label="Search airfields"]').get('input').setValue('  ')
+    await wrapper.get('form[role="search"][aria-label="Search airfields"]').trigger('submit')
+    await flushPromises()
+    expect(mocks.listAirfields).toHaveBeenLastCalledWith(0, 20, undefined,
+      { sort: 'name', order: 'asc' })
+    const clearedQuery = mocks.replace.mock.calls.at(-1)![0].query as Record<string, unknown>
+    expect(clearedQuery.search).toBeUndefined()
+  })
+
+  it('applies a trimmed flight search on page zero keeping every active filter and sort', async () => {
+    route.meta.resource = 'flights'
+    route.query = {
+      pilotId: '7', modelId: '9', airfieldId: '5', batteryId: '3', fromDate: '2026-02-01',
+      toDate: '2026-02-28', page: '1', sort: 'pilotName', order: 'desc', search: 'Dawn',
+    }
+    route.fullPath = '/flights?pilotId=7&modelId=9&airfieldId=5&batteryId=3&fromDate=2026-02-01'
+      + '&toDate=2026-02-28&page=1&sort=pilotName&order=desc&search=Dawn'
+    mocks.role = 'ADMIN'
+    mocks.listFlights.mockReset()
+      .mockResolvedValueOnce(registerPage([{ ...flightRow }], 41, 3))
+      .mockResolvedValueOnce(registerPage([{ ...flightRow, id: 9, event: 'Evening Flight' }], 1, 1))
+      .mockResolvedValueOnce(registerPage([{ ...flightRow, id: 8, event: 'synthetic flight' }], 41, 3))
+    const wrapper = trackedMount()
+    await flushPromises()
+    expect(mocks.listFlights).toHaveBeenLastCalledWith(expect.objectContaining({
+      pilotId: 7, modelId: 9, airfieldId: 5, batteryId: 3, fromDate: '2026-02-01',
+      toDate: '2026-02-28', page: 1, sort: 'pilotName', order: 'desc', search: 'Dawn',
+    }))
+    expect((wrapper.get('[aria-label="Search flights"]').element as HTMLInputElement).value).toBe('Dawn')
+    mocks.replace.mockClear()
+    await wrapper.get('[aria-label="Search flights"]').setValue('  Flight  ')
+    await wrapper.get('form[aria-label="Filter flights"]').trigger('submit')
+    await flushPromises()
+    expect(mocks.listFlights).toHaveBeenLastCalledWith(expect.objectContaining({
+      pilotId: 7, modelId: 9, airfieldId: 5, batteryId: 3, fromDate: '2026-02-01',
+      toDate: '2026-02-28', page: 0, sort: 'pilotName', order: 'desc', search: 'Flight',
+    }))
+    expect(wrapper.get('.table-shell').text()).toContain('Evening Flight')
+    expect(wrapper.get('.table-toolbar-title').text()).toBe('1 RECORDS')
+    expect(mocks.replace).toHaveBeenLastCalledWith({
+      query: {
+        pilotId: '7', modelId: '9', airfieldId: '5', batteryId: '3', fromDate: '2026-02-01',
+        toDate: '2026-02-28', search: 'Flight', page: undefined, sort: 'pilotName', order: 'desc',
+      },
+    })
+
+    await wrapper.get('[aria-label="Search flights"]').setValue('   ')
+    await wrapper.get('form[aria-label="Filter flights"]').trigger('submit')
+    await flushPromises()
+    const cleared = mocks.listFlights.mock.calls.at(-1)![0] as Record<string, unknown>
+    expect(cleared.search).toBeUndefined()
+    expect(cleared.pilotId).toBe(7)
+    expect(cleared.page).toBe(0)
+    const clearedQuery = mocks.replace.mock.calls.at(-1)![0].query as Record<string, unknown>
+    expect(clearedQuery.search).toBeUndefined()
+  })
+
+  it('keeps the active search across paging, sorting, and detail links for all three registers', async () => {
+    route.meta.resource = 'pilots'
+    route.fullPath = '/pilots?search=Alpha&page=1'
+    route.query = { search: 'Alpha', page: '1' }
+    mocks.role = 'ADMIN'
+    mocks.listPilots.mockResolvedValue(registerPage([{ ...pilotRow }], 41, 3))
+    const pilots = trackedMountWithRouteLinks()
+    await flushPromises()
+    expect(mocks.listPilots).toHaveBeenLastCalledWith(1, 20, { search: 'Alpha' })
+    expect(JSON.parse(pilots.get('.data-table tbody tr a.table-link').attributes('data-to') ?? '{}').query)
+      .toEqual({ search: 'Alpha', page: '1' })
+    await pilots.get('button[aria-label="Next page"]').trigger('click')
+    await flushPromises()
+    expect(mocks.listPilots).toHaveBeenLastCalledWith(2, 20, { search: 'Alpha' })
+    expect(mocks.replace).toHaveBeenLastCalledWith({ query: { page: 2, search: 'Alpha' } })
+    await pilots.get('#register-sort-by').setValue('flightCount')
+    await flushPromises()
+    expect(mocks.listPilots).toHaveBeenLastCalledWith(0, 20,
+      { search: 'Alpha', sort: 'flightCount', order: 'desc' })
+    expect(mocks.replace).toHaveBeenLastCalledWith({
+      query: { page: undefined, search: 'Alpha', sort: 'flightCount', order: 'desc' },
+    })
+    pilots.unmount()
+    mounted.splice(mounted.indexOf(pilots), 1)
+
+    route.meta.resource = 'airfields'
+    route.fullPath = '/airfields?search=Field&page=1'
+    route.query = { search: 'Field', page: '1' }
+    mocks.listAirfields.mockResolvedValue(registerPage([{ ...airfieldRow }], 41, 3))
+    const airfields = trackedMountWithRouteLinks()
+    await flushPromises()
+    expect(mocks.listAirfields).toHaveBeenLastCalledWith(1, 20, undefined, { search: 'Field' })
+    expect(JSON.parse(airfields.get('.data-table tbody tr a.table-link').attributes('data-to') ?? '{}').query)
+      .toEqual({ search: 'Field', page: '1' })
+    await airfields.get('button[aria-label="Next page"]').trigger('click')
+    await flushPromises()
+    expect(mocks.listAirfields).toHaveBeenLastCalledWith(2, 20, undefined, { search: 'Field' })
+    expect(mocks.replace).toHaveBeenLastCalledWith({ query: { page: 2, search: 'Field' } })
+    airfields.unmount()
+    mounted.splice(mounted.indexOf(airfields), 1)
+
+    route.meta.resource = 'flights'
+    route.fullPath = '/flights?search=Flight&page=1'
+    route.query = { search: 'Flight', page: '1' }
+    mocks.listFlights.mockResolvedValue(registerPage([{ ...flightRow }], 41, 3))
+    const flights = trackedMountWithRouteLinks()
+    await flushPromises()
+    expect(mocks.listFlights).toHaveBeenLastCalledWith(expect.objectContaining({
+      search: 'Flight', page: 1,
+    }))
+    expect(JSON.parse(flights.get('.data-table tbody tr a.table-link').attributes('data-to') ?? '{}').query)
+      .toEqual({ search: 'Flight', page: '1' })
+    await flights.get('button[aria-label="Next page"]').trigger('click')
+    await flushPromises()
+    expect(mocks.listFlights).toHaveBeenLastCalledWith(expect.objectContaining({
+      search: 'Flight', page: 2,
+    }))
+    expect(mocks.replace).toHaveBeenLastCalledWith({ query: { search: 'Flight', page: 2 } })
+    flights.unmount()
+    mounted.splice(mounted.indexOf(flights), 1)
+  })
+
+  it('shows distinct no-match titles only for active searches and keeps unfiltered empty titles', async () => {
+    type ListMock = {
+      mockReset: () => ListMock
+      mockResolvedValue: (value: unknown) => ListMock
+      mockResolvedValueOnce: (value: unknown) => ListMock
+    }
+    const cases = [
+      { kind: 'pilots' as const, list: mocks.listPilots as unknown as ListMock, row: pilotRow,
+        rowText: pilotRow.name, title: 'No pilots match this search', emptyTitle: 'No pilots yet' },
+      { kind: 'airfields' as const, list: mocks.listAirfields as unknown as ListMock, row: airfieldRow,
+        rowText: airfieldRow.name, title: 'No airfields match this search', emptyTitle: 'No airfields yet' },
+      { kind: 'flights' as const, list: mocks.listFlights as unknown as ListMock, row: flightRow,
+        rowText: flightRow.event, title: 'No flights match this search', emptyTitle: 'No flights yet' },
+    ]
+    for (const { kind, list, row, rowText, title, emptyTitle } of cases) {
+      route.meta.resource = kind
+      route.fullPath = `/${kind}`
+      route.query = {}
+      mocks.role = 'ADMIN'
+      if (kind === 'flights') {
+        mocks.listPilots.mockResolvedValue(registerPage([{ ...pilotRow }], 1, 1))
+        mocks.listModels.mockResolvedValue(registerPage([], 0, 0))
+        mocks.listAirfields.mockResolvedValue(registerPage([], 0, 0))
+        mocks.listBatteries.mockResolvedValue(registerPage([], 0, 0))
+      }
+      list.mockReset()
+        .mockResolvedValueOnce(registerPage([{ ...row }], 1, 1))
+        .mockResolvedValueOnce(registerPage([], 0, 0))
+      const wrapper = trackedMount()
+      await flushPromises()
+      expect(wrapper.text()).toContain(rowText)
+      const form = wrapper.get(kind === 'flights'
+        ? 'form[role="search"][aria-label="Filter flights"]'
+        : `form[role="search"][aria-label="Search ${kind}"]`)
+      const input = kind === 'flights' ? form.get('[aria-label="Search flights"]') : form.get('input')
+      await input.setValue('No match at all')
+      await form.trigger('submit')
+      await flushPromises()
+      expect(wrapper.find('.data-table tbody tr').exists(), `${kind} no-match rows`).toBe(false)
+      expect(wrapper.text()).not.toContain(rowText)
+      expect(wrapper.get('.async-state h3').text()).toBe(title)
+      wrapper.unmount()
+      mounted.splice(mounted.indexOf(wrapper), 1)
+
+      list.mockReset().mockResolvedValue(registerPage([], 0, 0))
+      const empty = trackedMount()
+      await flushPromises()
+      expect(empty.get('.async-state h3').text()).toBe(emptyTitle)
+      empty.unmount()
+      mounted.splice(mounted.indexOf(empty), 1)
+    }
+  })
+
+  it('keeps the entered search value on failure and retries the same search', async () => {
+    const cases = [
+      { kind: 'pilots' as const, list: mocks.listPilots, row: pilotRow },
+      { kind: 'flights' as const, list: mocks.listFlights, row: flightRow },
+    ]
+    for (const { kind, list, row } of cases) {
+      route.meta.resource = kind
+      route.fullPath = `/${kind}?search=Alpha`
+      route.query = { search: 'Alpha' }
+      mocks.role = 'ADMIN'
+      if (kind === 'flights') {
+        mocks.listPilots.mockResolvedValue(registerPage([{ ...pilotRow }], 1, 1))
+        mocks.listModels.mockResolvedValue(registerPage([], 0, 0))
+        mocks.listAirfields.mockResolvedValue(registerPage([], 0, 0))
+        mocks.listBatteries.mockResolvedValue(registerPage([], 0, 0))
+      }
+      list.mockReset()
+        .mockRejectedValueOnce(new Error('offline'))
+        .mockResolvedValueOnce(registerPage([{ ...row }], 1, 1))
+      const wrapper = trackedMount()
+      await flushPromises()
+      expect(wrapper.get('[role="alert"]').text()).toContain('Unable to load records.')
+      const input = wrapper.get(kind === 'flights' ? '[aria-label="Search flights"]' : '#pilot-search-input')
+      expect((input.element as HTMLInputElement).value).toBe('Alpha')
+      await wrapper.get('.async-state button').trigger('click')
+      await flushPromises()
+      if (kind === 'flights') {
+        expect(mocks.listFlights).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'Alpha', page: 0 }))
+        expect(wrapper.get('.table-shell').text()).toContain('synthetic flight')
+      } else {
+        expect(mocks.listPilots).toHaveBeenLastCalledWith(0, 20, { search: 'Alpha' })
+        expect(wrapper.get('.table-shell').text()).toContain('Alpha Pilot')
+      }
+      wrapper.unmount()
+      mounted.splice(mounted.indexOf(wrapper), 1)
+    }
+  })
+
+  it('never renders a stale response after a newer search or an unmount', async () => {
+    route.meta.resource = 'flights'
+    route.fullPath = '/flights'
+    route.query = {}
+    mocks.role = 'ADMIN'
+    mocks.listPilots.mockResolvedValue(registerPage([{ ...pilotRow }], 1, 1))
+    mocks.listModels.mockResolvedValue(registerPage([], 0, 0))
+    mocks.listAirfields.mockResolvedValue(registerPage([], 0, 0))
+    mocks.listBatteries.mockResolvedValue(registerPage([], 0, 0))
+    const stale = deferred<ReturnType<typeof registerPage>>()
+    const fresh = registerPage([{ ...flightRow, id: 9, event: 'Fresh Flight' }], 1, 1)
+    mocks.listFlights.mockReset()
+      .mockReturnValueOnce(stale.promise)
+      .mockResolvedValueOnce(fresh)
+    const wrapper = trackedMount()
+    await flushPromises()
+    const form = wrapper.get('form[role="search"][aria-label="Filter flights"]')
+    await form.get('[aria-label="Search flights"]').setValue('Fresh')
+    await form.trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('.table-shell').text()).toContain('Fresh Flight')
+    stale.resolve(registerPage([{ ...flightRow, id: 1, event: 'Stale Flight' }], 1, 1))
+    await flushPromises()
+    expect(wrapper.get('.table-shell').text()).toContain('Fresh Flight')
+    expect(wrapper.get('.table-shell').text()).not.toContain('Stale Flight')
+    wrapper.unmount()
+    mounted.splice(mounted.indexOf(wrapper), 1)
+
+    route.meta.resource = 'airfields'
+    route.fullPath = '/airfields'
+    route.query = {}
+    const pending = deferred<ReturnType<typeof registerPage>>()
+    mocks.listAirfields.mockReset().mockReturnValueOnce(pending.promise)
+    const unmounted = trackedMount()
+    await flushPromises()
+    unmounted.unmount()
+    mounted.splice(mounted.indexOf(unmounted), 1)
+    pending.resolve(registerPage([{ ...airfieldRow, name: 'Late Field' }], 1, 1))
+    await flushPromises()
+    expect(unmounted.html()).not.toContain('Late Field')
+  })
+
+  it('submits pilot, airfield, and flight search forms through native form submission', async () => {
+    const cases = [
+      { kind: 'pilots' as const, list: mocks.listPilots, form: 'form[aria-label="Search pilots"]',
+        input: '#pilot-search-input', expected: [0, 20, { search: 'Native' }] as unknown[] },
+      { kind: 'airfields' as const, list: mocks.listAirfields, form: 'form[aria-label="Search airfields"]',
+        input: '#airfield-search-input', expected: [0, 20, undefined, { search: 'Native' }] as unknown[] },
+      { kind: 'flights' as const, list: mocks.listFlights, form: 'form[aria-label="Filter flights"]',
+        input: '[aria-label="Search flights"]', expected: null },
+    ]
+    for (const { kind, list, form, input, expected } of cases) {
+      route.meta.resource = kind
+      route.fullPath = `/${kind}`
+      route.query = {}
+      mocks.role = 'ADMIN'
+      if (kind === 'flights') {
+        mocks.listPilots.mockResolvedValue(registerPage([{ ...pilotRow }], 1, 1))
+        mocks.listModels.mockResolvedValue(registerPage([], 0, 0))
+        mocks.listAirfields.mockResolvedValue(registerPage([], 0, 0))
+        mocks.listBatteries.mockResolvedValue(registerPage([], 0, 0))
+      }
+      list.mockReset().mockResolvedValue(registerPage([], 0, 0))
+      const wrapper = trackedMount()
+      await flushPromises()
+      const searchForm = wrapper.get(form)
+      expect(searchForm.element.tagName).toBe('FORM')
+      const submit = searchForm.get('button[type="submit"]')
+      expect(submit.text()).toContain('Apply')
+      await searchForm.get(input).setValue('  Native  ')
+      await searchForm.trigger('submit')
+      await flushPromises()
+      if (kind === 'flights') {
+        expect(mocks.listFlights).toHaveBeenLastCalledWith(expect.objectContaining({
+          search: 'Native', page: 0,
+        }))
+      } else {
+        expect(list).toHaveBeenLastCalledWith(...expected)
+      }
+      wrapper.unmount()
+      mounted.splice(mounted.indexOf(wrapper), 1)
+    }
+  })
+})
+
 describe('flights register without transfer controls', () => {
   it.each(['ADMIN', 'PILOT', 'VIEWER'])('%s sees no flight transfer controls or transfer API calls', async (role) => {
     mocks.role = role
@@ -518,8 +990,11 @@ describe('flights register without transfer controls', () => {
     expect(wrapper.text()).toContain('synthetic flight')
     expect(wrapper.find('.filter-row').exists()).toBe(true)
     expect(wrapper.findAll('.filter-row select.filter-select')).toHaveLength(4)
-    expect(wrapper.findAll('.filter-row input.filter-input')).toHaveLength(2)
-    expect(wrapper.find('button.filter-apply').exists()).toBe(true)
+    expect(wrapper.findAll('.filter-row input.filter-input[type="date"]')).toHaveLength(2)
+    expect(wrapper.findAll('.filter-row input.filter-input')).toHaveLength(3)
+    expect(wrapper.get('[aria-label="Search flights"]').attributes('placeholder'))
+      .toBe('Event, weather, pilot, model, airfield, or battery')
+    expect(wrapper.get('form[aria-label="Filter flights"] button[type="submit"]').text()).toContain('Apply')
     const labels = wrapper.findAll('button').map((button) => button.text())
     expect(labels.some((label) => label.includes('Export flights'))).toBe(false)
     expect(labels.some((label) => label.includes('Import flights'))).toBe(false)
@@ -558,7 +1033,7 @@ describe('flights register without transfer controls', () => {
 
     await wrapper.get('[aria-label="Filter by pilot"]').setValue('7')
     await wrapper.get('input[aria-label="Takeoff on or after"]').setValue('2026-02-03')
-    await wrapper.get('button.filter-apply').trigger('click')
+    await wrapper.get('form[aria-label="Filter flights"]').trigger('submit')
     await flushPromises()
     expect(mocks.replace).toHaveBeenCalledWith({
       query: { pilotId: '7', fromDate: '2026-02-03', page: undefined },
@@ -1960,7 +2435,7 @@ describe('register-sorting-resource-list', () => {
     mocks.replace.mockClear()
     mocks.listFlights.mockClear()
     await wrapper.get('select[aria-label="Filter by battery"]').setValue('')
-    await wrapper.get('button.filter-apply').trigger('click')
+    await wrapper.get('form[aria-label="Filter flights"]').trigger('submit')
     await flushPromises()
     const appliedFilters = mocks.listFlights.mock.calls[mocks.listFlights.mock.calls.length - 1][0]
     expect(appliedFilters).toEqual(expect.objectContaining({

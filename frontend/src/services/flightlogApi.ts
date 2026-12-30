@@ -101,6 +101,7 @@ type ModelListFilterKey = (typeof MODEL_LIST_FILTER_KEYS)[number]
 type ListSortFilterValues = {
   sort?: PilotListSort | ModelListSort | FlightListSort | BatteryListSort | AirfieldListSort | string | undefined
   order?: ListSortOrder | string | undefined
+  search?: string | undefined
 }
 type ModelListFilterValues = {
   [K in ModelListFilterKey]?: ModelListQuery[K] | string | undefined
@@ -115,6 +116,13 @@ function listSortFilters(filters: ListSortFilterValues = {}): Record<string, str
     encoded[key] = trimmed
   }
   return encoded
+}
+
+function registerListFilters(filters: ListSortFilterValues = {}): Record<string, string | undefined> {
+  const encoded: Record<string, string | undefined> = {}
+  const search = typeof filters.search === 'string' ? filters.search.trim() : undefined
+  if (search) encoded.search = search
+  return { ...encoded, ...listSortFilters(filters) }
 }
 
 function modelListFilters(filters: ModelListFilterValues = {}): Record<string, string | number | undefined> {
@@ -193,7 +201,7 @@ export const flightlogApi = {
   pilots: {
     list: (page = 0, size = 20, filters: ListSortFilterValues = {}) =>
       http.get<PageResponse<PilotResponse>>(
-        `/api/pilots${http.queryString({ page, size, ...listSortFilters(filters) })}`,
+        `/api/pilots${http.queryString({ page, size, ...registerListFilters(filters) })}`,
       ),
     get: (id: number) => http.get<PilotResponse>(`/api/pilots/${id}`),
     statistics: (id: number) => http.get<PilotStatisticsResponse>(`/api/pilots/${id}/statistics`),
@@ -243,7 +251,7 @@ export const flightlogApi = {
   airfields: {
     list: (page = 0, size = 20, pilotId?: number, filters: ListSortFilterValues = {}) =>
       http.get<PageResponse<AirfieldResponse>>(
-        `/api/airfields${http.queryString({ page, size, pilotId, ...listSortFilters(filters) })}`),
+        `/api/airfields${http.queryString({ page, size, pilotId, ...registerListFilters(filters) })}`),
     get: (id: number) => http.get<AirfieldResponse>(`/api/airfields/${id}`),
     create: (data: AirfieldRequest) => http.post<AirfieldResponse>('/api/airfields', data),
     update: (id: number, data: AirfieldRequest) => http.put<AirfieldResponse>(`/api/airfields/${id}`, data),
@@ -259,11 +267,13 @@ export const flightlogApi = {
 
   flights: {
     list: (filters: FlightFilters = {}) => {
-      const { sort, order, ...rest } = filters ?? {}
+      const { sort, order, search: rawSearch, ...rest } = filters ?? {}
+      const search = typeof rawSearch === 'string' ? rawSearch.trim() : undefined
       const query = {
         ...rest,
         page: rest.page ?? 0,
         size: rest.size ?? 20,
+        search: search || undefined,
         ...listSortFilters({ sort, order }),
       }
       return http.get<PageResponse<FlightResponse>>(`/api/flights${http.queryString(query)}`)

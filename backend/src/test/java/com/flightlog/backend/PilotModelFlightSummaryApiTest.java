@@ -352,7 +352,7 @@ class PilotModelFlightSummaryApiTest {
                 Map.entry("PATCH /api/models/{id}/status", Set.of("id")),
                 Map.entry("GET /api/models/{modelId}/maintenance", Set.of("modelId", "page", "size")),
                 Map.entry("POST /api/models/{modelId}/maintenance", Set.of("modelId")),
-                Map.entry("GET /api/pilots", Set.of("page", "size", "sort", "order")),
+                Map.entry("GET /api/pilots", Set.of("page", "size", "search", "sort", "order")),
                 Map.entry("POST /api/pilots", Set.of()),
                 Map.entry("GET /api/pilots/{id}", Set.of("id")),
                 Map.entry("PUT /api/pilots/{id}", Set.of("id")),

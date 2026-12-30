@@ -182,7 +182,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Feature-T54](tickets/done/Feature-T54.md) | done | Add a single-flight delete endpoint and control | 2026-12-30 | 57674201 |
 | [Feature-T55](tickets/done/Feature-T55.md) | done | Add flight and maintenance attachments | 2026-12-30 | 90207248 |
 | [Feature-T56](tickets/done/Feature-T56.md) | done | Add flying-day summaries and a calendar view | 2026-12-30 | 86121974 |
-| [Feature-T57](tickets/Feature-T57.md) | to-do | Add text search to pilot, airfield, and flight registers |  |  |
+| [Feature-T57](tickets/done/Feature-T57.md) | done | Add text search to pilot, airfield, and flight registers | 2026-12-30 |  |
 | [Feature-T58](tickets/Feature-T58.md) | to-do | Add global search |  |  |
 | [Feature-T59](tickets/Feature-T59.md) | to-do | Add saved register and statistics views |  |  |
 | [Feature-T60](tickets/Feature-T60.md) | to-do | Add user theme and timezone preferences |  |  |

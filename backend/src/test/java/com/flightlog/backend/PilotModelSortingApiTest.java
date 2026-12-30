@@ -527,7 +527,7 @@ class PilotModelSortingApiTest {
     void openApiDocumentsSortParametersExactly() throws Exception {
         JsonNode document = tree(mockMvc.perform(get("/v3/api-docs"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
-        assertQueryParameters(document, "/api/pilots", List.of("page", "size", "sort", "order"),
+        assertQueryParameters(document, "/api/pilots", List.of("page", "size", "search", "sort", "order"),
                 PILOT_SORT_DESCRIPTION, List.of("flightCount", "totalDurationSeconds", "averageDurationSeconds",
                         "lastFlightDate"));
         assertQueryParameters(document, "/api/models", List.of("page", "size", "pilotId", "name", "type", "status",

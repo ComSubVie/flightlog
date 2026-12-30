@@ -12,10 +12,16 @@ public class FlightListParameters {
     private static final String ORDER_DESCRIPTION = "Optional sort direction, asc or desc. Missing, empty, or "
             + "whitespace-only defaults to desc when sort is present; surrounding whitespace is trimmed; the value "
             + "is case-sensitive; an order without sort or any other value returns 400.";
+    private static final String SEARCH_DESCRIPTION = "Optional flight search text. Missing, empty, or "
+            + "whitespace-only values apply no filter; otherwise surrounding whitespace is trimmed and a "
+            + "case-insensitive substring match is applied to the flight event, weather, pilot name, model name, "
+            + "readable airfield name, and any associated battery name.";
     private Long pilotId;
     private Long modelId;
     private Long airfieldId;
     private Long batteryId;
+    @Schema(description = SEARCH_DESCRIPTION)
+    private String search;
     private LocalDate fromDate;
     private LocalDate toDate;
     @Schema(minimum = "0", defaultValue = "0")
@@ -58,6 +64,14 @@ public class FlightListParameters {
 
     public void setBatteryId(Long batteryId) {
         this.batteryId = batteryId;
+    }
+
+    public String getSearch() {
+        return search;
+    }
+
+    public void setSearch(String search) {
+        this.search = search;
     }
 
     public LocalDate getFromDate() {

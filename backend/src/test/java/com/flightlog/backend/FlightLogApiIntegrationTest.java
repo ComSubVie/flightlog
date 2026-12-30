@@ -2577,8 +2577,8 @@ class FlightLogApiIntegrationTest {
                 .andReturn().getResponse().getContentAsString();
         List<Map<String, Object>> parameters = JsonPath.read(openApi, "$.paths['/api/flights'].get.parameters");
 
-        assertEquals(Set.of("pilotId", "modelId", "airfieldId", "batteryId", "fromDate", "toDate", "page", "size",
-                        "sort", "order"),
+        assertEquals(Set.of("pilotId", "modelId", "airfieldId", "batteryId", "search", "fromDate", "toDate", "page",
+                        "size", "sort", "order"),
                 parameters.stream().map(parameter -> parameter.get("name")).collect(Collectors.toSet()));
         parameters.forEach(parameter -> {
             String name = (String) parameter.get("name");
@@ -2587,17 +2587,18 @@ class FlightLogApiIntegrationTest {
         });
         assertFalse(parameters.stream().anyMatch(parameter -> "filters".equals(parameter.get("name"))));
         assertFalse(parameters.stream().anyMatch(parameter -> Boolean.TRUE.equals(parameter.get("required"))));
-        assertEquals(Map.of(
-                        "pilotId", List.of("integer", "int64"),
-                        "modelId", List.of("integer", "int64"),
-                        "airfieldId", List.of("integer", "int64"),
-                        "batteryId", List.of("integer", "int64"),
-                        "fromDate", List.of("string", "date"),
-                        "toDate", List.of("string", "date"),
-                        "page", List.of("integer", "int32"),
-                        "size", List.of("integer", "int32"),
-                        "sort", java.util.Arrays.asList("string", null),
-                        "order", java.util.Arrays.asList("string", null)),
+        assertEquals(Map.ofEntries(
+                        Map.entry("pilotId", List.of("integer", "int64")),
+                        Map.entry("modelId", List.of("integer", "int64")),
+                        Map.entry("airfieldId", List.of("integer", "int64")),
+                        Map.entry("batteryId", List.of("integer", "int64")),
+                        Map.entry("search", java.util.Arrays.asList("string", null)),
+                        Map.entry("fromDate", List.of("string", "date")),
+                        Map.entry("toDate", List.of("string", "date")),
+                        Map.entry("page", List.of("integer", "int32")),
+                        Map.entry("size", List.of("integer", "int32")),
+                        Map.entry("sort", java.util.Arrays.asList("string", null)),
+                        Map.entry("order", java.util.Arrays.asList("string", null))),
                 parameters.stream().collect(Collectors.toMap(
                         parameter -> (String) parameter.get("name"),
                         parameter -> {

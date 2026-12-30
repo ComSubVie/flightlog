@@ -66,15 +66,29 @@
     <div v-if="!batteryHealthMode" ref="tableShell" class="table-shell">
       <div class="table-toolbar" :class="{ 'models-register-toolbar': kind === 'models' }">
         <span class="table-toolbar-title">{{ pageData.totalElements }} RECORDS</span>
-        <div v-if="kind === 'flights'" class="filter-row" role="search" aria-label="Filter flights">
+        <form v-if="kind === 'flights'" class="filter-row" role="search" aria-label="Filter flights"
+          @submit.prevent="applyFilters">
           <select v-model="filters.pilotId" class="filter-select" aria-label="Filter by pilot"><option value="">All pilots</option><option v-for="pilot in pilots" :key="pilot.id" :value="String(pilot.id)">{{ pilot.name }}</option></select>
           <select v-model="filters.modelId" class="filter-select" aria-label="Filter by model"><option value="">All models</option><option v-for="model in models" :key="model.id" :value="String(model.id)">{{ model.name }}</option></select>
           <select v-model="filters.airfieldId" class="filter-select" aria-label="Filter by airfield"><option value="">All airfields</option><option v-for="field in airfields" :key="field.id" :value="String(field.id)">{{ field.name }}</option></select>
           <select v-model="filters.batteryId" class="filter-select" aria-label="Filter by battery"><option value="">All batteries</option><option v-for="battery in batteries" :key="battery.id" :value="String(battery.id)">{{ battery.name }}</option></select>
           <input v-model="filters.fromDate" class="filter-input" type="date" aria-label="Takeoff on or after" />
           <input v-model="filters.toDate" class="filter-input" type="date" aria-label="Takeoff on or before" />
-          <button class="button button-secondary filter-apply" type="button" @click="applyFilters"><SlidersHorizontal :size="14" /> Apply</button>
-        </div>
+          <input id="flight-search-input" v-model="searchInput" class="filter-input register-search-input" type="text" aria-label="Search flights" placeholder="Event, weather, pilot, model, airfield, or battery" />
+          <button class="button button-secondary filter-apply" type="submit"><SlidersHorizontal :size="14" /> Apply</button>
+        </form>
+        <form v-else-if="kind === 'pilots'" class="filter-row register-search" role="search"
+          aria-label="Search pilots" @submit.prevent="applyRegisterSearch">
+          <label class="register-search-label" for="pilot-search-input">Search pilots</label>
+          <input id="pilot-search-input" v-model="searchInput" class="filter-input register-search-input" type="text" placeholder="Name, registration, or description" />
+          <button class="button button-secondary filter-apply" type="submit"><SlidersHorizontal :size="14" /> Apply</button>
+        </form>
+        <form v-else-if="kind === 'airfields' && !airfieldMapView" class="filter-row register-search" role="search"
+          aria-label="Search airfields" @submit.prevent="applyRegisterSearch">
+          <label class="register-search-label" for="airfield-search-input">Search airfields</label>
+          <input id="airfield-search-input" v-model="searchInput" class="filter-input register-search-input" type="text" placeholder="Airfield name or MA-DB ID" />
+          <button class="button button-secondary filter-apply" type="submit"><SlidersHorizontal :size="14" /> Apply</button>
+        </form>
         <form v-else-if="kind === 'models'" class="filter-row model-filter-form" role="search"
           aria-label="Search and filter models" @submit.prevent="applyModelFilters">
           <div class="model-filter-field">
@@ -398,6 +412,8 @@ const modelFilters = reactive<Record<ModelFilterKey, string>>(emptyModelFilters(
 const activeModelFilters = ref<ModelFilterValues>({})
 const batterySearch = ref('')
 const batteryQuery = ref('')
+const searchInput = ref('')
+const activeSearch = ref('')
 const sortKey = ref<'' | SortKey>('')
 const sortOrder = ref<'asc' | 'desc'>('desc')
 let listGeneration = 0
@@ -409,6 +425,9 @@ const emptyTitle = computed(() => {
   if (kind.value === 'batteries' && batteryQuery.value !== '') return 'No batteries match this search'
   if (kind.value === 'models' && Object.keys(activeModelFilters.value).length > 0) {
     return 'No models match this search'
+  }
+  if (activeSearch.value !== '' && ['pilots', 'airfields', 'flights'].includes(kind.value)) {
+    return `No ${resourceLabels[kind.value].plural.toLowerCase()} match this search`
   }
   return `No ${resourceLabels[kind.value].plural.toLowerCase()} yet`
 })
@@ -598,7 +617,8 @@ async function loadListForVisit(isCurrent: () => boolean): Promise<void> {
     if (!isCurrent()) return
     switch (kind.value) {
       case 'pilots': {
-        const result = await flightlogApi.pilots.list(page.value, 20, sortRouteQuery())
+        const result = await flightlogApi.pilots.list(page.value, 20,
+          { ...searchRouteQuery(), ...sortRouteQuery() })
         if (!isCurrent()) return
         rows.value = mapRows(result.content)
         setPageMeta(result)
@@ -614,10 +634,10 @@ async function loadListForVisit(isCurrent: () => boolean): Promise<void> {
         break
       }
       case 'airfields': {
-        const sortQuery = sortRouteQuery()
-        const result = sortKey.value === ''
+        const filterQuery = { ...searchRouteQuery(), ...sortRouteQuery() }
+        const result = Object.keys(filterQuery).length === 0
           ? await flightlogApi.airfields.list(page.value)
-          : await flightlogApi.airfields.list(page.value, 20, undefined, sortQuery)
+          : await flightlogApi.airfields.list(page.value, 20, undefined, filterQuery)
         if (!isCurrent()) return
         rows.value = mapRows(result.content)
         setPageMeta(result)
@@ -630,6 +650,7 @@ async function loadListForVisit(isCurrent: () => boolean): Promise<void> {
           airfieldId: filters.airfieldId ? Number(filters.airfieldId) : undefined,
           batteryId: filters.batteryId ? Number(filters.batteryId) : undefined,
           fromDate: filters.fromDate || undefined, toDate: filters.toDate || undefined, page: page.value,
+          ...searchRouteQuery(),
           ...flightSortQuery(),
         })
         if (!isCurrent()) return
@@ -655,7 +676,18 @@ async function loadListForVisit(isCurrent: () => boolean): Promise<void> {
   }
 }
 
+async function applyRegisterSearch(): Promise<void> {
+  activeSearch.value = searchInput.value.trim()
+  searchInput.value = activeSearch.value
+  page.value = 0
+  await saveFilters()
+  if (!viewActive) return
+  await load()
+}
+
 async function applyFilters(): Promise<void> {
+  activeSearch.value = searchInput.value.trim()
+  searchInput.value = activeSearch.value
   page.value = 0
   await saveFilters()
   if (!viewActive) return
@@ -724,15 +756,21 @@ async function saveFilters(): Promise<void> {
     pilotId: filters.pilotId || undefined, modelId: filters.modelId || undefined,
     airfieldId: filters.airfieldId || undefined, batteryId: filters.batteryId || undefined,
     fromDate: filters.fromDate || undefined, toDate: filters.toDate || undefined,
+    ...searchRouteQuery(),
     page: page.value || undefined,
     ...sortRouteQuery(),
   } : { page: page.value || undefined,
     ...(kind.value === 'models' ? modelFilterRouteQuery() : {}),
     ...(kind.value === 'batteries' && batteryQuery.value ? { name: batteryQuery.value } : {}),
+    ...searchRouteQuery(),
     ...(kind.value === 'airfields' && airfieldMapView.value ? { view: 'map' } : {}),
     ...sortRouteQuery() }
   await router.replace({ query })
   await nextTick()
+}
+
+function searchRouteQuery(): Record<string, string | undefined> {
+  return activeSearch.value === '' ? {} : { search: activeSearch.value }
 }
 
 function sortRouteQuery(): Record<string, string | undefined> {
@@ -923,6 +961,12 @@ onMounted(() => {
     batterySearch.value = restoredName
     batteryQuery.value = restoredName
   }
+  if (['pilots', 'airfields', 'flights'].includes(kind.value)
+    && typeof route.query.search === 'string' && route.query.search.trim() !== '') {
+    const restoredSearch = route.query.search.trim()
+    searchInput.value = restoredSearch
+    activeSearch.value = restoredSearch
+  }
   if (route.query.pilotId) filters.pilotId = String(route.query.pilotId)
   if (route.query.modelId) filters.modelId = String(route.query.modelId)
   if (route.query.airfieldId) filters.airfieldId = String(route.query.airfieldId)
@@ -974,6 +1018,9 @@ watch(() => route.query.view, (view) => {
 .cell-with-image { display: flex; align-items: center; gap: 10px; }
 .cell-with-image-text { display: grid; gap: 3px; }
 .battery-search-label { color: #405046; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.register-search { flex: 1 1 240px; }
+.register-search-label { color: #405046; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.register-search-input { flex: 1 1 180px; min-width: 0; }
 .battery-register-scroll { position: relative; }
 .models-register-scroll { position: relative; }
 .models-register-toolbar { flex-wrap: wrap; align-items: flex-start; }
@@ -987,7 +1034,7 @@ watch(() => route.query.view, (view) => {
 .health-score { display: block; color: #2b382f; font-family: 'DM Mono', monospace; font-size: 11px; font-variant-numeric: tabular-nums; text-align: right; }
 .health-trend { display: inline-grid; width: 16px; height: 16px; place-items: center; color: #536158; }
 .health-unknown { grid-column: 1 / -1; }
-@media (max-width: 780px) { .filter-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } .filter-select, .filter-input { min-width: 0; } .battery-search { grid-template-columns: 1fr; } .model-filter-form { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 780px) { .filter-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } .filter-select, .filter-input { min-width: 0; } .battery-search { grid-template-columns: 1fr; } .register-search { grid-template-columns: 1fr; } .model-filter-form { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .sort-controls { display: flex; flex-wrap: wrap; min-width: 0; align-items: center; gap: 8px 12px; }
 .sort-field { display: flex; min-width: 0; align-items: center; gap: 6px; }
 .sort-label { color: #405046; font-size: 11px; font-weight: 600; white-space: nowrap; }
