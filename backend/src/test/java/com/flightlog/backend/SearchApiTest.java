@@ -93,6 +93,9 @@ class SearchApiTest {
     private long modelNameFlightId;
     private long airfieldNameFlightId;
     private long batteryNameFlightId;
+    private long multiBatteryFlightId;
+    private long multiBatteryAlphaBatteryId;
+    private long multiBatteryBetaBatteryId;
     private long fallbackFlightId;
     private long parityPilotId;
     private long parityModelId;
@@ -177,6 +180,11 @@ class SearchApiTest {
         batteryNameFlightId = createFlight(flightPilotId, flightModelId, flightAirfieldId,
                 List.of(batteryNameFlightBatteryId), "Plain battery event", "Plain weather",
                 "2035-01-01T10:00:00Z", 60);
+        multiBatteryAlphaBatteryId = createBattery(flightPilotId, "Multibatteryalpha Pack");
+        multiBatteryBetaBatteryId = createBattery(flightPilotId, "Multibatterybeta Pack");
+        multiBatteryFlightId = createFlight(flightPilotId, flightModelId, flightAirfieldId,
+                List.of(multiBatteryAlphaBatteryId, multiBatteryBetaBatteryId), "Multi battery event",
+                "Plain weather", "2035-06-01T10:00:00Z", 60);
         long hiddenModelId = createModel(otherPilotId, "Hidden Flight Model");
         hiddenFlightId = createFlight(otherPilotId, hiddenModelId, hiddenPrivateFieldId, List.of(),
                 "Hiddenfieldflight", "Clear", "2036-01-01T10:00:00Z", 60);
@@ -303,6 +311,16 @@ class SearchApiTest {
                 "Shared Flight Pilot · Shared Aircraft Model", "Plain battery event");
         assertTrue(containsId(flightBattery.path("batteries"),
                 findBatteryIdByName(adminToken, "Flightbatterymarker Pack")), "flight battery marker battery result");
+        JsonNode multiBatteryAlpha = search(adminToken, "multibatteryalpha");
+        assertResult(multiBatteryAlpha.path("flights"), 0, multiBatteryFlightId,
+                "Shared Flight Pilot · Shared Aircraft Model", "Multi battery event");
+        assertResult(multiBatteryAlpha.path("batteries"), 0, multiBatteryAlphaBatteryId,
+                "Multibatteryalpha Pack", "Shared Flight Pilot · ACTIVE");
+        JsonNode multiBatteryBeta = search(adminToken, "multibatterybeta");
+        assertResult(multiBatteryBeta.path("flights"), 0, multiBatteryFlightId,
+                "Shared Flight Pilot · Shared Aircraft Model", "Multi battery event");
+        assertResult(multiBatteryBeta.path("batteries"), 0, multiBatteryBetaBatteryId,
+                "Multibatterybeta Pack", "Shared Flight Pilot · ACTIVE");
 
         JsonNode fallback = search(adminToken, "fallbacktoken");
         assertResult(fallback.path("flights"), 0, fallbackFlightId, "Shared Flight Pilot · Shared Aircraft Model",
@@ -538,6 +556,8 @@ class SearchApiTest {
     }
 
     private void assertResult(JsonNode group, int index, long id, String label, String context) {
+        assertTrue(group.isArray(), "result group array for " + label);
+        assertEquals(index + 1, group.size(), "result group size for " + label);
         assertEquals(id, group.get(index).path("id").longValue(), "result id for " + label);
         assertEquals(label, group.get(index).path("label").asText(), "result label for " + label);
         assertEquals(context, group.get(index).path("context").asText(), "result context for " + label);

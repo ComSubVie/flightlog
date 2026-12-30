@@ -188,7 +188,7 @@ watch(() => route.query.q, () => {
 .search-result-link { display: grid; gap: 3px; padding: 10px 12px; background: #fff; border: 1px solid #dfe4dc; border-radius: 4px; min-width: 0; }
 .search-result-link:hover { border-color: #bdc8be; }
 .search-result-label { color: #2f4637; font-size: 12px; font-weight: 700; overflow-wrap: anywhere; }
-.search-result-context { color: #7d8980; font-size: 11px; overflow-wrap: anywhere; }
+.search-result-context { color: #8b978d; font-size: 11px; overflow-wrap: anywhere; }
 @media (max-width: 680px) {
   .search-page-form { align-items: stretch; flex-direction: column; }
   .search-page-input { flex: 0 0 auto; width: 100%; box-sizing: border-box; }
