@@ -878,6 +878,7 @@ function buildLayoutRouter() {
           { path: 'airfields/:id', name: 'airfield-detail', component: DetailProbe },
           { path: 'flights', name: 'flights', component: StubPage('flights') },
           { path: 'flights/:id', name: 'flight-detail', component: DetailProbe },
+          { path: 'calendar', name: 'calendar', component: StubPage('calendar') },
           { path: 'batteries', name: 'batteries', component: StubPage('batteries') },
           { path: 'batteries/:id', name: 'battery-detail', component: DetailProbe },
           { path: 'statistics', name: 'statistics', component: StatisticsView },

@@ -64,8 +64,8 @@
           <RouterLink to="/login">Sign in</RouterLink>
         </div>
         <RouterView v-slot="{ Component, route }">
-          <!-- Statistics loads its filters from the route query, so a query change must keep the mounted view and its reference lists. -->
-          <component :is="Component" :key="route.name === 'statistics' ? route.path : route.fullPath" />
+          <!-- Statistics and Calendar load state from the route query, so a query change must keep the mounted view. -->
+          <component :is="Component" :key="route.name === 'statistics' || route.name === 'calendar' ? route.path : route.fullPath" />
         </RouterView>
       </main>
     </div>
@@ -77,6 +77,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import {
   BatteryCharging,
+  CalendarDays,
   ChartColumn,
   Download,
   LayoutDashboard,
@@ -100,13 +101,14 @@ const resourceLinks = [
   { name: 'models', label: 'Models', icon: Plane },
   { name: 'airfields', label: 'Airfields', icon: MapPinned },
   { name: 'flights', label: 'Flights', icon: Wrench },
+  { name: 'calendar', label: 'Calendar', icon: CalendarDays },
   { name: 'batteries', label: 'Batteries', icon: BatteryCharging },
   { name: 'statistics', label: 'Statistics', icon: ChartColumn },
 ]
 const labels: Record<string, string> = {
   dashboard: 'Overview', pilots: 'Pilots', 'pilot-detail': 'Pilot profile', models: 'Models',
   'model-detail': 'Model record', airfields: 'Airfields', 'airfield-detail': 'Airfield record',
-  flights: 'Flights', 'flight-detail': 'Flight record', batteries: 'Batteries',
+  flights: 'Flights', 'flight-detail': 'Flight record', calendar: 'Calendar', batteries: 'Batteries',
   'battery-detail': 'Battery record', statistics: 'Statistics', users: 'Users & access',
   'data-transfer': 'Data transfer',
 }

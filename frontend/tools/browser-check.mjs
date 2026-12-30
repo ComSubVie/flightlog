@@ -13392,6 +13392,819 @@ async function verifyStatisticsRole({
   await setBrowserViewport(cdp, 1280, 900, signal);
 }
 
+function sortedObject(object) {
+  return Object.fromEntries(
+    Object.entries(object).sort(([left], [right]) => left.localeCompare(right)),
+  );
+}
+
+function calendarUrlParts(href) {
+  if (!href) throw new Error("A required calendar link did not have an href.");
+  const url = new URL(href, FRONTEND_URL);
+  return { pathname: url.pathname, query: Object.fromEntries(url.searchParams) };
+}
+
+function calendarExpectedRows(role, fixture) {
+  const publicId = String(fixture.publicField.id);
+  const privateId = String(fixture.privateField.id);
+  return [
+    {
+      date: "2026-12-20",
+      airfield: fixture.publicField.name,
+      count: "1 flight",
+      duration: statisticsDuration(1200),
+      query: { fromDate: "2026-12-20", toDate: "2026-12-20", airfieldId: publicId },
+    },
+    {
+      date: "2026-12-05",
+      airfield: fixture.publicField.name,
+      count: "2 flights",
+      duration: statisticsDuration(5400),
+      query: { fromDate: "2026-12-05", toDate: "2026-12-05", airfieldId: publicId },
+    },
+    role === "ADMIN"
+      ? {
+          date: "2026-12-05",
+          airfield: fixture.privateField.name,
+          count: "1 flight",
+          duration: statisticsDuration(900),
+          query: { fromDate: "2026-12-05", toDate: "2026-12-05", airfieldId: privateId },
+        }
+      : {
+          date: "2026-12-05",
+          airfield: "Hidden airfield",
+          count: "1 flight",
+          duration: statisticsDuration(900),
+          query: { fromDate: "2026-12-05", toDate: "2026-12-05" },
+        },
+  ];
+}
+
+function assertCalendarRow(row, expected, label) {
+  if (
+    row.date !== expected.date
+    || row.airfield !== expected.airfield
+    || row.count !== expected.count
+    || row.duration !== expected.duration
+  ) {
+    throw new Error(
+      `${label} row did not match. Expected ${JSON.stringify(expected)}, got ${JSON.stringify(row)}.`,
+    );
+  }
+  const parts = calendarUrlParts(row.href);
+  if (parts.pathname !== "/flights") {
+    throw new Error(`${label} row link did not point to /flights: ${row.href}.`);
+  }
+  assertEqualJson(
+    sortedObject(parts.query),
+    sortedObject(expected.query),
+    `${label} row link query`,
+  );
+}
+
+function findCalendarRowIndexes(rows, expectedRows) {
+  const indexes = [];
+  let start = 0;
+  for (const expected of expectedRows) {
+    const index = rows.findIndex((row, rowIndex) => rowIndex >= start
+      && row.date === expected.date
+      && row.airfield === expected.airfield
+      && row.count === expected.count
+      && row.duration === expected.duration);
+    if (index === -1) return null;
+    indexes.push(index);
+    start = index + 1;
+  }
+  return indexes;
+}
+
+function hasCalendarRows(state, expectedRows) {
+  return findCalendarRowIndexes(state.rows, expectedRows) !== null;
+}
+
+async function captureCalendarEvidence(cdp, evidenceDir, name) {
+  if (!evidenceDir) return null;
+  const viewport = await browserEvaluate(
+    cdp,
+    "({ width: window.innerWidth, height: window.innerHeight })",
+  );
+  const filename = `${name}.png`;
+  const destination = path.resolve(evidenceDir, filename);
+  await mkdir(path.dirname(destination), { recursive: true });
+  const { data } = await cdp.send("Page.captureScreenshot", {
+    format: "png",
+    fromSurface: true,
+    captureBeyondViewport: false,
+  });
+  if (!data) throw new Error("Chrome did not return a calendar browser evidence screenshot.");
+  await writeFile(destination, Buffer.from(data, "base64"), { flag: "w" });
+  return { filename, viewport };
+}
+
+async function readCalendarPage(cdp) {
+  return browserEvaluate(
+    cdp,
+    `(() => {
+      const norm = (value) => (value ?? "").replace(/\\s+/g, " ").trim();
+      const rect = (element) => {
+        const box = element?.getBoundingClientRect();
+        return box
+          ? { left: box.left, top: box.top, right: box.right, bottom: box.bottom, width: box.width, height: box.height }
+          : null;
+      };
+      const cells = [...document.querySelectorAll('.calendar-grid [role="gridcell"]')].map((cell) => {
+        const link = cell.querySelector('a');
+        return {
+          date: cell.getAttribute('data-date'),
+          label: cell.getAttribute('aria-label'),
+          text: norm(cell.textContent),
+          href: link?.getAttribute('href') ?? null,
+          hasLink: Boolean(link),
+        };
+      });
+      const rows = [...document.querySelectorAll('.flying-day-row')].map((row) => {
+        const link = row.querySelector('a');
+        return {
+          text: norm(row.textContent),
+          date: norm(row.querySelector('.flying-day-date')?.textContent),
+          airfield: norm(row.querySelector('.flying-day-airfield')?.textContent),
+          count: norm(row.querySelector('.flying-day-count')?.textContent),
+          duration: norm(row.querySelector('.flying-day-duration')?.textContent),
+          href: link?.getAttribute('href') ?? null,
+        };
+      });
+      const controls = document.querySelector('.calendar-month-controls');
+      const grid = document.querySelector('.calendar-grid');
+      const maxRight = Math.max(
+        0,
+        ...[controls, grid, ...document.querySelectorAll('.flying-day-row')]
+          .filter(Boolean)
+          .map((element) => element.getBoundingClientRect().right),
+      );
+      return {
+        pathname: location.pathname,
+        search: location.search,
+        heading: norm(document.querySelector('.page-heading h1')?.textContent),
+        utcNote: norm(document.querySelector('.calendar-utc-note')?.textContent),
+        monthLabel: norm(document.querySelector('.calendar-month-label')?.textContent),
+        buttons: [...document.querySelectorAll('.calendar-month-controls button')].map((button) => ({
+          text: norm(button.textContent),
+          disabled: Boolean(button.disabled),
+        })),
+        weekdayHeadings: [...document.querySelectorAll('.calendar-grid thead th')]
+          .map((heading) => norm(heading.textContent)),
+        blankCount: document.querySelectorAll('.calendar-blank-cell').length,
+        cells,
+        rows,
+        loading: norm(document.querySelector('.calendar-loading')?.textContent),
+        empty: norm(document.querySelector('.calendar-empty')?.textContent),
+        error: norm(document.querySelector('.calendar-error')?.textContent),
+        retryButton: Boolean(
+          [...document.querySelectorAll('.calendar-error button')]
+            .find((button) => norm(button.textContent) === "Retry"),
+        ),
+        flyingDaysHeading: norm(document.querySelector('#flying-days-heading')?.textContent),
+        bodyText: document.body.innerText,
+        html: document.documentElement.outerHTML,
+        gridRect: rect(grid),
+        maxRight,
+        overflow: document.documentElement.scrollWidth > innerWidth + 1
+          || document.body.scrollWidth > innerWidth + 1,
+        viewport: { width: innerWidth, height: innerHeight },
+      };
+    })()`,
+  );
+}
+
+async function waitForCalendarState(cdp, predicate, signal, message, timeout = 15_000) {
+  const deadline = Date.now() + timeout;
+  let last = null;
+  while (Date.now() < deadline) {
+    checkAborted(signal);
+    last = await readCalendarPage(cdp);
+    if (predicate(last)) return last;
+    await delay(100, signal);
+  }
+  throw new Error(`${message} Last state: ${JSON.stringify(last).slice(0, 1600)}.`);
+}
+
+function assertCalendarReadyState(state, role, fixture, label) {
+  if (state.pathname !== "/calendar") {
+    throw new Error(`${label} was not on /calendar: ${JSON.stringify(state)}.`);
+  }
+  if (state.heading !== "Calendar" || state.utcNote !== "Dates use UTC.") {
+    throw new Error(`${label} heading or UTC note was wrong: ${JSON.stringify(state)}.`);
+  }
+  if (state.monthLabel !== "December 2026") {
+    throw new Error(`${label} month label was ${JSON.stringify(state.monthLabel)}.`);
+  }
+  assertEqualJson(state.buttons, [
+    { text: "Previous month", disabled: false },
+    { text: "Next month", disabled: false },
+    { text: "Today", disabled: false },
+  ], `${label} month controls`);
+  assertEqualJson(state.weekdayHeadings, [
+    "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
+  ], `${label} weekday headings`);
+  if (state.cells.length !== 31 || state.blankCount !== 4) {
+    throw new Error(`${label} month grid shape was wrong: ${JSON.stringify(state)}.`);
+  }
+  if (state.loading || state.error || state.empty || state.flyingDaysHeading !== "Flying days") {
+    throw new Error(`${label} did not show the loaded December state: ${JSON.stringify(state)}.`);
+  }
+  const cellByDate = new Map(state.cells.map((cell) => [cell.date, cell]));
+  for (const cell of state.cells) {
+    if (!cell.label) throw new Error(`${label} day cell ${cell.date} had no accessible name.`);
+  }
+  const day5 = cellByDate.get("2026-12-05");
+  const day20 = cellByDate.get("2026-12-20");
+  const day6 = cellByDate.get("2026-12-06");
+  if (
+    !day5 || day5.label !== "December 5, 2026: 3 flights, 1h 45m"
+    || !day20 || day20.label !== "December 20, 2026: 1 flight, 20m 00s"
+    || !day6 || day6.label !== "December 6, 2026: no flights" || day6.hasLink
+  ) {
+    throw new Error(`${label} day-cell accessible names or non-flight state were wrong: ${JSON.stringify({
+      day5, day20, day6,
+    })}.`);
+  }
+  const activeDates = state.cells.filter((cell) => cell.hasLink).map((cell) => cell.date);
+  for (const date of ["2026-12-05", "2026-12-20"]) {
+    if (!activeDates.includes(date)) {
+      throw new Error(`${label} active day links were missing ${date}: ${JSON.stringify(activeDates)}.`);
+    }
+  }
+  for (const cell of state.cells) {
+    if (cell.hasLink === cell.label.endsWith(": no flights")) {
+      throw new Error(`${label} day cell ${cell.date} link state did not match its label: ${JSON.stringify(cell)}.`);
+    }
+  }
+  const day5Parts = calendarUrlParts(day5.href);
+  if (day5Parts.pathname !== "/flights") {
+    throw new Error(`${label} active day link did not point to /flights: ${day5.href}.`);
+  }
+  assertEqualJson(day5Parts.query, { fromDate: "2026-12-05", toDate: "2026-12-05" },
+    `${label} day link query`);
+
+  const expectedRows = calendarExpectedRows(role, fixture);
+  const rowIndexes = findCalendarRowIndexes(state.rows, expectedRows);
+  if (rowIndexes === null) {
+    throw new Error(`${label} did not show the expected flying-day rows in API order: ${JSON.stringify(state.rows)}.`);
+  }
+  rowIndexes.forEach((rowIndex, index) => {
+    assertCalendarRow(state.rows[rowIndex], expectedRows[index], `${label} flying-day row ${index + 1}`);
+  });
+  const fixtureRows = rowIndexes.map((rowIndex) => state.rows[rowIndex]);
+
+  if (role === "ADMIN") {
+    if (state.bodyText.includes("Hidden airfield")) {
+      throw new Error(`${label} ADMIN page unexpectedly showed a hidden airfield row.`);
+    }
+    if (fixtureRows[2].airfield !== fixture.privateField.name) {
+      throw new Error(`${label} ADMIN private airfield row was missing its readable name.`);
+    }
+  } else {
+    for (const secret of [
+      fixture.privateField.name,
+      "12.987654",
+      "23.456789",
+      "/api/airfields/",
+    ]) {
+      if (state.bodyText.includes(secret) || state.html.includes(secret)) {
+        throw new Error(`${label} leaked hidden airfield detail ${JSON.stringify(secret)}.`);
+      }
+    }
+    if (fixtureRows[2].airfield !== "Hidden airfield") {
+      throw new Error(`${label} did not label the hidden group as Hidden airfield: ${JSON.stringify(fixtureRows[2])}.`);
+    }
+    for (const row of state.rows.filter((entry) => entry.airfield === "Hidden airfield")) {
+      const hiddenParts = calendarUrlParts(row.href);
+      if (hiddenParts.pathname !== "/flights" || Object.hasOwn(hiddenParts.query, "airfieldId")) {
+        throw new Error(`${label} hidden row link exposed an airfield filter: ${row.href}.`);
+      }
+    }
+    const hiddenParts = calendarUrlParts(fixtureRows[2].href);
+    assertEqualJson(sortedObject(hiddenParts.query), { fromDate: "2026-12-05", toDate: "2026-12-05" },
+      `${label} hidden row link query`);
+  }
+  if (state.overflow || (state.gridRect && (state.gridRect.left < -1 || state.gridRect.right > state.viewport.width + 1))) {
+    throw new Error(`${label} had page-level horizontal overflow: ${JSON.stringify(state)}.`);
+  }
+  if (state.maxRight > state.viewport.width + 1) {
+    throw new Error(`${label} calendar content overflowed horizontally: ${JSON.stringify(state)}.`);
+  }
+}
+
+async function readCalendarEvidenceViewport(cdp, expectedRows) {
+  return browserEvaluate(
+    cdp,
+    `(() => {
+      const norm = (value) => (value ?? "").replace(/\\s+/g, " ").trim();
+      const rect = (element) => {
+        const box = element?.getBoundingClientRect();
+        return box ? { left: box.left, top: box.top, right: box.right, bottom: box.bottom } : null;
+      };
+      const inside = (box) => Boolean(
+        box && box.top >= -1 && box.left >= -1
+          && box.bottom <= innerHeight + 1 && box.right <= innerWidth + 1,
+      );
+      const rowElements = [...document.querySelectorAll('.flying-day-row')];
+      const rowFor = (entry) => rowElements.find((row) => (
+        norm(row.querySelector('.flying-day-date')?.textContent) === entry.date
+        && norm(row.querySelector('.flying-day-airfield')?.textContent) === entry.airfield
+      ));
+      const day5 = [...document.querySelectorAll('.calendar-grid [role="gridcell"]')]
+        .find((cell) => cell.getAttribute('data-date') === '2026-12-05');
+      const boxes = {
+        heading: rect(document.querySelector('.page-heading h1')),
+        monthLabel: rect(document.querySelector('.calendar-month-label')),
+        day5: rect(day5),
+        rows: ${JSON.stringify(expectedRows)}.map((entry) => rect(rowFor(entry))),
+      };
+      return {
+        scrollY: window.scrollY,
+        viewport: { width: innerWidth, height: innerHeight },
+        inside: {
+          heading: inside(boxes.heading),
+          monthLabel: inside(boxes.monthLabel),
+          day5: inside(boxes.day5),
+          rows: boxes.rows.map(inside),
+        },
+        boxes,
+        overflow: document.documentElement.scrollWidth > innerWidth + 1
+          || document.body.scrollWidth > innerWidth + 1,
+      };
+    })()`,
+  );
+}
+
+function calendarEvidenceInside(visible, expectedRowCount) {
+  return visible.inside.heading
+    && visible.inside.monthLabel
+    && visible.inside.day5
+    && visible.inside.rows.length === expectedRowCount
+    && visible.inside.rows.every(Boolean);
+}
+
+async function assertCalendarEvidenceViewport(cdp, label, signal, role, fixture) {
+  const expectedRows = calendarExpectedRows(role, fixture)
+    .map((row) => ({ date: row.date, airfield: row.airfield }));
+  await waitForPageEntryAnimation(cdp, signal, label);
+  await browserEvaluate(cdp, "window.scrollTo(0, 0); true");
+  let visible = await readCalendarEvidenceViewport(cdp, expectedRows);
+  if (!calendarEvidenceInside(visible, expectedRows.length)) {
+    const boxes = [
+      visible.boxes.heading,
+      visible.boxes.monthLabel,
+      visible.boxes.day5,
+      ...visible.boxes.rows,
+    ].filter(Boolean);
+    const maxBottom = Math.max(...boxes.map((box) => box.bottom));
+    const maxRight = Math.max(...boxes.map((box) => box.right));
+    if (maxBottom > visible.viewport.height + 1 && maxRight <= visible.viewport.width + 1) {
+      const delta = Math.ceil(maxBottom - visible.viewport.height);
+      await browserEvaluate(cdp, `window.scrollBy(0, ${delta}); true`);
+      visible = await readCalendarEvidenceViewport(cdp, expectedRows);
+    }
+  }
+  if (visible.overflow || !calendarEvidenceInside(visible, expectedRows.length)) {
+    throw new Error(
+      `${label} did not show the month heading, day summary, and readable and hidden flying-day rows in one viewport: ${JSON.stringify(visible)}.`,
+    );
+  }
+}
+
+async function createCalendarFixture(setup) {
+  const nonce = randomBytes(6).toString("hex");
+  const login = await authenticatedRequest("/api/auth/login", {
+    method: "POST",
+    body: { username: setup.admin.username, password: setup.admin.password },
+  });
+  const token = login.token;
+  const createPilot = (label) => authenticatedRequest("/api/pilots", {
+    method: "POST",
+    token,
+    body: { name: `Calendar ${label} ${nonce}` },
+  });
+  const pilotA = await createPilot("Alpha Pilot");
+  const pilotB = await createPilot("Bravo Pilot");
+  const createModel = (pilot, label) => authenticatedRequest("/api/models", {
+    method: "POST",
+    token,
+    body: { pilotId: pilot.id, name: `Calendar ${label} ${nonce}`, status: "READY", type: "PLANE" },
+  });
+  const modelA = await createModel(pilotA, "Alpha Model");
+  const modelB = await createModel(pilotB, "Bravo Model");
+  const publicField = await authenticatedRequest("/api/airfields", {
+    method: "POST",
+    token,
+    body: {
+      name: `Calendar Public Field ${nonce}`,
+      latitude: 47.21,
+      longitude: 15.21,
+      visibility: "PUBLIC",
+    },
+  });
+  const privateField = await authenticatedRequest("/api/airfields", {
+    method: "POST",
+    token,
+    body: {
+      name: `Calendar Zulu Private Field ${nonce}`,
+      latitude: 12.987654,
+      longitude: 23.456789,
+      visibility: "PRIVATE",
+      ownerPilotId: pilotB.id,
+    },
+  });
+  const createFlight = ({ pilot, model, airfield, takeoffAt, durationSeconds }) =>
+    authenticatedRequest("/api/flights", {
+      method: "POST",
+      token,
+      body: {
+        pilotId: pilot.id,
+        modelId: model.id,
+        airfieldId: airfield.id,
+        batteryIds: [],
+        takeoffAt,
+        durationSeconds,
+        takeoffLandingCount: 1,
+      },
+    });
+  await createFlight({
+    pilot: pilotA, model: modelA, airfield: publicField,
+    takeoffAt: "2026-12-05T09:00:00Z", durationSeconds: 3600,
+  });
+  await createFlight({
+    pilot: pilotB, model: modelB, airfield: publicField,
+    takeoffAt: "2026-12-05T11:00:00Z", durationSeconds: 1800,
+  });
+  await createFlight({
+    pilot: pilotA, model: modelA, airfield: privateField,
+    takeoffAt: "2026-12-05T14:00:00Z", durationSeconds: 900,
+  });
+  await createFlight({
+    pilot: pilotB, model: modelB, airfield: publicField,
+    takeoffAt: "2026-12-20T10:00:00Z", durationSeconds: 1200,
+  });
+  const sanityFor = (fromDate) => authenticatedRequest(
+    `/api/flight-days?fromDate=${fromDate}&toDate=${fromDate}&size=100`,
+    { token },
+  );
+  const day5Sanity = await sanityFor("2026-12-05");
+  const day20Sanity = await sanityFor("2026-12-20");
+  const day5Rows = day5Sanity?.content ?? [];
+  const day20Rows = day20Sanity?.content ?? [];
+  const expectedDay5 = [
+    ["2026-12-05", publicField.name, 2, 5400],
+    ["2026-12-05", privateField.name, 1, 900],
+  ].map((row) => row.join("|")).join("|");
+  const expectedDay20 = ["2026-12-20", publicField.name, 1, 1200].join("|");
+  if (
+    day5Sanity?.totalElements !== 2
+    || day5Rows.length !== 2
+    || day5Rows
+      .map((row) => [row.date, row.airfieldName, row.flightCount, row.totalDurationSeconds].join("|"))
+      .join("|") !== expectedDay5
+    || day20Sanity?.totalElements !== 1
+    || day20Rows.length !== 1
+    || day20Rows
+      .map((row) => [row.date, row.airfieldName, row.flightCount, row.totalDurationSeconds].join("|"))
+      .join("|") !== expectedDay20
+  ) {
+    throw new Error(
+      `The synthetic calendar fixture did not produce the expected December 2026 groups: ${JSON.stringify({ day5Sanity, day20Sanity })}.`,
+    );
+  }
+  return { token, nonce, pilotA, pilotB, modelA, modelB, publicField, privateField };
+}
+
+async function verifyCalendarRole({
+  cdp,
+  browser,
+  issues,
+  signal,
+  role,
+  credentials,
+  fixture,
+  evidenceDir,
+}) {
+  const fail = (message) => {
+    throw new Error(message);
+  };
+  const expectedRows = calendarExpectedRows(role, fixture);
+  await signIn(cdp, FRONTEND_URL, credentials, signal);
+  await setBrowserViewport(cdp, 1280, 900, signal);
+  const scenarioStart = browser.apiEventSequence;
+  await visit(cdp, `${FRONTEND_URL}/calendar?month=2026-12`, signal);
+  let state = await waitForCalendarState(
+    cdp,
+    (current) => current.heading === "Calendar" && current.monthLabel === "December 2026"
+      && !current.loading && !current.error && current.cells.length === 31
+      && hasCalendarRows(current, expectedRows) && current.flyingDaysHeading === "Flying days",
+    signal,
+    `${role} calendar did not finish loading December 2026.`,
+  );
+  assertCalendarReadyState(state, role, fixture, `${role} calendar desktop`);
+
+  const initialCalendarResponses = browser.apiEvents.slice(scenarioStart).filter(
+    (event) => event.type === "response" && event.method === "GET"
+      && event.pathname === "/api/flight-days",
+  );
+  if (initialCalendarResponses.length !== 1) {
+    fail(`${role} calendar sent ${initialCalendarResponses.length} flight-day requests for the initial month.`);
+  }
+  assertEqualJson(
+    sortedObject(initialCalendarResponses[0].query ?? {}),
+    { fromDate: "2026-12-01", page: "0", size: "20", toDate: "2026-12-31" },
+    `${role} initial month request query`,
+  );
+
+  await assertCalendarEvidenceViewport(cdp, `${role} calendar desktop viewport`, signal, role, fixture);
+  if (role === "VIEWER") {
+    const capture = await captureCalendarEvidence(cdp, evidenceDir, "calendar-desktop");
+    if (evidenceDir && capture?.filename !== "calendar-desktop.png") {
+      fail(`The VIEWER desktop calendar screenshot was not calendar-desktop.png: ${JSON.stringify(capture)}.`);
+    }
+  }
+
+  const dayLinkStart = browser.apiEventSequence;
+  await click(cdp, '.calendar-grid [role="gridcell"][data-date="2026-12-05"] a');
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const params = new URLSearchParams(location.search);
+      const from = document.querySelector('input[aria-label="Takeoff on or after"]');
+      const to = document.querySelector('input[aria-label="Takeoff on or before"]');
+      return location.pathname === "/flights"
+        && params.get("fromDate") === "2026-12-05"
+        && params.get("toDate") === "2026-12-05"
+        && !params.has("airfieldId")
+        && Boolean(from && to)
+        && from.value === "2026-12-05"
+        && to.value === "2026-12-05"
+        && document.querySelectorAll(".data-table tbody tr").length === 3
+        && !document.querySelector(".workspace-content .async-state");
+    })()`,
+    signal,
+    `${role} calendar day link did not open the filtered flight register with three flights.`,
+  );
+  const flightRegisterQuery = await browserEvaluate(
+    cdp,
+    `Object.fromEntries(new URLSearchParams(location.search))`,
+  );
+  assertEqualJson(sortedObject(flightRegisterQuery), { fromDate: "2026-12-05", toDate: "2026-12-05" },
+    `${role} day link flight register query`);
+  const dayLinkResponse = await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET"
+      && event.pathname === "/api/flights" && event.status === 200
+      && event.startedAtSequence > dayLinkStart
+      && event.query?.fromDate === "2026-12-05" && event.query?.toDate === "2026-12-05"
+      && !Object.hasOwn(event.query ?? {}, "airfieldId"),
+    signal,
+    `${role} day link did not request the date-filtered flight register.`,
+  );
+  if (dayLinkResponse.status !== 200) fail(`${role} day link flight register request failed.`);
+
+  await visit(cdp, `${FRONTEND_URL}/calendar?month=2026-12`, signal);
+  state = await waitForCalendarState(
+    cdp,
+    (current) => current.heading === "Calendar" && current.monthLabel === "December 2026"
+      && !current.loading && hasCalendarRows(current, expectedRows),
+    signal,
+    `${role} calendar did not reload December 2026 for the flying-day link check.`,
+  );
+  const readableRowIndex = state.rows.findIndex((row) => row.date === "2026-12-05"
+    && row.airfield === fixture.publicField.name && row.count === "2 flights");
+  if (readableRowIndex < 0) {
+    fail(`${role} calendar did not find the readable 2026-12-05 flying-day row: ${JSON.stringify(state.rows)}.`);
+  }
+  await click(cdp, `.flying-day-row:nth-child(${readableRowIndex + 1}) .flying-day-link`);
+  const publicId = String(fixture.publicField.id);
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const params = new URLSearchParams(location.search);
+      const select = document.querySelector('select[aria-label="Filter by airfield"]');
+      return location.pathname === "/flights"
+        && params.get("fromDate") === "2026-12-05"
+        && params.get("toDate") === "2026-12-05"
+        && params.get("airfieldId") === ${JSON.stringify(publicId)}
+        && Boolean(select && select.value === ${JSON.stringify(publicId)})
+        && document.querySelectorAll(".data-table tbody tr").length === 2
+        && !document.querySelector(".workspace-content .async-state");
+    })()`,
+    signal,
+    `${role} readable flying-day row did not open the airfield-filtered flight register with two flights.`,
+  );
+
+  await visit(cdp, `${FRONTEND_URL}/calendar?month=2026-12`, signal);
+  await waitForCalendarState(
+    cdp,
+    (current) => current.heading === "Calendar" && current.monthLabel === "December 2026"
+      && !current.loading && hasCalendarRows(current, expectedRows),
+    signal,
+    `${role} calendar did not return to December 2026 before keyboard verification.`,
+  );
+  const previousFocus = await focusControlByKeyboard(
+    cdp,
+    (focus) => focus?.tagName === "BUTTON" && focus.text === "Previous month",
+    "Previous month calendar control",
+    signal,
+  );
+  const assertVisibleFocusOutline = async (label) => {
+    const outline = await browserEvaluate(
+      cdp,
+      `(() => {
+        const style = getComputedStyle(document.activeElement);
+        return { style: style.outlineStyle, width: Number.parseFloat(style.outlineWidth) };
+      })()`,
+    );
+    if (!outline || outline.style === "none" || !(outline.width >= 2)) {
+      fail(`${label} did not show a visible focus outline: ${JSON.stringify(outline)}.`);
+    }
+  };
+  await assertVisibleFocusOutline(`${role} Previous month`);
+  if (previousFocus.focus?.text !== "Previous month") {
+    fail(`${role} keyboard did not focus Previous month: ${JSON.stringify(previousFocus)}.`);
+  }
+  await pressBrowserKey(cdp, "Tab", 9);
+  let focus = await readBrowserFocus(cdp);
+  if (focus?.tagName !== "BUTTON" || focus.text !== "Next month") {
+    fail(`${role} Tab did not move from Previous month to Next month: ${JSON.stringify(focus)}.`);
+  }
+  await assertVisibleFocusOutline(`${role} Next month`);
+  await pressBrowserKey(cdp, "Tab", 9);
+  focus = await readBrowserFocus(cdp);
+  if (focus?.tagName !== "BUTTON" || focus.text !== "Today") {
+    fail(`${role} Tab did not move from Next month to Today: ${JSON.stringify(focus)}.`);
+  }
+  await assertVisibleFocusOutline(`${role} Today`);
+  await pressBrowserKey(cdp, "Tab", 9);
+  focus = await readBrowserFocus(cdp);
+  if (focus?.tagName !== "A" || focus.ariaLabel !== "December 5, 2026: 3 flights, 1h 45m") {
+    fail(`${role} Tab did not move from Today to the December 5 day link: ${JSON.stringify(focus)}.`);
+  }
+  await assertVisibleFocusOutline(`${role} December 5 day link`);
+
+  await focusControlByKeyboard(
+    cdp,
+    (current) => current?.tagName === "BUTTON" && current.text === "Previous month",
+    "Previous month calendar control",
+    signal,
+  );
+  const keyboardEmptyStart = browser.apiEventSequence;
+  await pressBrowserKey(cdp, "Enter", 13);
+  state = await waitForCalendarState(
+    cdp,
+    (current) => current.monthLabel === "November 2026"
+      && !current.loading && !current.error
+      && current.empty === "No flights in November 2026."
+      && current.cells.length === 30 && current.rows.length === 0,
+    signal,
+    `${role} keyboard activation of Previous month did not show the empty November 2026 month.`,
+  );
+  if (
+    new URLSearchParams(state.search).get("month") !== "2026-11"
+    || state.buttons.some((button) => button.disabled)
+    || state.cells.some((cell) => !cell.label.endsWith(": no flights") || cell.hasLink)
+  ) {
+    fail(`${role} empty month state was wrong: ${JSON.stringify(state)}.`);
+  }
+  const emptyResponse = await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET"
+      && event.pathname === "/api/flight-days" && event.status === 200
+      && event.startedAtSequence > keyboardEmptyStart
+      && event.query?.fromDate === "2026-11-01" && event.query?.toDate === "2026-11-30",
+    signal,
+    `${role} empty November month did not request the November flight-day bounds.`,
+  );
+  if (emptyResponse.status !== 200) fail(`${role} empty November request failed.`);
+
+  await clickText(cdp, "Next month", { selector: ".calendar-month-controls button", exact: true });
+  await waitForCalendarState(
+    cdp,
+    (current) => current.monthLabel === "December 2026" && !current.loading
+      && hasCalendarRows(current, expectedRows),
+    signal,
+    `${role} calendar did not return to December 2026 after the empty month.`,
+  );
+
+  const failure = {};
+  const removeListener = cdp.on("Fetch.requestPaused", (request) => {
+    const url = new URL(request.request.url);
+    if (url.pathname === "/api/flight-days"
+      && url.searchParams.get("fromDate") === "2027-01-01") {
+      failure.request = request;
+      return;
+    }
+    void cdp.send("Fetch.continueRequest", { requestId: request.requestId }).catch(() => {});
+  });
+  await cdp.send("Fetch.enable", {
+    patterns: [{ urlPattern: `${FRONTEND_URL}/api/flight-days*`, requestStage: "Request" }],
+  });
+  try {
+    const errorStart = browser.apiEventSequence;
+    await clickText(cdp, "Next month", { selector: ".calendar-month-controls button", exact: true });
+    const paused = await waitForFetchPause("/api/flight-days", failure, signal);
+    const body = Buffer.from(JSON.stringify({
+      timestamp: new Date().toISOString(),
+      status: 500,
+      error: "Internal Server Error",
+      message: "Synthetic calendar failure.",
+      fieldErrors: {},
+    })).toString("base64");
+    await cdp.send("Fetch.fulfillRequest", {
+      requestId: paused.requestId,
+      responseCode: 500,
+      responseHeaders: [{ name: "Content-Type", value: "application/json" }],
+      body,
+    });
+    state = await waitForCalendarState(
+      cdp,
+      (current) => current.monthLabel === "January 2027" && !current.loading
+        && current.error.includes("Synthetic calendar failure.")
+        && current.retryButton && current.buttons.every((button) => !button.disabled),
+      signal,
+      `${role} calendar failure did not show the server message and Retry with usable month controls.`,
+    );
+    if (new URLSearchParams(state.search).get("month") !== "2027-01") {
+      fail(`${role} failed month navigation did not save month=2027-01.`);
+    }
+    const failedResponse = await waitForApiEvent(
+      browser,
+      (event) => event.type === "response" && event.method === "GET"
+        && event.pathname === "/api/flight-days" && event.status === 500
+        && event.startedAtSequence > errorStart,
+      signal,
+      `${role} synthetic calendar failure response was not observed.`,
+    );
+    if (failedResponse.status !== 500) fail(`${role} calendar failure status changed.`);
+    let removedExpectedIssues = 0;
+    for (let index = issues.length - 1; index >= 0; index -= 1) {
+      if (issues[index] === "500 /api/flight-days") {
+        issues.splice(index, 1);
+        removedExpectedIssues += 1;
+      }
+    }
+    if (removedExpectedIssues < 1) {
+      fail(`${role} synthetic calendar failure did not record the expected 500 response.`);
+    }
+  } finally {
+    removeListener();
+    await cdp.send("Fetch.disable").catch(() => {});
+  }
+  await clickText(cdp, "Retry", { selector: ".calendar-error button", exact: true });
+  state = await waitForCalendarState(
+    cdp,
+    (current) => current.monthLabel === "January 2027" && !current.loading
+      && !current.error && current.empty === "No flights in January 2027."
+      && current.rows.length === 0,
+    signal,
+    `${role} calendar Retry did not reload the active January 2027 month.`,
+  );
+  await clickText(cdp, "Previous month", { selector: ".calendar-month-controls button", exact: true });
+  await waitForCalendarState(
+    cdp,
+    (current) => current.monthLabel === "December 2026" && !current.loading
+      && hasCalendarRows(current, expectedRows),
+    signal,
+    `${role} calendar did not return to December 2026 after Retry.`,
+  );
+
+  const mutationRequests = browser.apiEvents
+    .slice(scenarioStart)
+    .filter((event) => event.type === "request"
+      && ["POST", "PUT", "PATCH", "DELETE"].includes(event.method)
+      && event.pathname.startsWith("/api/"));
+  if (mutationRequests.length > 0) {
+    fail(`${role} calendar page sent a mutation request: ${JSON.stringify(mutationRequests)}.`);
+  }
+
+  await setBrowserViewport(cdp, 390, 844, signal);
+  await visit(cdp, `${FRONTEND_URL}/calendar?month=2026-12`, signal);
+  state = await waitForCalendarState(
+    cdp,
+    (current) => current.heading === "Calendar" && current.monthLabel === "December 2026"
+      && !current.loading && current.cells.length === 31
+      && hasCalendarRows(current, expectedRows)
+      && current.viewport.width === 390 && current.viewport.height === 844
+      && !current.overflow,
+    signal,
+    `${role} calendar did not reach a settled 390x844 layout without horizontal overflow.`,
+  );
+  assertCalendarReadyState(state, role, fixture, `${role} calendar narrow`);
+  await assertCalendarEvidenceViewport(cdp, `${role} calendar narrow viewport`, signal, role, fixture);
+  if (role === "VIEWER") {
+    const capture = await captureCalendarEvidence(cdp, evidenceDir, "calendar-narrow");
+    if (evidenceDir && capture?.filename !== "calendar-narrow.png") {
+      fail(`The VIEWER narrow calendar screenshot was not calendar-narrow.png: ${JSON.stringify(capture)}.`);
+    }
+  }
+  await setBrowserViewport(cdp, 1280, 900, signal);
+}
+
 async function readStatisticsDashboard(cdp) {
   return browserEvaluate(
     cdp,
@@ -44696,6 +45509,21 @@ async function runRealScenarios(
     if (!statisticsFixture) throw new Error("Missing synthetic statistics fixture.");
     await verifyStatisticsDashboard({
       cdp, browser, signal, role: "VIEWER", credentials: setup.viewer, fixture: statisticsFixture, evidenceDir,
+    });
+  });
+
+  let calendarFixture = null;
+  await scenario("ADMIN", "calendar-admin", async () => {
+    calendarFixture = await createCalendarFixture(setup);
+    await verifyCalendarRole({
+      cdp, browser, issues, signal, role: "ADMIN", credentials: setup.admin, fixture: calendarFixture, evidenceDir,
+    });
+  });
+  await scenario("VIEWER", "calendar-viewer", async () => {
+    if (!calendarFixture) throw new Error("Missing synthetic calendar fixture.");
+    await verifyCalendarRole({
+      cdp, browser, issues, signal, role: "VIEWER", credentials: setup.viewer, fixture: calendarFixture,
+      evidenceDir,
     });
   });
 

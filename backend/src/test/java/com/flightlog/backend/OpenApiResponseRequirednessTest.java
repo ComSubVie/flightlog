@@ -28,7 +28,7 @@ import org.springframework.test.web.servlet.MockMvc;
 @AutoConfigureMockMvc
 class OpenApiResponseRequirednessTest {
     private static final Set<String> FLIGHT_SUMMARY_SCHEMAS = Set.of("PilotResponse", "ModelResponse",
-            "FlightStatisticsAirfieldRankingResponse", "FlightStatisticsBatteryResponse",
+            "FlightDayResponse", "FlightStatisticsAirfieldRankingResponse", "FlightStatisticsBatteryResponse",
             "FlightStatisticsMonthResponse", "FlightStatisticsPeriodResponse", "FlightStatisticsRankingResponse",
             "FlightStatisticsSummaryResponse", "FlightStatisticsYearResponse");
 
