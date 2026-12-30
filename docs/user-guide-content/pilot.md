@@ -58,7 +58,7 @@ The shared **Takeoffs and landings** count is a positive integer that starts at 
 
 In the Add Flight form, **Copy last flight** fills the form from the latest flight for the selected pilot. On a flight you may manage, **Copy flight** opens a prefilled Add Flight form from that flight. Review the draft and select **Save flight** to save the new flight.
 
-On a flight record, the **Attachments** section lists its photos, videos, and telemetry files, and every authenticated role can use **Download** or **Show** to review them. If you manage the flight's actual pilot, use **Choose file**, **Kind**, and **Upload attachment** to add a file, or **Delete attachment** and the confirmation to remove one. Files can be up to 64 MiB: **Photo** accepts JPEG or PNG, **Video** accepts MP4 or WebM, and **Telemetry** accepts text, CSV, JSON, GPX XML, ZIP, or octet-stream.
+On a flight record, the **Attachments** section lists its photos, videos, and telemetry files, and every authenticated role can use **Download** to save a file, while photos show a thumbnail preview. If you manage the flight's actual pilot, use **Choose file**, **Kind**, and **Upload attachment** to add a file, or **Delete attachment** and the confirmation to remove one. Files can be up to 64 MiB: **Photo** accepts JPEG or PNG, **Video** accepts MP4 or WebM, and **Telemetry** accepts text, CSV, JSON, GPX XML, ZIP, or octet-stream.
 
 {{capture:pilot-flight-create-form|PILOT Flights workspace with the real flight form, selected synthetic records, and default takeoff and landing count of one.}}
 
@@ -86,7 +86,7 @@ In the model's **Comments** panel, enter a note and select **Add comment**. The 
 
 Expand **Notes & audit** for the maintenance entry, enter a maintenance note, and select **Add**. Confirm the note appears in the refreshed history.
 
-Expand a maintenance entry to view its **Attachments**. Use **Download** or **Show** to review a file; if you manage a pilot associated with the model, use **Choose file**, **Kind**, and **Upload attachment** or **Delete attachment** with confirmation to manage files. The same attachment kinds and 64 MiB limit apply.
+Expand a maintenance entry to view its **Attachments**. Use **Download** to save a file; photos show a thumbnail preview. If you manage a pilot associated with the model, use **Choose file**, **Kind**, and **Upload attachment** or **Delete attachment** with confirmation to manage files. The same attachment kinds and 64 MiB limit apply.
 
 {{capture:pilot-maintenance-note-form|PILOT maintenance history workspace with the real maintenance-note form and synthetic note before submission.}}
 

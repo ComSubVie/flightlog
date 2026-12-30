@@ -259,7 +259,11 @@ class AttachmentApiTest {
                 "/api/{entityType}/{entityId}/attachments/{id}", "flights", otherFlightId, attachmentId), admin)), 404);
         assertStandardError(mockMvc.perform(authenticated(delete(
                 "/api/{entityType}/{entityId}/attachments/{id}", "flights", otherFlightId, attachmentId), admin)), 404);
+        assertStandardError(mockMvc.perform(authenticated(delete(
+                "/api/{entityType}/{entityId}/attachments/{id}", "flights", Long.MAX_VALUE, attachmentId), admin)), 404);
         assertStandardError(mockMvc.perform(authenticated(get(
+                "/api/{entityType}/{entityId}/attachments/{id}", "flights", flightId, Long.MAX_VALUE), admin)), 404);
+        assertStandardError(mockMvc.perform(authenticated(delete(
                 "/api/{entityType}/{entityId}/attachments/{id}", "flights", flightId, Long.MAX_VALUE), admin)), 404);
 
         for (String invalidType : List.of("pilots", "models", "airfields", "batteries", "invalid")) {

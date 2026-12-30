@@ -88,7 +88,7 @@ You need an existing pilot, a model associated with that pilot, an airfield, and
 
 In the Add Flight form, **Copy last flight** fills the form from the latest flight for the selected pilot. On a flight record, **Copy flight** opens a prefilled Add Flight form from that flight. Review the draft and select **Save flight** to save the new flight.
 
-On a flight record, the **Attachments** section lists the flight's photos, videos, and telemetry files. Use **Download** or **Show** to review a file. An ADMIN or a PILOT who manages the flight's actual pilot can use **Choose file**, **Kind**, and **Upload attachment** to add a file, or **Delete attachment** and the confirmation to remove one. Files can be up to 64 MiB: **Photo** accepts JPEG or PNG, **Video** accepts MP4 or WebM, and **Telemetry** accepts text, CSV, JSON, GPX XML, ZIP, or octet-stream.
+On a flight record, the **Attachments** section lists the flight's photos, videos, and telemetry files. Use **Download** to save a file; photos show a thumbnail preview. An ADMIN or a PILOT who manages the flight's actual pilot can use **Choose file**, **Kind**, and **Upload attachment** to add a file, or **Delete attachment** and the confirmation to remove one. Files can be up to 64 MiB: **Photo** accepts JPEG or PNG, **Video** accepts MP4 or WebM, and **Telemetry** accepts text, CSV, JSON, GPX XML, ZIP, or octet-stream.
 
 {{capture:admin-flight-create-form|ADMIN Flights workspace with the Add Flight form open and synthetic pilot, model, airfield, count, and event visible before saving.}}
 
@@ -110,7 +110,7 @@ Open a saved model record. An ADMIN can record maintenance and add a comment to 
 2. Enter the service date and choose whether this is a test entry, then select **Record maintenance**. Confirm the new entry appears in the refreshed maintenance history.
 3. In **Comments**, enter a note and select **Add comment**. Confirm the saved comment appears in the activity list after refresh.
 
-Expand a maintenance entry in **Maintenance history** to view its **Attachments**. Use **Download** or **Show** to review a file, and as ADMIN use **Choose file**, **Kind**, and **Upload attachment** or **Delete attachment** with confirmation to manage files. The same attachment kinds and 64 MiB limit apply.
+Expand a maintenance entry in **Maintenance history** to view its **Attachments**. Use **Download** to save a file; photos show a thumbnail preview. As ADMIN, use **Choose file**, **Kind**, and **Upload attachment** or **Delete attachment** with confirmation to manage files. The same attachment kinds and 64 MiB limit apply.
 
 {{capture:admin-maintenance-form|ADMIN model record context with the maintenance form open and synthetic service date visible before recording.}}
 
