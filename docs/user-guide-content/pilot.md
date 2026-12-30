@@ -58,6 +58,8 @@ The shared **Takeoffs and landings** count is a positive integer that starts at 
 
 In the Add Flight form, **Copy last flight** fills the form from the latest flight for the selected pilot. On a flight you may manage, **Copy flight** opens a prefilled Add Flight form from that flight. Review the draft and select **Save flight** to save the new flight.
 
+On a flight record, the **Attachments** section lists its photos, videos, and telemetry files, and every authenticated role can use **Download** or **Show** to review them. If you manage the flight's actual pilot, use **Choose file**, **Kind**, and **Upload attachment** to add a file, or **Delete attachment** and the confirmation to remove one. Files can be up to 64 MiB: **Photo** accepts JPEG or PNG, **Video** accepts MP4 or WebM, and **Telemetry** accepts text, CSV, JSON, GPX XML, ZIP, or octet-stream.
+
 {{capture:pilot-flight-create-form|PILOT Flights workspace with the real flight form, selected synthetic records, and default takeoff and landing count of one.}}
 
 {{capture:pilot-flights-register-desktop|PILOT Flights workspace showing Mara Feldner's saved flight with the DJI Mini 4 Pro Drone.}}
@@ -84,6 +86,8 @@ In the model's **Comments** panel, enter a note and select **Add comment**. The 
 
 Expand **Notes & audit** for the maintenance entry, enter a maintenance note, and select **Add**. Confirm the note appears in the refreshed history.
 
+Expand a maintenance entry to view its **Attachments**. Use **Download** or **Show** to review a file; if you manage a pilot associated with the model, use **Choose file**, **Kind**, and **Upload attachment** or **Delete attachment** with confirmation to manage files. The same attachment kinds and 64 MiB limit apply.
+
 {{capture:pilot-maintenance-note-form|PILOT maintenance history workspace with the real maintenance-note form and synthetic note before submission.}}
 
 {{capture:pilot-maintenance-record-desktop|PILOT model workspace showing the saved maintenance entry, its note, and persisted synthetic comment.}}
@@ -104,9 +108,9 @@ Open **Data transfer** under Administration in the sidebar. Choose **CSV** or **
 
 {{capture:pilot-flight-export-controls|PILOT Data transfer workspace showing the selected export format before download.}}
 
-CSV/XLSX exports include the count: CSV stores the shared takeoff/landing count as decimal integer text and XLSX as a numeric cell. Older 14-column flight histories and empty count cells default to `1` on import. A count-only difference is an update. Use stable keys to identify records; names are display context only. Exports do not include account credentials.
+CSV/XLSX exports include the count: CSV stores the shared takeoff/landing count as decimal integer text and XLSX as a numeric cell. Older 14-column flight histories and empty count cells default to `1` on import. A count-only difference is an update. Use stable keys to identify records; names are display context only. Exports do not include account credentials or attachments.
 
-The **Battery transfers** section on the same page exports every battery and charge. Choose **SQLite** (the default), **JSON**, **CSV**, or **XLSX**; **Include UTF-8 BOM** appears only for CSV and starts off. Select **Export batteries** to download all batteries, including retired batteries, and their complete charge histories without filters or pagination. CSV and XLSX flatten the data into 19 ordered columns, use blank cells for unknown values, and protect formula-like text safely; JSON and SQLite keep the complete structured data. Downloads report pending, saved, and error states and fail instead of truncating above their limits.
+The **Battery transfers** section on the same page exports every battery and charge. Choose **SQLite** (the default), **JSON**, **CSV**, or **XLSX**; **Include UTF-8 BOM** appears only for CSV and starts off. Select **Export batteries** to download all batteries, including retired batteries, and their complete charge histories without filters or pagination. CSV and XLSX flatten the data into 19 ordered columns, use blank cells for unknown values, and protect formula-like text safely; JSON and SQLite keep the complete structured data. Downloads report pending, saved, and error states and fail instead of truncating above their limits. Battery transfer files do not include attachments.
 
 ## Import battery data
 
@@ -118,6 +122,6 @@ You may choose a per-battery override in the **Current pilots** column of a prev
 
 Flight transfers follow daily recording and maintenance tasks. On **Data transfer** under Administration, select **Import flights**. **Merge** is selected by default; it upserts matching flight keys and retains records absent from the file. The flight history file input shows a visible control surface and a separate file-selection button. **Replace scoped history** requires selecting one or more writable pilots and optional inclusive UTC dates, reviewing the exact scope and removal warning, then separately confirming replacement. **Cancel** dismisses the preview without an import request.
 
-You may select only pilots you currently manage and must currently manage every affected old and new actual pilot. Incoming rows and existing matched flights must both fit the selected pilot/date scope; a header-only Replace clears only that scope. Preview is read-only, reports exact create, update, matching-no-op, and removal counts, and commit rechecks permissions and state atomically. The same-model overlap rules apply to imported flights as well as UI-created or corrected flights; both Merge and Replace return `409` without partial changes for an overlap. A Replace does not conflict with flights it removes. Matching IDs and linked histories are retained; removed flight targets remain typed in JSON backups. Flight-only import never changes cycles or other resources. A successful import shows the server counts and returns focus to **Import flights** on **Data transfer**.
+You may select only pilots you currently manage and must currently manage every affected old and new actual pilot. Incoming rows and existing matched flights must both fit the selected pilot/date scope; a header-only Replace clears only that scope. Preview is read-only, reports exact create, update, matching-no-op, and removal counts, and commit rechecks permissions and state atomically. The same-model overlap rules apply to imported flights as well as UI-created or corrected flights; both Merge and Replace return `409` without partial changes for an overlap. A Replace does not conflict with flights it removes. Matching IDs and linked histories are retained; removed flight targets remain typed in JSON backups. Flight-only import never changes cycles or other resources. Flight import never creates attachments; Merge leaves existing attachments unchanged, and Replace removes attachments for removed flights and keeps attachments for kept flights. A successful import shows the server counts and returns focus to **Import flights** on **Data transfer**.
 
 {{capture:pilot-flight-import-desktop|PILOT Data transfer workspace showing exact counts, two currently managed pilots, inclusive UTC dates, and a separate confirmation for a synthetic scoped replacement preview.}}

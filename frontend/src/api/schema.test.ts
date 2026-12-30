@@ -2796,4 +2796,113 @@ describe('generated response contract types', () => {
     }
   })
 
+
+  it('documents attachment operations, target types, pagination, and the generated response schema', () => {
+    type AttachmentList = paths['/api/{entityType}/{entityId}/attachments']['get']
+    type AttachmentUpload = paths['/api/{entityType}/{entityId}/attachments']['post']
+    type AttachmentDownload = paths['/api/{entityType}/{entityId}/attachments/{attachmentId}']['get']
+    type AttachmentDelete = paths['/api/{entityType}/{entityId}/attachments/{attachmentId}']['delete']
+    expectTypeOf<AttachmentList['parameters']['path']>()
+      .toEqualTypeOf<{ entityType: 'flights' | 'maintenance'; entityId: number }>()
+    expectTypeOf<AttachmentList['parameters']['query']>()
+      .toEqualTypeOf<{ page?: number; size?: number } | undefined>()
+    expectTypeOf<AttachmentList['responses'][200]['content']['application/json']>()
+      .toEqualTypeOf<Schemas['PageResponseAttachmentResponse']>()
+    expectTypeOf<keyof AttachmentList['responses']>().toEqualTypeOf<200 | 400 | 401 | 404>()
+    expectTypeOf<AttachmentUpload['parameters']['path']>()
+      .toEqualTypeOf<{ entityType: 'flights' | 'maintenance'; entityId: number }>()
+    expectTypeOf<AttachmentUpload['parameters']['query']>()
+      .toEqualTypeOf<{ kind: 'PHOTO' | 'VIDEO' | 'TELEMETRY' }>()
+    expectTypeOf<NonNullable<AttachmentUpload['requestBody']>['content']['multipart/form-data']>()
+      .toEqualTypeOf<{ file: string }>()
+    expectTypeOf<AttachmentUpload['responses'][201]['content']['application/json']>()
+      .toEqualTypeOf<Schemas['AttachmentResponse']>()
+    expectTypeOf<keyof AttachmentUpload['responses']>().toEqualTypeOf<201 | 400 | 401 | 403 | 404>()
+    expectTypeOf<AttachmentDownload['responses'][200]['content']['image/png']>().toEqualTypeOf<string>()
+    expectTypeOf<AttachmentDownload['responses'][200]['content']['application/octet-stream']>()
+      .toEqualTypeOf<string>()
+    expectTypeOf<keyof AttachmentDownload['responses']>().toEqualTypeOf<200 | 400 | 401 | 404>()
+    expectTypeOf<AttachmentDelete['responses'][204]['content']>().toEqualTypeOf<undefined>()
+    expectTypeOf<keyof AttachmentDelete['responses']>().toEqualTypeOf<204 | 400 | 401 | 403 | 404>()
+    expectTypeOf<Schemas['AttachmentResponse']['kind']>().toEqualTypeOf<'PHOTO' | 'VIDEO' | 'TELEMETRY'>()
+    expectTypeOf<Schemas['AttachmentResponse']['sizeBytes']>().toEqualTypeOf<number>()
+
+    const responseSchema = openApi.components.schemas.AttachmentResponse
+    expect(Object.keys(responseSchema.properties ?? {}).sort())
+      .toEqual(['contentType', 'contentUrl', 'filename', 'id', 'kind', 'sizeBytes'])
+    expect([...(responseSchema.required ?? [])].sort())
+      .toEqual(['contentType', 'contentUrl', 'filename', 'id', 'kind', 'sizeBytes'])
+    const validateAttachment = validateComponent('AttachmentResponse')
+    const validAttachment = {
+      id: 1,
+      kind: 'PHOTO',
+      filename: 'photo.png',
+      contentType: 'image/png',
+      sizeBytes: 1,
+      contentUrl: '/api/flights/1/attachments/1',
+    }
+    expect(validateAttachment(validAttachment)).toBe(true)
+    expect(validateAttachment({ ...validAttachment, kind: 'DOCUMENT' })).toBe(false)
+    expect(validateAttachment({ ...validAttachment, sizeBytes: 0 })).toBe(false)
+    expect(validateAttachment({ ...validAttachment, filename: '   ' })).toBe(false)
+    expect(validateAttachment({ ...validAttachment, contentUrl: null })).toBe(false)
+    const missingId = { ...validAttachment } as Partial<typeof validAttachment>
+    delete missingId.id
+    expect(validateAttachment(missingId)).toBe(false)
+
+    const list = openApi.paths['/api/{entityType}/{entityId}/attachments'].get
+    const upload = openApi.paths['/api/{entityType}/{entityId}/attachments'].post
+    const download = openApi.paths['/api/{entityType}/{entityId}/attachments/{attachmentId}'].get
+    const remove = openApi.paths['/api/{entityType}/{entityId}/attachments/{attachmentId}'].delete
+    for (const operation of [list, upload, download, remove]) {
+      const entityType = operation?.parameters.find((parameter) => parameter.name === 'entityType')
+      expect(entityType?.in).toBe('path')
+      expect(entityType?.required).toBe(true)
+      expect(entityType?.schema).toEqual({ type: 'string', enum: ['flights', 'maintenance'] })
+    }
+    expect(list?.parameters.find((parameter) => parameter.name === 'page')?.schema)
+      .toEqual({ type: 'integer', format: 'int32', default: 0, minimum: 0 })
+    expect(list?.parameters.find((parameter) => parameter.name === 'size')?.schema)
+      .toEqual({ type: 'integer', format: 'int32', default: 20, maximum: 100, minimum: 1 })
+    expect(upload?.parameters.find((parameter) => parameter.name === 'kind')?.required).toBe(true)
+    expect(upload?.parameters.find((parameter) => parameter.name === 'kind')?.schema)
+      .toEqual({ type: 'string', enum: ['PHOTO', 'VIDEO', 'TELEMETRY'] })
+    expect(list?.responses['200']?.content?.['application/json']?.schema)
+      .toEqual({ $ref: '#/components/schemas/PageResponseAttachmentResponse' })
+    expect(upload?.responses['201']?.content?.['application/json']?.schema)
+      .toEqual({ $ref: '#/components/schemas/AttachmentResponse' })
+    expect(download?.responses['200']?.content?.['image/png']?.schema)
+      .toEqual({ type: 'string', format: 'binary' })
+    expect(remove?.responses['204']?.content).toBeUndefined()
+    expect(Object.keys(list?.responses ?? {}).sort()).toEqual(['200', '400', '401', '404'])
+    expect(Object.keys(upload?.responses ?? {}).sort()).toEqual(['201', '400', '401', '403', '404'])
+    expect(Object.keys(download?.responses ?? {}).sort()).toEqual(['200', '400', '401', '404'])
+    expect(Object.keys(remove?.responses ?? {}).sort()).toEqual(['204', '400', '401', '403', '404'])
+
+    const tracked = readFileSync(path.resolve(process.cwd(), 'src/api/schema.d.ts'), 'utf8')
+    expect(tracked).toContain('AttachmentResponse: {')
+    expect(tracked).toContain('"/api/{entityType}/{entityId}/attachments"')
+    expect(tracked).toContain('"/api/{entityType}/{entityId}/attachments/{attachmentId}"')
+    expect(tracked).toContain('get: operations["listAttachments"]')
+    expect(tracked).toContain('post: operations["uploadAttachment"]')
+    expect(tracked).toContain('get: operations["downloadAttachment"]')
+    expect(tracked).toContain('delete: operations["deleteAttachment"]')
+    const declaredTypes = readFileSync(path.resolve(process.cwd(), 'src/api/types.ts'), 'utf8')
+    expect(declaredTypes).toContain('export type AttachmentResponse')
+    expect(declaredTypes).toContain('export type AttachmentKind')
+    const temporaryDirectory = mkdtempSync(path.join(os.tmpdir(), 'flightlog-attachment-schema-repeat-'))
+    try {
+      const output = path.join(temporaryDirectory, 'schema.d.ts')
+      execFileSync(process.execPath, [
+        'node_modules/openapi-typescript/bin/cli.js',
+        '../contracts/openapi.yaml',
+        '--default-non-nullable', 'false',
+        '-o', output,
+      ], { cwd: process.cwd(), stdio: 'pipe' })
+      expect(readFileSync(output, 'utf8')).toBe(tracked)
+    } finally {
+      rmSync(temporaryDirectory, { recursive: true, force: true })
+    }
+  })
+
 })

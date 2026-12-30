@@ -14,6 +14,10 @@ const mocks = vi.hoisted(() => ({
   listAirfields: vi.fn(),
   listComments: vi.fn(),
   listAudit: vi.fn(),
+  attachmentsList: vi.fn(),
+  attachmentsUpload: vi.fn(),
+  attachmentsRemove: vi.fn(),
+  attachmentsContent: vi.fn(),
   weatherSuggestion: vi.fn(),
   route: { meta: { resource: 'flights' }, params: { id: '10' }, query: { page: '2', pilotId: '5' } },
   role: 'PILOT',
@@ -38,6 +42,10 @@ vi.mock('../../services/flightlogApi', () => ({
     batteries: { list: vi.fn(), charges: vi.fn() },
     comments: { list: mocks.listComments, add: vi.fn() },
     audit: { list: mocks.listAudit },
+    attachments: {
+      list: mocks.attachmentsList, upload: mocks.attachmentsUpload,
+      remove: mocks.attachmentsRemove, content: mocks.attachmentsContent,
+    },
     users: { list: vi.fn() },
     weather: { suggestion: mocks.weatherSuggestion },
   },
@@ -117,6 +125,7 @@ beforeEach(() => {
   mocks.listModels.mockReset().mockResolvedValue(emptyPage)
   mocks.listAirfields.mockReset().mockResolvedValue(emptyPage)
   mocks.listComments.mockReset().mockResolvedValue(emptyPage)
+  mocks.attachmentsList.mockReset().mockResolvedValue(emptyPage)
   mocks.listAudit.mockReset().mockResolvedValue(pageOf([{
     id: 80, action: 'FLIGHT_CORRECTED', summary: 'Flight corrected',
     actorUsername: 'manager-user', createdAt: '2026-01-02T10:10:00Z',

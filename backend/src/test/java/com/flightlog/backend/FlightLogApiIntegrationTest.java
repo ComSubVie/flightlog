@@ -869,6 +869,9 @@ class FlightLogApiIntegrationTest {
                 "PUT /api/maintenance/{id}",
                 "GET /api/{entityType}/{entityId}/comments", "POST /api/{entityType}/{entityId}/comments",
                 "GET /api/{entityType}/{entityId}/audit",
+                "GET /api/{entityType}/{entityId}/attachments", "POST /api/{entityType}/{entityId}/attachments",
+                "GET /api/{entityType}/{entityId}/attachments/{attachmentId}",
+                "DELETE /api/{entityType}/{entityId}/attachments/{attachmentId}",
                 "GET /api/users", "PATCH /api/users/{id}/role", "PUT /api/users/{id}",
                 "DELETE /api/users/{id}",
                 "GET /api/battery-transfers/export",
@@ -892,6 +895,8 @@ class FlightLogApiIntegrationTest {
                 "GET /api/airfields/{id}/shares", "POST /api/airfields/{id}/shares",
                 "DELETE /api/airfields/{id}/shares/{pilotId}",
                 "POST /api/models/{modelId}/maintenance", "PUT /api/maintenance/{id}",
+                "POST /api/{entityType}/{entityId}/attachments",
+                "DELETE /api/{entityType}/{entityId}/attachments/{attachmentId}",
                 "GET /api/users", "PATCH /api/users/{id}/role", "PUT /api/users/{id}",
                 "DELETE /api/users/{id}",
                 "POST /api/battery-transfers/preview", "POST /api/battery-transfers/import",
@@ -934,6 +939,14 @@ class FlightLogApiIntegrationTest {
                         Set.of("200", "400", "401", "404")),
                 Map.entry("GET /api/{entityType}/{entityId}/audit",
                         Set.of("200", "400", "401", "404")),
+                Map.entry("GET /api/{entityType}/{entityId}/attachments",
+                        Set.of("200", "400", "401", "404")),
+                Map.entry("POST /api/{entityType}/{entityId}/attachments",
+                        Set.of("201", "400", "401", "403", "404")),
+                Map.entry("GET /api/{entityType}/{entityId}/attachments/{attachmentId}",
+                        Set.of("200", "400", "401", "404")),
+                Map.entry("DELETE /api/{entityType}/{entityId}/attachments/{attachmentId}",
+                        Set.of("204", "400", "401", "403", "404")),
                 Map.entry("GET /api/flights", Set.of("200", "400", "401")),
                 Map.entry("POST /api/flights", Set.of("201", "400", "401", "403", "404", "409")),
                 Map.entry("GET /api/flights/{id}", Set.of("200", "400", "401", "404")),
@@ -949,7 +962,8 @@ class FlightLogApiIntegrationTest {
         Set<String> discovered = new java.util.HashSet<>();
         for (String path : List.of(
                 "/api/airfields", "/api/airfields/{id}", "/api/{entityType}/{entityId}/comments",
-                "/api/{entityType}/{entityId}/audit", "/api/flights", "/api/flights/{id}",
+                "/api/{entityType}/{entityId}/audit", "/api/{entityType}/{entityId}/attachments",
+                "/api/{entityType}/{entityId}/attachments/{attachmentId}", "/api/flights", "/api/flights/{id}",
                 "/api/flight-transfers/export", "/api/flight-transfers/references",
                 "/api/flight-transfers/preview", "/api/flight-transfers/import")) {
             Map<String, Map<String, Object>> operations = paths.get(path);
@@ -963,6 +977,84 @@ class FlightLogApiIntegrationTest {
             assertOperationResponses(document, "$.paths['" + parts[1] + "']." + parts[0].toLowerCase(
                     java.util.Locale.ROOT), statuses);
         });
+    }
+
+    @Test
+    void attachmentOpenApiContractDocumentsExactResponseSchemaAndEntityTypes() throws Exception {
+        String document = mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        Map<String, Map<String, Object>> schemas = JsonPath.read(document, "$.components.schemas");
+        Map<String, Object> response = schemas.get("AttachmentResponse");
+        assertNotNull(response, "AttachmentResponse schema");
+        Map<?, ?> properties = (Map<?, ?>) response.get("properties");
+        Set<String> propertyNames = new java.util.HashSet<>();
+        properties.keySet().forEach(name -> propertyNames.add(String.valueOf(name)));
+        assertEquals(Set.of("id", "kind", "filename", "contentType", "sizeBytes", "contentUrl"), propertyNames,
+                "AttachmentResponse properties");
+        Object requiredValue = response.get("required");
+        assertTrue(requiredValue instanceof List<?>, "AttachmentResponse required must be an array");
+        List<?> required = (List<?>) requiredValue;
+        assertTrue(required.stream().allMatch(String.class::isInstance),
+                "AttachmentResponse required members must be strings");
+        assertEquals(propertyNames, required.stream().map(String.class::cast)
+                .collect(java.util.stream.Collectors.toSet()), "AttachmentResponse requires every property");
+
+        Map<?, ?> id = (Map<?, ?>) properties.get("id");
+        assertEquals("integer", id.get("type"));
+        assertEquals("int64", id.get("format"));
+        assertEquals("Stable attachment identifier.", id.get("description"));
+        Map<?, ?> kind = (Map<?, ?>) properties.get("kind");
+        assertEquals("string", kind.get("type"));
+        Object kindEnum = kind.get("enum");
+        assertTrue(kindEnum instanceof List<?>, "kind enum must be an array");
+        List<?> kindValues = (List<?>) kindEnum;
+        assertTrue(kindValues.stream().allMatch(String.class::isInstance), "kind enum members must be strings");
+        assertEquals(Set.of("PHOTO", "VIDEO", "TELEMETRY"), kindValues.stream().map(String.class::cast)
+                .collect(java.util.stream.Collectors.toSet()), "kind enum values");
+        assertEquals("Attachment kind: PHOTO, VIDEO, or TELEMETRY.", kind.get("description"));
+        Map<?, ?> filename = (Map<?, ?>) properties.get("filename");
+        assertEquals("string", filename.get("type"));
+        assertEquals(1, ((Number) filename.get("minLength")).intValue());
+        assertEquals("Stored filename with surrounding whitespace trimmed.", filename.get("description"));
+        Map<?, ?> contentType = (Map<?, ?>) properties.get("contentType");
+        assertEquals("string", contentType.get("type"));
+        assertEquals(1, ((Number) contentType.get("minLength")).intValue());
+        assertEquals("Normalized base media type of the stored attachment bytes.", contentType.get("description"));
+        Map<?, ?> sizeBytes = (Map<?, ?>) properties.get("sizeBytes");
+        assertEquals("integer", sizeBytes.get("type"));
+        assertEquals("int64", sizeBytes.get("format"));
+        assertEquals(1, ((Number) sizeBytes.get("minimum")).intValue(), "sizeBytes minimum");
+        assertEquals("Exact stored attachment byte length, at least 1.", sizeBytes.get("description"));
+        Map<?, ?> contentUrl = (Map<?, ?>) properties.get("contentUrl");
+        assertEquals("string", contentUrl.get("type"));
+        assertEquals("Authenticated download URL at /api/{entityType}/{entityId}/attachments/{id} using flights or "
+                + "maintenance as the entity type.", contentUrl.get("description"));
+
+        for (String route : List.of("GET /api/{entityType}/{entityId}/attachments",
+                "POST /api/{entityType}/{entityId}/attachments",
+                "GET /api/{entityType}/{entityId}/attachments/{attachmentId}",
+                "DELETE /api/{entityType}/{entityId}/attachments/{attachmentId}")) {
+            String[] parts = route.split(" ", 2);
+            List<Map<String, Object>> parameters = JsonPath.read(document,
+                    "$.paths['" + parts[1] + "']." + parts[0].toLowerCase(java.util.Locale.ROOT) + ".parameters");
+            List<Map<String, Object>> entityTypes = parameters.stream()
+                    .filter(parameter -> "entityType".equals(parameter.get("name"))).toList();
+            assertEquals(1, entityTypes.size(), route + " entityType parameter");
+            Map<?, ?> schema = (Map<?, ?>) entityTypes.get(0).get("schema");
+            assertEquals(Set.of("flights", "maintenance"), Set.copyOf((List<?>) schema.get("enum")),
+                    route + " entityType values");
+        }
+        for (String route : List.of("GET /api/{entityType}/{entityId}/comments",
+                "POST /api/{entityType}/{entityId}/comments", "GET /api/{entityType}/{entityId}/audit")) {
+            String[] parts = route.split(" ", 2);
+            List<Map<String, Object>> parameters = JsonPath.read(document,
+                    "$.paths['" + parts[1] + "']." + parts[0].toLowerCase(java.util.Locale.ROOT) + ".parameters");
+            Map<?, ?> schema = (Map<?, ?>) parameters.stream()
+                    .filter(parameter -> "entityType".equals(parameter.get("name"))).findFirst().orElseThrow()
+                    .get("schema");
+            assertEquals(Set.of("pilots", "models", "airfields", "flights", "batteries", "maintenance"),
+                    Set.copyOf((List<?>) schema.get("enum")), route + " entityType values");
+        }
     }
 
     @Test
@@ -1138,7 +1230,8 @@ class FlightLogApiIntegrationTest {
                 "/api/airfields/{id}/shares",
                 "/api/batteries", "/api/flights", "/api/batteries/{id}/charges",
                 "/api/models/{modelId}/maintenance", "/api/{entityType}/{entityId}/comments",
-                "/api/{entityType}/{entityId}/audit", "/api/flight-transfers/references");
+                "/api/{entityType}/{entityId}/audit", "/api/{entityType}/{entityId}/attachments",
+                "/api/flight-transfers/references");
         Set<String> discovered = new java.util.HashSet<>();
         paths.forEach((path, operations) -> operations.forEach((method, operation) -> {
             @SuppressWarnings("unchecked")
@@ -1165,8 +1258,14 @@ class FlightLogApiIntegrationTest {
                 if (name.equals("entityType")) {
                     assertEquals("path", parameter.get("in"));
                     assertEquals(true, parameter.get("required"));
-                    assertEquals(Set.of("pilots", "models", "airfields", "flights", "batteries", "maintenance"),
-                            Set.copyOf((List<?>) schema.get("enum")), path + " " + method);
+                    Set<String> expectedEntityTypes =
+                            path.equals("/api/{entityType}/{entityId}/attachments")
+                                    || path.equals("/api/{entityType}/{entityId}/attachments/{attachmentId}")
+                                    ? Set.of("flights", "maintenance")
+                                    : Set.of("pilots", "models", "airfields", "flights", "batteries",
+                                            "maintenance");
+                    assertEquals(expectedEntityTypes, Set.copyOf((List<?>) schema.get("enum")),
+                            path + " " + method);
                 }
             }
         }));

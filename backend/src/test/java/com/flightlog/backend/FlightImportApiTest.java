@@ -1710,6 +1710,52 @@ class FlightImportApiTest {
                 .andExpect(jsonPath("$.flights.noOp").value(noOp));
     }
 
+    @Test
+    void scopedReplaceRemovesRemovedFlightAttachmentsAndPreservesOtherAttachments() throws Exception {
+        String admin = login("import-admin", "StrongImportPassword123!");
+        ImportFixture fixture = fixture(admin);
+        Instant removedStart = Instant.parse("2036-04-03T10:00:00Z");
+        long removedFlight = createFlightAt(fixture.owner().token(), fixture, "removed with attachment",
+                removedStart.toString());
+        long keptFlight = createFlightAt(fixture.owner().token(), fixture, "kept outside scope",
+                "2036-04-04T10:00:00Z");
+        String maintenanceResponse = mockMvc.perform(authenticated(post("/api/models/{id}/maintenance",
+                        fixture.model()), fixture.owner().token())
+                        .content(json(Map.of("date", "2026-04-02", "testEntry", false))))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        long maintenanceId = ((Number) JsonPath.read(maintenanceResponse, "$.id")).longValue();
+        uploadAttachment(admin, "flights", removedFlight, "removed.txt");
+        uploadAttachment(admin, "flights", keptFlight, "kept.txt");
+        uploadAttachment(admin, "maintenance", maintenanceId, "maintenance.txt");
+        String pilotKey = key("pilots", fixture.pilot());
+        byte[] replacement = file("csv", List.of(rowAt(fixture, UUID.randomUUID().toString(),
+                "replacement after attachment removal", removedStart.toString(), false)));
+        String preview = previewScoped(admin, replacement, "csv", "replace", List.of(pilotKey),
+                "2036-04-03", "2036-04-03").andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        mockMvc.perform(scopedImportRequest(admin, replacement, "csv", "replace",
+                        JsonPath.read(preview, "$.previewToken"), List.of(pilotKey), "2036-04-03", "2036-04-03", true))
+                .andExpect(status().isOk());
+        assertEquals(0, jdbcTemplate.queryForObject("select count(*) from attachments where target_type = 'FLIGHT' "
+                + "and target_id = ?", Integer.class, removedFlight),
+                "scoped Replace removes attachments for removed flights");
+        assertEquals(1, jdbcTemplate.queryForObject("select count(*) from attachments where target_type = 'FLIGHT' "
+                + "and target_id = ?", Integer.class, keptFlight),
+                "scoped Replace preserves attachments for kept flights");
+        assertEquals(1, jdbcTemplate.queryForObject("select count(*) from attachments where target_type = "
+                + "'MAINTENANCE' and target_id = ?", Integer.class, maintenanceId),
+                "scoped Replace preserves maintenance attachments");
+    }
+
+    private void uploadAttachment(String token, String entityType, long entityId, String filename) throws Exception {
+        mockMvc.perform(multipart("/api/{entityType}/{entityId}/attachments", entityType, entityId)
+                        .param("kind", "TELEMETRY")
+                        .file(new MockMultipartFile("file", filename, "text/plain",
+                                "attachment bytes".getBytes(StandardCharsets.UTF_8)))
+                        .header("Authorization", bearer(token)))
+                .andExpect(status().isCreated());
+    }
+
     private void manage(String admin, long pilot, long user) throws Exception {
         mockMvc.perform(authenticated(post("/api/pilots/{id}/managers", pilot), admin)
                         .content(json(Map.of("userId", user)))).andExpect(status().isOk());

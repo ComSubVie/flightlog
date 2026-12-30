@@ -5,6 +5,8 @@ import type {
   AirfieldListSort,
   AirfieldRequest,
   AirfieldResponse,
+  AttachmentKind,
+  AttachmentResponse,
   AuditResponse,
   AuthResponse,
   BatteryHealthResponse,
@@ -69,6 +71,7 @@ type BatteryImportFormat = operations['previewBatteryImport']['parameters']['que
 type CommentEntityType = operations['comments']['parameters']['path']['entityType']
 type AddCommentEntityType = operations['addComment']['parameters']['path']['entityType']
 type AuditEntityType = operations['audit']['parameters']['path']['entityType']
+type AttachmentEntityType = operations['listAttachments']['parameters']['path']['entityType']
 
 export type BackupDocument = components['schemas']['BackupDocument']
 export type AirfieldShareResponse = components['schemas']['AirfieldShareResponse']
@@ -385,6 +388,23 @@ export const flightlogApi = {
       `/api/${type}/${id}/comments${pageQuery(page)}`),
     add: (type: AddCommentEntityType, id: number, data: CommentRequest) =>
       http.post<CommentResponse>(`/api/${type}/${id}/comments`, data),
+  },
+  attachments: {
+    list: (entityType: AttachmentEntityType, entityId: number, page = 0, size = 20) =>
+      http.get<PageResponse<AttachmentResponse>>(
+        `/api/${entityType}/${entityId}/attachments${pageQuery(page, size)}`,
+      ),
+    upload: (entityType: AttachmentEntityType, entityId: number, kind: AttachmentKind, file: File) => {
+      const body = new FormData()
+      body.append('file', file)
+      return http.postMultipart<AttachmentResponse>(
+        `/api/${entityType}/${entityId}/attachments${http.queryString({ kind })}`,
+        body,
+      )
+    },
+    remove: (entityType: AttachmentEntityType, entityId: number, attachmentId: number) =>
+      http.delete<void>(`/api/${entityType}/${entityId}/attachments/${attachmentId}`),
+    content: (contentUrl: string) => http.blob(contentUrl),
   },
   audit: {
     list: (type: AuditEntityType, id: number, page = 0) => http.get<PageResponse<AuditResponse>>(

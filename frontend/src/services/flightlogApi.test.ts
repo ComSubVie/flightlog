@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import type { components, operations, paths } from '../api/schema'
 import type {
-  AirfieldListQuery, AirfieldListSort, BatteryImportCommitQuery, BatteryImportQuery, BatteryListQuery,
+  AirfieldListQuery, AirfieldListSort, AttachmentKind, AttachmentResponse, BatteryImportCommitQuery,
+  BatteryImportQuery, BatteryListQuery,
   BatteryListSort, BatteryTransferExportQuery, FlightFilters, FlightListQuery, FlightStatisticsQuery,
   FlightStatisticsResponse, FlightTransferExportQuery, ModelListQuery, ModelStatisticsResponse,
   PilotListQuery, PilotStatisticsResponse, WeatherSuggestionQuery, WeatherSuggestionResponse,
@@ -975,5 +976,81 @@ describe('weather suggestion client', () => {
       .toEqualTypeOf<{ airfieldId: number; takeoffAt: string }>()
     expect(suggestion.temperatureCelsius).toBe(12.3)
     expect(suggestion.windGustKmh).toBeNull()
+  })
+})
+
+describe('attachment client', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  const attachmentRecord: AttachmentResponse = {
+    id: 4,
+    kind: 'PHOTO',
+    filename: 'photo.png',
+    contentType: 'image/png',
+    sizeBytes: 1024,
+    contentUrl: '/api/flights/12/attachments/4',
+  }
+
+  it('lists attachment pages with generated entity path types', async () => {
+    const page = { content: [attachmentRecord], page: 0, size: 20, totalElements: 1, totalPages: 1 }
+    const fetchMock = vi.fn().mockImplementation(() =>
+      Promise.resolve(new Response(JSON.stringify(page), { status: 200 })))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const first = await flightlogApi.attachments.list('flights', 12)
+    await flightlogApi.attachments.list('maintenance', 13, 2, 50)
+
+    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
+      '/api/flights/12/attachments?page=0&size=20',
+      '/api/maintenance/13/attachments?page=2&size=50',
+    ])
+    expect(fetchMock.mock.calls.every((call) => (call[1].method ?? 'GET') === 'GET')).toBe(true)
+    expect(first.content[0]?.filename).toBe('photo.png')
+    expectTypeOf<Parameters<typeof flightlogApi.attachments.list>[0]>()
+      .toEqualTypeOf<operations['listAttachments']['parameters']['path']['entityType']>()
+    expectTypeOf<Parameters<typeof flightlogApi.attachments.list>[0]>()
+      .toEqualTypeOf<'flights' | 'maintenance'>()
+    expectTypeOf<Parameters<typeof flightlogApi.attachments.list>[0]>().not.toEqualTypeOf<string>()
+    expectTypeOf<AttachmentResponse>().toEqualTypeOf<components['schemas']['AttachmentResponse']>()
+    expectTypeOf<AttachmentKind>().toEqualTypeOf<'PHOTO' | 'VIDEO' | 'TELEMETRY'>()
+  })
+
+  it('uploads one multipart file with the selected kind query', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify(attachmentRecord), { status: 201 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const file = new File(['png'], 'photo.png', { type: 'image/png' })
+
+    const result = await flightlogApi.attachments.upload('flights', 12, 'PHOTO', file)
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/flights/12/attachments?kind=PHOTO')
+    const init = fetchMock.mock.calls[0][1] as RequestInit
+    expect(init.method).toBe('POST')
+    expect(init.body).toBeInstanceOf(FormData)
+    expect((init.body as FormData).get('file')).toBe(file)
+    expect((init.headers as Headers).get('Content-Type')).toBeNull()
+    expect((init.headers as Headers).get('Accept')).toBe('application/json')
+    expect(result.id).toBe(4)
+    expectTypeOf<Parameters<typeof flightlogApi.attachments.upload>[2]>()
+      .toEqualTypeOf<AttachmentKind>()
+  })
+
+  it('deletes attachments and fetches authenticated content bytes', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(new Response('raw bytes', { status: 200, headers: { 'Content-Type': 'text/plain' } }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const removed = await flightlogApi.attachments.remove('maintenance', 13, 4)
+    const content = await flightlogApi.attachments.content('/api/maintenance/13/attachments/4')
+
+    expect(removed).toBeUndefined()
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/maintenance/13/attachments/4')
+    expect(fetchMock.mock.calls[0][1].method).toBe('DELETE')
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/maintenance/13/attachments/4')
+    expect(fetchMock.mock.calls[1][1].method ?? 'GET').toBe('GET')
+    expect((fetchMock.mock.calls[1][1].headers as Headers).get('Accept')).toBe('image/*')
+    expect(await content.text()).toBe('raw bytes')
   })
 })

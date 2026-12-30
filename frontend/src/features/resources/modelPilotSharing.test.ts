@@ -25,6 +25,10 @@ const mocks = vi.hoisted(() => ({
   listFlights: vi.fn(),
   listComments: vi.fn(),
   listAudit: vi.fn(),
+  attachmentsList: vi.fn(),
+  attachmentsUpload: vi.fn(),
+  attachmentsRemove: vi.fn(),
+  attachmentsContent: vi.fn(),
   maintenance: vi.fn(),
   addMaintenance: vi.fn(),
   image: vi.fn(),
@@ -72,6 +76,10 @@ vi.mock('../../services/flightlogApi', () => ({
     flights: { list: mocks.listFlights },
     comments: { list: mocks.listComments, add: vi.fn() },
     audit: { list: mocks.listAudit },
+    attachments: {
+      list: mocks.attachmentsList, upload: mocks.attachmentsUpload,
+      remove: mocks.attachmentsRemove, content: mocks.attachmentsContent,
+    },
     users: { list: vi.fn() },
   },
 }))
@@ -179,6 +187,7 @@ beforeEach(() => {
   mocks.listBatteries.mockReset().mockResolvedValue(emptyPage)
   mocks.listFlights.mockReset().mockResolvedValue(emptyPage)
   mocks.listComments.mockReset().mockResolvedValue(emptyPage)
+  mocks.attachmentsList.mockReset().mockResolvedValue(emptyPage)
   mocks.listAudit.mockReset().mockResolvedValue(emptyPage)
   mocks.maintenance.mockReset().mockResolvedValue(emptyPage)
   mocks.addMaintenance.mockReset().mockResolvedValue({})

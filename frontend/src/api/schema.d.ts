@@ -198,6 +198,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/{entityType}/{entityId}/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List attachments for a flight or maintenance entry
+         * @description Returns attachment metadata ordered by ID ascending for a readable flight or maintenance target. Any authenticated role may list attachments.
+         */
+        get: operations["listAttachments"];
+        put?: never;
+        /**
+         * Upload an attachment for a flight or maintenance entry
+         * @description Accepts one multipart file part and a required kind query parameter. PHOTO accepts JPEG or PNG with a matching signature, VIDEO accepts MP4 or WebM with a matching signature, and TELEMETRY accepts text, CSV, JSON, GPX XML, ZIP, or octet-stream media types. Files must be nonempty and no larger than 64 MiB. ADMIN may upload; a PILOT must currently manage the flight pilot or a pilot associated with the maintenance entry's model.
+         */
+        post: operations["uploadAttachment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/pilots": {
         parameters: {
             query?: never;
@@ -613,6 +637,30 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/{entityType}/{entityId}/attachments/{attachmentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download an attachment for a flight or maintenance entry
+         * @description Returns the exact stored bytes with the stored media type, exact Content-Length, Cache-Control: no-store, X-Content-Type-Options: nosniff, and an inline or attachment Content-Disposition. Any authenticated role may download attachments for a readable target.
+         */
+        get: operations["downloadAttachment"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete an attachment for a flight or maintenance entry
+         * @description Deletes one attachment and returns bodyless 204. ADMIN may delete; a PILOT must currently manage the flight pilot or a pilot associated with the maintenance entry's model.
+         */
+        delete: operations["deleteAttachment"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1334,6 +1382,29 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
         };
+        AttachmentResponse: {
+            /**
+             * Format: int64
+             * @description Stable attachment identifier.
+             */
+            id: number;
+            /**
+             * @description Attachment kind: PHOTO, VIDEO, or TELEMETRY.
+             * @enum {string}
+             */
+            kind: "PHOTO" | "VIDEO" | "TELEMETRY";
+            /** @description Stored filename with surrounding whitespace trimmed. */
+            filename: string;
+            /** @description Normalized base media type of the stored attachment bytes. */
+            contentType: string;
+            /**
+             * Format: int64
+             * @description Exact stored attachment byte length, at least 1.
+             */
+            sizeBytes: number;
+            /** @description Authenticated download URL at /api/{entityType}/{entityId}/attachments/{id} using flights or maintenance as the entity type. */
+            contentUrl: string;
+        };
         ManagerAssignmentRequest: {
             /** Format: int64 */
             userId: number;
@@ -1591,6 +1662,17 @@ export interface components {
         };
         PageResponseAuditResponse: {
             content: components["schemas"]["AuditResponse"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            size: number;
+            /** Format: int64 */
+            totalElements: number;
+            /** Format: int32 */
+            totalPages: number;
+        };
+        PageResponseAttachmentResponse: {
+            content: components["schemas"]["AttachmentResponse"][];
             /** Format: int32 */
             page: number;
             /** Format: int32 */
@@ -3780,6 +3862,130 @@ export interface operations {
             };
         };
     };
+    listAttachments: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Attachment target type (case-insensitive). */
+                entityType: "flights" | "maintenance";
+                entityId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageResponseAttachmentResponse"];
+                };
+            };
+            /** @description Invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    uploadAttachment: {
+        parameters: {
+            query: {
+                /** @description Attachment kind. */
+                kind: "PHOTO" | "VIDEO" | "TELEMETRY";
+            };
+            header?: never;
+            path: {
+                /** @description Attachment target type (case-insensitive). */
+                entityType: "flights" | "maintenance";
+                entityId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttachmentResponse"];
+                };
+            };
+            /** @description Invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Insufficient authorization */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
     list: {
         parameters: {
             query?: {
@@ -5623,6 +5829,126 @@ export interface operations {
             };
             /** @description Missing or invalid credentials */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    downloadAttachment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Attachment target type (case-insensitive). */
+                entityType: "flights" | "maintenance";
+                entityId: number;
+                attachmentId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Stored attachment bytes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                    "image/png": string;
+                    "video/mp4": string;
+                    "video/webm": string;
+                    "text/plain": string;
+                    "text/csv": string;
+                    "application/json": string;
+                    "application/gpx+xml": string;
+                    "application/zip": string;
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description Invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteAttachment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Attachment target type (case-insensitive). */
+                entityType: "flights" | "maintenance";
+                entityId: number;
+                attachmentId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Insufficient authorization */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

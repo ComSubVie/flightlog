@@ -27,6 +27,7 @@ class BackupImportApplicationApplier {
     }
 
     void replace(BackupDocument document) {
+        history.attachments().deleteAll();
         history.comments().deleteAll();
         history.audits().deleteAll();
         history.charges().deleteAll();
