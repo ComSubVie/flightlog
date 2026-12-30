@@ -53,24 +53,32 @@ class WeatherSuggestionApiTest {
     private static final String ADMIN_PASSWORD = "StrongTestPassword123!";
     private static final String PATH = "/api/weather/suggestion";
     private static final String TAKEOFF_AT = "2026-01-02T10:15:00Z";
-    private static final String OPERATION_DESCRIPTION = "Returns a weather and wind suggestion for a read-only "
-            + "airfield. The backend selects the nearest active GeoSphere Austria TAWES station within 50 km of the "
-            + "airfield coordinates and reads the closest 10-minute observation at the takeoff time. `ADMIN`, "
-            + "`PILOT`, and `VIEWER` callers may read it when they can read the airfield. A provider failure, missing "
-            + "station, missing usable parameters, or malformed provider response returns `200` with `available` "
-            + "false and every other property null. The user may overwrite every suggested value before saving.";
+    private static final String OPERATION_DESCRIPTION = "Returns a weather, wind, air pressure, humidity, and sun "
+            + "duration suggestion for a read-only airfield. The backend selects the nearest active GeoSphere "
+            + "Austria klima-v2-10min station within 50 km of the airfield coordinates and reads the closest "
+            + "10-minute observation at the takeoff time. `ADMIN`, `PILOT`, and `VIEWER` callers may read it when "
+            + "they can read the airfield. A provider failure, missing station, missing usable parameters, or "
+            + "malformed provider response returns `200` with `available` false and every other property null. "
+            + "The user may overwrite every suggested value before saving.";
     private static final String AIRFIELD_ID_DESCRIPTION = "Readable airfield identifier as a positive 64-bit "
             + "integer. Missing, non-numeric, or non-positive text returns 400; an unknown airfield or an airfield "
             + "the caller cannot read returns 404.";
     private static final String TAKEOFF_AT_DESCRIPTION = "Takeoff instant as an ISO-8601 date-time with offset. "
             + "Missing or invalid text returns 400. The observation uses the 10-minute UTC boundary at or before "
             + "this instant.";
+    private static final Set<String> RESPONSE_PROPERTIES = Set.of("available", "stationName", "observedAt",
+            "temperatureCelsius", "windSpeedKmh", "windGustKmh", "windDirectionDegrees", "airPressureHpa",
+            "humidityPercent", "sunDurationSeconds");
+    private static final List<String> NULLABLE_PROPERTIES = List.of("stationName", "observedAt",
+            "temperatureCelsius", "windSpeedKmh", "windGustKmh", "windDirectionDegrees", "airPressureHpa",
+            "humidityPercent", "sunDurationSeconds");
     private static final Map<String, String> PROPERTY_DESCRIPTIONS = Map.of(
             "available", "True when a nearby active station provided usable weather values; false when no "
                     + "suggestion is available, in which case every other property is null.",
-            "stationName", "Name of the selected active TAWES station, or null when no suggestion is available.",
-            "observedAt", "Observation timestamp returned by the provider, or null when no suggestion is "
-                    + "available.",
+            "stationName", "Name of the selected active klima-v2-10min station, or null when no numeric weather "
+                    + "measurement is available.",
+            "observedAt", "Observation timestamp of the klima-v2-10min measurement returned by the provider, or "
+                    + "null when no numeric weather measurement is available.",
             "temperatureCelsius", "Temperature in degrees Celsius rounded half up to one decimal place, or null "
                     + "when the provider has no value or no suggestion is available.",
             "windSpeedKmh", "Wind speed in km/h converted from m/s and rounded half up to one decimal place, or "
@@ -78,7 +86,13 @@ class WeatherSuggestionApiTest {
             "windGustKmh", "Wind gust in km/h converted from m/s and rounded half up to one decimal place, or "
                     + "null when the provider has no value or no suggestion is available.",
             "windDirectionDegrees", "Wind direction in whole degrees from 0 through 359 rounded half up, or null "
-                    + "when the provider has no value or no suggestion is available.");
+                    + "when the provider has no value or no suggestion is available.",
+            "airPressureHpa", "Air pressure in hPa rounded half up to one decimal place, or null when the "
+                    + "provider has no value or no suggestion is available.",
+            "humidityPercent", "Relative humidity in percent rounded half up to one decimal place, or null when "
+                    + "the provider has no value or no suggestion is available.",
+            "sunDurationSeconds", "Sunshine duration in whole seconds rounded half up, or null when the provider "
+                    + "has no value or no suggestion is available.");
 
     private static final StubServer STUB = new StubServer();
 
@@ -101,6 +115,8 @@ class WeatherSuggestionApiTest {
     private long errorAirfieldId;
     private long malformedAirfieldId;
     private long nullsAirfieldId;
+    private long timeoutAirfieldId;
+    private long noStationAirfieldId;
     private long privateAirfieldId;
     private long managedPrivateAirfieldId;
 
@@ -120,9 +136,11 @@ class WeatherSuggestionApiTest {
         errorAirfieldId = createAirfield(adminToken, "Weather Error Field", 47.0, 15.2, null, "PUBLIC");
         malformedAirfieldId = createAirfield(adminToken, "Weather Malformed Field", 47.0, 15.4, null, "PUBLIC");
         nullsAirfieldId = createAirfield(adminToken, "Weather Nulls Field", 47.0, 15.6, null, "PUBLIC");
-        privateAirfieldId = createAirfield(adminToken, "Weather Private Field", 47.0, 15.8, otherPilotId,
+        timeoutAirfieldId = createAirfield(adminToken, "Weather Timeout Field", 47.0, 15.8, null, "PUBLIC");
+        noStationAirfieldId = createAirfield(adminToken, "Weather No Station Field", 47.0, 16.6, null, "PUBLIC");
+        privateAirfieldId = createAirfield(adminToken, "Weather Private Field", 47.0, 16.8, otherPilotId,
                 "PRIVATE");
-        managedPrivateAirfieldId = createAirfield(adminToken, "Weather Managed Private Field", 47.0, 16.0,
+        managedPrivateAirfieldId = createAirfield(adminToken, "Weather Managed Private Field", 47.0, 17.0,
                 managedPilotId, "PRIVATE");
     }
 
@@ -141,8 +159,7 @@ class WeatherSuggestionApiTest {
                     .andExpect(status().isOk())
                     .andReturn().getResponse().getContentAsString();
             JsonNode response = MAPPER.readTree(body);
-            assertEquals(Set.of("available", "stationName", "observedAt", "temperatureCelsius", "windSpeedKmh",
-                    "windGustKmh", "windDirectionDegrees"), fieldNames(response), "response properties");
+            assertEquals(RESPONSE_PROPERTIES, fieldNames(response), "response properties");
             assertTrue(response.path("available").isBoolean());
             assertTrue(response.path("available").booleanValue());
             assertEquals("Normal Station", response.path("stationName").asText());
@@ -153,7 +170,11 @@ class WeatherSuggestionApiTest {
             assertDecimal(response, "windGustKmh", "9.0");
             assertTrue(response.path("windDirectionDegrees").isIntegralNumber());
             assertEquals(0, response.path("windDirectionDegrees").intValue());
-            assertFalse(body.contains("station-1"), "response must not expose a station ID");
+            assertDecimal(response, "airPressureHpa", "1013.3");
+            assertDecimal(response, "humidityPercent", "55.6");
+            assertTrue(response.path("sunDurationSeconds").isIntegralNumber());
+            assertEquals(124, response.path("sunDurationSeconds").intValue());
+            assertFalse(body.contains("normal-station"), "response must not expose a station ID");
             assertFalse(body.contains("station_id"), "response must not expose raw provider fields");
             assertFalse(body.contains("\"features\""), "response must not expose raw provider data");
             assertFalse(body.contains("\"parameters\""), "response must not expose raw provider data");
@@ -164,20 +185,18 @@ class WeatherSuggestionApiTest {
     @Test
     void providerFailuresAndUnusableParametersReturnExactUnavailableShape() throws Exception {
         Map<String, Long> countsBefore = tableCounts();
-        for (long airfieldId : List.of(errorAirfieldId, malformedAirfieldId, nullsAirfieldId)) {
+        for (long airfieldId : List.of(errorAirfieldId, malformedAirfieldId, nullsAirfieldId, timeoutAirfieldId,
+                noStationAirfieldId)) {
             String body = mockMvc.perform(authenticated(get(PATH)
                             .param("airfieldId", String.valueOf(airfieldId))
                             .param("takeoffAt", TAKEOFF_AT), adminToken))
                     .andExpect(status().isOk())
                     .andReturn().getResponse().getContentAsString();
             JsonNode response = MAPPER.readTree(body);
-            Set<String> expected = Set.of("available", "stationName", "observedAt", "temperatureCelsius",
-                    "windSpeedKmh", "windGustKmh", "windDirectionDegrees");
-            assertEquals(expected, fieldNames(response), "unavailable response properties");
+            assertEquals(RESPONSE_PROPERTIES, fieldNames(response), "unavailable response properties");
             assertTrue(response.path("available").isBoolean());
             assertFalse(response.path("available").booleanValue());
-            for (String field : List.of("stationName", "observedAt", "temperatureCelsius", "windSpeedKmh",
-                    "windGustKmh", "windDirectionDegrees")) {
+            for (String field : NULLABLE_PROPERTIES) {
                 assertTrue(response.has(field), field + " must be present");
                 assertTrue(response.path(field).isNull(), field + " must be explicit null");
             }
@@ -257,7 +276,7 @@ class WeatherSuggestionApiTest {
         assertTrue(operation.isObject(), "GET /api/weather/suggestion must exist");
         assertEquals("getWeatherSuggestion", operation.path("operationId").asText());
         assertEquals(List.of("Weather"), textList(operation.path("tags")));
-        assertEquals("Suggest flight weather and wind from a nearby station", operation.path("summary").asText());
+        assertEquals("Suggest flight weather from a nearby station", operation.path("summary").asText());
         assertEquals(OPERATION_DESCRIPTION, operation.path("description").asText());
         assertTrue(operation.path("security").isArray());
         assertTrue(operation.path("security").path(0).has("bearerAuth"));
@@ -303,11 +322,9 @@ class WeatherSuggestionApiTest {
         JsonNode schema = schemas.path("WeatherSuggestionResponse");
         assertTrue(schema.isObject());
         Set<String> properties = fieldNames(schema.path("properties"));
-        Set<String> expectedProperties = Set.of("available", "stationName", "observedAt", "temperatureCelsius",
-                "windSpeedKmh", "windGustKmh", "windDirectionDegrees");
-        assertEquals(expectedProperties, properties);
-        assertEquals(expectedProperties, new HashSet<>(textList(schema.path("required"))));
-        for (String field : expectedProperties) {
+        assertEquals(RESPONSE_PROPERTIES, properties);
+        assertEquals(RESPONSE_PROPERTIES, new HashSet<>(textList(schema.path("required"))));
+        for (String field : RESPONSE_PROPERTIES) {
             assertEquals(PROPERTY_DESCRIPTIONS.get(field),
                     schema.path("properties").path(field).path("description").asText(), field + " description");
         }
@@ -322,6 +339,10 @@ class WeatherSuggestionApiTest {
         assertNullableType(schema.path("properties").path("windGustKmh"), "number", null, "windGustKmh");
         assertNullableType(schema.path("properties").path("windDirectionDegrees"), "integer", "int32",
                 "windDirectionDegrees");
+        assertNullableType(schema.path("properties").path("airPressureHpa"), "number", null, "airPressureHpa");
+        assertNullableType(schema.path("properties").path("humidityPercent"), "number", null, "humidityPercent");
+        assertNullableType(schema.path("properties").path("sunDurationSeconds"), "integer", "int32",
+                "sunDurationSeconds");
     }
 
     private static void assertNullableType(JsonNode property, String type, String format, String label) {
@@ -460,6 +481,15 @@ class WeatherSuggestionApiTest {
             String path = exchange.getRequestURI().getPath();
             String query = exchange.getRequestURI().getRawQuery();
             Response response = response(path, query);
+            if (response.delayMillis() > 0) {
+                try {
+                    Thread.sleep(response.delayMillis());
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    exchange.close();
+                    return;
+                }
+            }
             byte[] body = response.body().getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "application/json");
             exchange.sendResponseHeaders(response.status(), body.length);
@@ -469,32 +499,40 @@ class WeatherSuggestionApiTest {
         }
 
         private static Response response(String path, String query) {
-            if (path.equals("/v1/station/current/tawes-v1-10min/filter")) {
-                return new Response(200, stations());
+            if (path.equals("/v1/station/historical/klima-v2-10min/filter")) {
+                return new Response(200, stations(), 0);
             }
-            if (path.equals("/v1/station/historical/tawes-v1-10min")) {
+            if (path.equals("/v1/station/historical/klima-v2-10min")) {
                 String stationId = query == null ? "" : query.replaceAll(".*station_ids=([^&]+).*", "$1");
                 return observationFor(stationId);
             }
-            return new Response(404, "{}");
+            return new Response(404, "{}", 0);
         }
 
         private static Response observationFor(String stationId) {
             if (stationId.equals("error-station")) {
-                return new Response(500, "{\"error\":\"provider unavailable\"}");
+                return new Response(500, "{\"error\":\"provider unavailable\"}", 0);
             }
             if (stationId.equals("malformed-station")) {
-                return new Response(200, "not-json");
+                return new Response(200, "not-json", 0);
+            }
+            if (stationId.equals("timeout-station")) {
+                return new Response(200, "{}", 6000);
             }
             if (stationId.equals("nulls-station")) {
                 return new Response(200, "{\"timestamps\":[\"2026-01-02T10:10:00+00:00\"],"
                         + "\"features\":[{\"properties\":{\"parameters\":"
-                        + "{\"TL\":{\"data\":[null]},\"FF\":{\"data\":[]}}}}]}");
+                        + "{\"tl\":{\"data\":[null]},\"ff\":{\"data\":[]},\"p\":{\"data\":[null]},"
+                        + "\"rf\":{\"data\":[]},\"so\":{\"data\":[null]},\"tl_flag\":{\"data\":[1]},"
+                        + "\"p_flag\":{\"data\":[0]}}}}]}", 0);
             }
             return new Response(200, "{\"timestamps\":[\"2026-01-02T10:10:00+00:00\"],"
                     + "\"features\":[{\"properties\":{\"parameters\":"
-                    + "{\"TL\":{\"data\":[12.25]},\"FF\":{\"data\":[1.125]},"
-                    + "\"DD\":{\"data\":[359.6]},\"FFX\":{\"data\":[2.5]}}}}]}");
+                    + "{\"tl\":{\"data\":[12.25]},\"ff\":{\"data\":[1.125]},"
+                    + "\"dd\":{\"data\":[359.6]},\"ffx\":{\"data\":[2.5]},"
+                    + "\"p\":{\"data\":[1013.25]},\"rf\":{\"data\":[55.55]},"
+                    + "\"so\":{\"data\":[123.5]},\"tl_flag\":{\"data\":[1]},"
+                    + "\"p_flag\":{\"data\":[0]},\"rf_flag\":{\"data\":[0]}}}}]}", 0);
         }
 
         private static String stations() {
@@ -502,7 +540,8 @@ class WeatherSuggestionApiTest {
                     + "{\"id\":\"normal-station\",\"name\":\"Normal Station\",\"lat\":47.0,\"lon\":15.0},"
                     + "{\"id\":\"error-station\",\"name\":\"Error Station\",\"lat\":47.0,\"lon\":15.2},"
                     + "{\"id\":\"malformed-station\",\"name\":\"Malformed Station\",\"lat\":47.0,\"lon\":15.4},"
-                    + "{\"id\":\"nulls-station\",\"name\":\"Nulls Station\",\"lat\":47.0,\"lon\":15.6}"
+                    + "{\"id\":\"nulls-station\",\"name\":\"Nulls Station\",\"lat\":47.0,\"lon\":15.6},"
+                    + "{\"id\":\"timeout-station\",\"name\":\"Timeout Station\",\"lat\":47.0,\"lon\":15.8}"
                     + "]}";
         }
 
@@ -511,7 +550,7 @@ class WeatherSuggestionApiTest {
             executor.shutdownNow();
         }
 
-        private record Response(int status, String body) {
+        private record Response(int status, String body, long delayMillis) {
         }
     }
 }

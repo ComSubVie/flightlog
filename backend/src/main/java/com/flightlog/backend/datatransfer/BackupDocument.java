@@ -877,14 +877,14 @@ public record BackupDocument(
     @JsonPropertyOrder({
             "key", "pilotKey", "airfieldKey", "modelKey", "batteryKeys", "takeoffAt", "durationSeconds",
             "takeoffLandingCount", "event", "batteryConnectionMode", "purpose", "weather",
-            "temperatureCelsius", "windSpeedKmh", "windGustKmh", "windDirectionDegrees", "energyUsedWh",
-            "fuelUsedMl", "motorRunTimeSeconds"
+            "temperatureCelsius", "windSpeedKmh", "windGustKmh", "windDirectionDegrees", "airPressureHpa",
+            "humidityPercent", "sunDurationSeconds", "energyUsedWh", "fuelUsedMl", "motorRunTimeSeconds"
     })
     @Schema(requiredProperties = {
             "key", "pilotKey", "airfieldKey", "modelKey", "batteryKeys", "takeoffAt", "durationSeconds",
             "takeoffLandingCount", "event", "batteryConnectionMode", "purpose", "weather",
-            "temperatureCelsius", "windSpeedKmh", "windGustKmh", "windDirectionDegrees", "energyUsedWh",
-            "fuelUsedMl", "motorRunTimeSeconds"
+            "temperatureCelsius", "windSpeedKmh", "windGustKmh", "windDirectionDegrees", "airPressureHpa",
+            "humidityPercent", "sunDurationSeconds", "energyUsedWh", "fuelUsedMl", "motorRunTimeSeconds"
     })
     public record FlightRecord(
             String key,
@@ -898,16 +898,16 @@ public record BackupDocument(
         public FlightRecord {
             batteryKeys = List.copyOf(batteryKeys);
             details = details == null ? new FlightDetails(null, null, null, null, null, null, null, null, null,
-                    null, null, null) : details;
+                    null, null, null, null, null, null) : details;
         }
     }
 
     @JsonPropertyOrder({"takeoffLandingCount", "event", "batteryConnectionMode", "purpose", "weather",
-            "temperatureCelsius", "windSpeedKmh", "windGustKmh", "windDirectionDegrees", "energyUsedWh",
-            "fuelUsedMl", "motorRunTimeSeconds"})
+            "temperatureCelsius", "windSpeedKmh", "windGustKmh", "windDirectionDegrees", "airPressureHpa",
+            "humidityPercent", "sunDurationSeconds", "energyUsedWh", "fuelUsedMl", "motorRunTimeSeconds"})
     @Schema(requiredProperties = {"takeoffLandingCount", "event", "batteryConnectionMode", "purpose", "weather",
-            "temperatureCelsius", "windSpeedKmh", "windGustKmh", "windDirectionDegrees", "energyUsedWh",
-            "fuelUsedMl", "motorRunTimeSeconds"})
+            "temperatureCelsius", "windSpeedKmh", "windGustKmh", "windDirectionDegrees", "airPressureHpa",
+            "humidityPercent", "sunDurationSeconds", "energyUsedWh", "fuelUsedMl", "motorRunTimeSeconds"})
     public record FlightDetails(
             @Schema(minimum = "1", maximum = "2147483647")
             Integer takeoffLandingCount,
@@ -938,6 +938,18 @@ public record BackupDocument(
             @Schema(types = {"integer", "null"}, format = "int32", minimum = "0", maximum = "359",
                     description = FlightContext.WIND_DIRECTION_DESCRIPTION)
             Integer windDirectionDegrees,
+            @JsonDeserialize(using = FlightContext.StrictDecimalDeserializer.class)
+            @Schema(types = {"number", "null"}, minimum = "0", maximum = "1500",
+                    description = FlightContext.AIR_PRESSURE_DESCRIPTION)
+            BigDecimal airPressureHpa,
+            @JsonDeserialize(using = FlightContext.StrictDecimalDeserializer.class)
+            @Schema(types = {"number", "null"}, minimum = "0", maximum = "100",
+                    description = FlightContext.HUMIDITY_DESCRIPTION)
+            BigDecimal humidityPercent,
+            @JsonDeserialize(using = FlightContext.StrictIntegerDeserializer.class)
+            @Schema(types = {"integer", "null"}, format = "int32", minimum = "0", maximum = "600",
+                    description = FlightContext.SUN_DURATION_DESCRIPTION)
+            Integer sunDurationSeconds,
             @JsonDeserialize(using = FlightContext.StrictDecimalDeserializer.class)
             @Schema(types = {"number", "null"},
                     description = FlightContext.ENERGY_USED_DESCRIPTION)

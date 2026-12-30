@@ -47,6 +47,7 @@ function sourceFlight(overrides: Partial<FlightResponse> = {}): FlightResponse {
     takeoffLandingCount: 3, event: 'Original incident', batteryConnectionMode: 'PARALLEL',
     purpose: 'TRAINING', weather: 'Clear skies', temperatureCelsius: 21.5,
     windSpeedKmh: 12.25, windGustKmh: 18.5, windDirectionDegrees: 270,
+    airPressureHpa: 1013.25, humidityPercent: 55.5, sunDurationSeconds: 124,
     energyUsedWh: 45.5, fuelUsedMl: 12.25, motorRunTimeSeconds: 125,
     ...overrides,
   }
@@ -89,6 +90,9 @@ describe('flight-copy-helper', () => {
       windSpeedKmh: 12.25,
       windGustKmh: 18.5,
       windDirectionDegrees: 270,
+      airPressureHpa: 1013.25,
+      humidityPercent: 55.5,
+      sunDurationSeconds: 124,
       energyUsedWh: 45.5,
       fuelUsedMl: 12.25,
       motorRunTimeSeconds: 125,
@@ -228,6 +232,9 @@ describe('flight-copy-helper', () => {
         windSpeedKmh: null,
         windGustKmh: null,
         windDirectionDegrees: null,
+        airPressureHpa: null,
+        humidityPercent: null,
+        sunDurationSeconds: null,
         energyUsedWh: null,
         fuelUsedMl: null,
         motorRunTimeSeconds: null,
@@ -250,6 +257,9 @@ describe('flight-copy-helper', () => {
     expect(result.values.windSpeedKmh).toBe('')
     expect(result.values.windGustKmh).toBe('')
     expect(result.values.windDirectionDegrees).toBe('')
+    expect(result.values.airPressureHpa).toBe('')
+    expect(result.values.humidityPercent).toBe('')
+    expect(result.values.sunDurationSeconds).toBe('')
     expect(result.values.energyUsedWh).toBe('')
     expect(result.values.fuelUsedMl).toBe('')
     expect(result.values.motorRunTimeSeconds).toBe('')

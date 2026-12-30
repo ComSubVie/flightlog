@@ -674,8 +674,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Suggest flight weather and wind from a nearby station
-         * @description Returns a weather and wind suggestion for a read-only airfield. The backend selects the nearest active GeoSphere Austria TAWES station within 50 km of the airfield coordinates and reads the closest 10-minute observation at the takeoff time. `ADMIN`, `PILOT`, and `VIEWER` callers may read it when they can read the airfield. A provider failure, missing station, missing usable parameters, or malformed provider response returns `200` with `available` false and every other property null. The user may overwrite every suggested value before saving.
+         * Suggest flight weather from a nearby station
+         * @description Returns a weather, wind, air pressure, humidity, and sun duration suggestion for a read-only airfield. The backend selects the nearest active GeoSphere Austria klima-v2-10min station within 50 km of the airfield coordinates and reads the closest 10-minute observation at the takeoff time. `ADMIN`, `PILOT`, and `VIEWER` callers may read it when they can read the airfield. A provider failure, missing station, missing usable parameters, or malformed provider response returns `200` with `available` false and every other property null. The user may overwrite every suggested value before saving.
          */
         get: operations["getWeatherSuggestion"];
         put?: never;
@@ -1196,6 +1196,15 @@ export interface components {
              * @description Optional whole wind direction in degrees from 0 through 359 inclusive, as a JSON integer; fractional numbers, numeric strings, and booleans are rejected. Omission or null records no wind direction; a correction replaces the stored value and omission or null clears it.
              */
             windDirectionDegrees?: number | null;
+            /** @description Optional air pressure in hPa from 0 through 1500 inclusive, stored as an exact decimal JSON number; numeric strings and other non-number values are rejected. Omission or null records no air pressure; a correction replaces the stored value and omission or null clears it. */
+            airPressureHpa?: number | null;
+            /** @description Optional relative humidity in percent from 0 through 100 inclusive, stored as an exact decimal JSON number; numeric strings and other non-number values are rejected. Omission or null records no humidity; a correction replaces the stored value and omission or null clears it. */
+            humidityPercent?: number | null;
+            /**
+             * Format: int32
+             * @description Optional sun duration in whole seconds from 0 through 600 inclusive, as a JSON integer; numeric strings, booleans, and fractional numbers are rejected. Omission or null records no sun duration; a correction replaces the stored value and omission or null clears it.
+             */
+            sunDurationSeconds?: number | null;
             /** @description Optional energy used in watt-hours, strictly greater than 0 with no maximum, stored as an exact decimal JSON number; numeric strings and other non-number values are rejected. Omission or null records no energy used; a correction replaces the stored value and omission or null clears it. */
             energyUsedWh?: number | null;
             /** @description Optional fuel used in millilitres, strictly greater than 0 with no maximum, stored as an exact decimal JSON number; numeric strings and other non-number values are rejected. Omission or null records no fuel used; a correction replaces the stored value and omission or null clears it. */
@@ -1247,6 +1256,15 @@ export interface components {
              * @description Optional whole wind direction in degrees from 0 through 359 inclusive, as a JSON integer; fractional numbers, numeric strings, and booleans are rejected. Omission or null records no wind direction; a correction replaces the stored value and omission or null clears it.
              */
             windDirectionDegrees: number | null;
+            /** @description Optional air pressure in hPa from 0 through 1500 inclusive, stored as an exact decimal JSON number; numeric strings and other non-number values are rejected. Omission or null records no air pressure; a correction replaces the stored value and omission or null clears it. */
+            airPressureHpa: number | null;
+            /** @description Optional relative humidity in percent from 0 through 100 inclusive, stored as an exact decimal JSON number; numeric strings and other non-number values are rejected. Omission or null records no humidity; a correction replaces the stored value and omission or null clears it. */
+            humidityPercent: number | null;
+            /**
+             * Format: int32
+             * @description Optional sun duration in whole seconds from 0 through 600 inclusive, as a JSON integer; numeric strings, booleans, and fractional numbers are rejected. Omission or null records no sun duration; a correction replaces the stored value and omission or null clears it.
+             */
+            sunDurationSeconds: number | null;
             /** @description Optional energy used in watt-hours, strictly greater than 0 with no maximum, stored as an exact decimal JSON number; numeric strings and other non-number values are rejected. Omission or null records no energy used; a correction replaces the stored value and omission or null clears it. */
             energyUsedWh: number | null;
             /** @description Optional fuel used in millilitres, strictly greater than 0 with no maximum, stored as an exact decimal JSON number; numeric strings and other non-number values are rejected. Omission or null records no fuel used; a correction replaces the stored value and omission or null clears it. */
@@ -1725,11 +1743,11 @@ export interface components {
         WeatherSuggestionResponse: {
             /** @description True when a nearby active station provided usable weather values; false when no suggestion is available, in which case every other property is null. */
             available: boolean;
-            /** @description Name of the selected active TAWES station, or null when no suggestion is available. */
+            /** @description Name of the selected active klima-v2-10min station, or null when no numeric weather measurement is available. */
             stationName: string | null;
             /**
              * Format: date-time
-             * @description Observation timestamp returned by the provider, or null when no suggestion is available.
+             * @description Observation timestamp of the klima-v2-10min measurement returned by the provider, or null when no numeric weather measurement is available.
              */
             observedAt: string | null;
             /** @description Temperature in degrees Celsius rounded half up to one decimal place, or null when the provider has no value or no suggestion is available. */
@@ -1743,6 +1761,15 @@ export interface components {
              * @description Wind direction in whole degrees from 0 through 359 rounded half up, or null when the provider has no value or no suggestion is available.
              */
             windDirectionDegrees: number | null;
+            /** @description Air pressure in hPa rounded half up to one decimal place, or null when the provider has no value or no suggestion is available. */
+            airPressureHpa: number | null;
+            /** @description Relative humidity in percent rounded half up to one decimal place, or null when the provider has no value or no suggestion is available. */
+            humidityPercent: number | null;
+            /**
+             * Format: int32
+             * @description Sunshine duration in whole seconds rounded half up, or null when the provider has no value or no suggestion is available.
+             */
+            sunDurationSeconds: number | null;
         };
         PageResponseUserResponse: {
             content: components["schemas"]["UserResponse"][];
@@ -2479,6 +2506,15 @@ export interface components {
              * @description Optional whole wind direction in degrees from 0 through 359 inclusive, as a JSON integer; fractional numbers, numeric strings, and booleans are rejected. Omission or null records no wind direction; a correction replaces the stored value and omission or null clears it.
              */
             windDirectionDegrees: number | null;
+            /** @description Optional air pressure in hPa from 0 through 1500 inclusive, stored as an exact decimal JSON number; numeric strings and other non-number values are rejected. Omission or null records no air pressure; a correction replaces the stored value and omission or null clears it. */
+            airPressureHpa: number | null;
+            /** @description Optional relative humidity in percent from 0 through 100 inclusive, stored as an exact decimal JSON number; numeric strings and other non-number values are rejected. Omission or null records no humidity; a correction replaces the stored value and omission or null clears it. */
+            humidityPercent: number | null;
+            /**
+             * Format: int32
+             * @description Optional sun duration in whole seconds from 0 through 600 inclusive, as a JSON integer; numeric strings, booleans, and fractional numbers are rejected. Omission or null records no sun duration; a correction replaces the stored value and omission or null clears it.
+             */
+            sunDurationSeconds: number | null;
             /** @description Optional energy used in watt-hours, strictly greater than 0 with no maximum, stored as an exact decimal JSON number; numeric strings and other non-number values are rejected. Omission or null records no energy used; a correction replaces the stored value and omission or null clears it. */
             energyUsedWh: number | null;
             /** @description Optional fuel used in millilitres, strictly greater than 0 with no maximum, stored as an exact decimal JSON number; numeric strings and other non-number values are rejected. Omission or null records no fuel used; a correction replaces the stored value and omission or null clears it. */

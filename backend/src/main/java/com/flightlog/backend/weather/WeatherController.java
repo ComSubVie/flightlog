@@ -14,12 +14,13 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping(value = "/api/weather", produces = "application/json")
 @ProtectedApi
 public class WeatherController {
-    private static final String OPERATION_DESCRIPTION = "Returns a weather and wind suggestion for a read-only "
-            + "airfield. The backend selects the nearest active GeoSphere Austria TAWES station within 50 km of the "
-            + "airfield coordinates and reads the closest 10-minute observation at the takeoff time. `ADMIN`, "
-            + "`PILOT`, and `VIEWER` callers may read it when they can read the airfield. A provider failure, missing "
-            + "station, missing usable parameters, or malformed provider response returns `200` with `available` "
-            + "false and every other property null. The user may overwrite every suggested value before saving.";
+    private static final String OPERATION_DESCRIPTION = "Returns a weather, wind, air pressure, humidity, and sun "
+            + "duration suggestion for a read-only airfield. The backend selects the nearest active GeoSphere "
+            + "Austria klima-v2-10min station within 50 km of the airfield coordinates and reads the closest "
+            + "10-minute observation at the takeoff time. `ADMIN`, `PILOT`, and `VIEWER` callers may read it when "
+            + "they can read the airfield. A provider failure, missing station, missing usable parameters, or "
+            + "malformed provider response returns `200` with `available` false and every other property null. "
+            + "The user may overwrite every suggested value before saving.";
     private static final String AIRFIELD_ID_DESCRIPTION = "Readable airfield identifier as a positive 64-bit "
             + "integer. Missing, non-numeric, or non-positive text returns 400; an unknown airfield or an airfield "
             + "the caller cannot read returns 404.";
@@ -35,7 +36,7 @@ public class WeatherController {
 
     @GetMapping("/suggestion")
     @Operation(tags = {"Weather"}, operationId = "getWeatherSuggestion",
-            summary = "Suggest flight weather and wind from a nearby station",
+            summary = "Suggest flight weather from a nearby station",
             description = OPERATION_DESCRIPTION)
     @SuccessfulResponse(errors = {404})
     public WeatherSuggestionResponse suggestion(

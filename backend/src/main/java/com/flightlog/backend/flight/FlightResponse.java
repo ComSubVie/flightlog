@@ -8,8 +8,8 @@ import java.util.List;
 
 @Schema(requiredProperties = {"id", "pilotId", "airfieldId", "modelId", "modelImageUrl", "batteryIds",
         "takeoffAt", "durationSeconds", "takeoffLandingCount", "event", "batteryConnectionMode", "purpose",
-        "weather", "temperatureCelsius", "windSpeedKmh", "windGustKmh", "windDirectionDegrees", "energyUsedWh",
-        "fuelUsedMl", "motorRunTimeSeconds"})
+        "weather", "temperatureCelsius", "windSpeedKmh", "windGustKmh", "windDirectionDegrees", "airPressureHpa",
+        "humidityPercent", "sunDurationSeconds", "energyUsedWh", "fuelUsedMl", "motorRunTimeSeconds"})
 public record FlightResponse(Long id, Long pilotId,
         @Schema(types = {"integer", "null"}) Long airfieldId, Long modelId, String modelImageUrl,
         List<Long> batteryIds,
@@ -33,6 +33,15 @@ public record FlightResponse(Long id, Long pilotId,
         @Schema(types = {"integer", "null"}, format = "int32", minimum = "0", maximum = "359",
                 description = FlightContext.WIND_DIRECTION_DESCRIPTION)
         Integer windDirectionDegrees,
+        @Schema(types = {"number", "null"}, minimum = "0", maximum = "1500",
+                description = FlightContext.AIR_PRESSURE_DESCRIPTION)
+        BigDecimal airPressureHpa,
+        @Schema(types = {"number", "null"}, minimum = "0", maximum = "100",
+                description = FlightContext.HUMIDITY_DESCRIPTION)
+        BigDecimal humidityPercent,
+        @Schema(types = {"integer", "null"}, format = "int32", minimum = "0", maximum = "600",
+                description = FlightContext.SUN_DURATION_DESCRIPTION)
+        Integer sunDurationSeconds,
         @Schema(types = {"number", "null"}, description = FlightContext.ENERGY_USED_DESCRIPTION)
         BigDecimal energyUsedWh,
         @Schema(types = {"number", "null"}, description = FlightContext.FUEL_USED_DESCRIPTION)
@@ -50,7 +59,9 @@ public record FlightResponse(Long id, Long pilotId,
                 flight.getBatteryConnectionMode(), flight.getPurpose(), flight.getWeather(),
                 decimal(flight.getTemperatureCelsius()), decimal(flight.getWindSpeedKmh()),
                 decimal(flight.getWindGustKmh()), flight.getWindDirectionDegrees(),
-                decimal(flight.getEnergyUsedWh()), decimal(flight.getFuelUsedMl()),
+                decimal(flight.getAirPressureHpa()), decimal(flight.getHumidityPercent()),
+                flight.getSunDurationSeconds(), decimal(flight.getEnergyUsedWh()),
+                decimal(flight.getFuelUsedMl()),
                 flight.getMotorRunTimeSeconds());
     }
 

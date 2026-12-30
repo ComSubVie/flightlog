@@ -71,6 +71,9 @@ const availableSuggestion: WeatherSuggestionResponse = {
   windSpeedKmh: 4.1,
   windGustKmh: null,
   windDirectionDegrees: 0,
+  airPressureHpa: 1013.3,
+  humidityPercent: 55.6,
+  sunDurationSeconds: 124,
 }
 const unavailableSuggestion: WeatherSuggestionResponse = {
   available: false,
@@ -80,6 +83,9 @@ const unavailableSuggestion: WeatherSuggestionResponse = {
   windSpeedKmh: null,
   windGustKmh: null,
   windDirectionDegrees: null,
+  airPressureHpa: null,
+  humidityPercent: null,
+  sunDurationSeconds: null,
 }
 
 const mounted: Array<{ unmount: () => void }> = []
@@ -141,24 +147,29 @@ describe('weather suggestion helper', () => {
     expect(weatherSuggestionTarget({ airfieldId: 9, takeoffAt: 'not-a-date' })).toBeNull()
   })
 
-  it('replaces only the four weather and wind draft fields and clears null values', () => {
+  it('replaces only the seven weather measurement draft fields and clears null values', () => {
     const draft = {
       temperatureCelsius: '1', windSpeedKmh: '2', windGustKmh: '3', windDirectionDegrees: '4',
+      airPressureHpa: '5', humidityPercent: '6', sunDurationSeconds: '7',
       weather: 'Clear skies', event: 'Original event', energyUsedWh: '45.5',
     }
     applyWeatherSuggestion(draft, availableSuggestion)
     expect(draft).toEqual({
       temperatureCelsius: '12.3', windSpeedKmh: '4.1', windGustKmh: '', windDirectionDegrees: '0',
+      airPressureHpa: '1013.3', humidityPercent: '55.6', sunDurationSeconds: '124',
       weather: 'Clear skies', event: 'Original event', energyUsedWh: '45.5',
     })
     applyWeatherSuggestion(draft, {
       ...availableSuggestion, temperatureCelsius: null, windSpeedKmh: null, windGustKmh: null,
-      windDirectionDegrees: null,
+      windDirectionDegrees: null, airPressureHpa: null, humidityPercent: null, sunDurationSeconds: null,
     })
     expect(draft.temperatureCelsius).toBe('')
     expect(draft.windSpeedKmh).toBe('')
     expect(draft.windGustKmh).toBe('')
     expect(draft.windDirectionDegrees).toBe('')
+    expect(draft.airPressureHpa).toBe('')
+    expect(draft.humidityPercent).toBe('')
+    expect(draft.sunDurationSeconds).toBe('')
     expect(draft.weather).toBe('Clear skies')
     expect(weatherSuggestionMessage(availableSuggestion))
       .toBe('Weather suggestion from Station One. You can edit the values before saving.')
@@ -248,7 +259,7 @@ describe('flight creation weather suggestion', () => {
     expect(wrapper.text()).toContain(WEATHER_SUGGESTION_MISSING_MESSAGE)
   })
 
-  it('disables the button while pending, fills only four fields, keeps the draft usable, and focuses the button', async () => {
+  it('disables the button while pending, fills only seven fields, keeps the draft usable, and focuses the button', async () => {
     const wrapper = trackedMount()
     await flushPromises()
     await chooseFlightOptions(wrapper)
@@ -260,6 +271,9 @@ describe('flight creation weather suggestion', () => {
     await wrapper.get('#flight-wind-speed').setValue('2')
     await wrapper.get('#flight-wind-gust').setValue('3')
     await wrapper.get('#flight-wind-direction').setValue('4')
+    await wrapper.get('#flight-air-pressure').setValue('1')
+    await wrapper.get('#flight-humidity').setValue('2')
+    await wrapper.get('#flight-sun-duration').setValue('3')
     await wrapper.get('#flight-energy-used').setValue('45.5')
     const pending = deferredSuggestion()
     await weatherButton(wrapper)!.trigger('click')
@@ -277,6 +291,9 @@ describe('flight creation weather suggestion', () => {
     expect((wrapper.get('#flight-wind-speed').element as HTMLInputElement).value).toBe('4.1')
     expect((wrapper.get('#flight-wind-gust').element as HTMLInputElement).value).toBe('')
     expect((wrapper.get('#flight-wind-direction').element as HTMLInputElement).value).toBe('0')
+    expect((wrapper.get('#flight-air-pressure').element as HTMLInputElement).value).toBe('1013.3')
+    expect((wrapper.get('#flight-humidity').element as HTMLInputElement).value).toBe('55.6')
+    expect((wrapper.get('#flight-sun-duration').element as HTMLInputElement).value).toBe('124')
     expect((wrapper.get('#flight-weather').element as HTMLInputElement).value).toBe('Edited while pending')
     expect((wrapper.get('#flight-event').element as HTMLInputElement).value).toBe('Original event')
     expect((wrapper.get('#flight-purpose').element as HTMLSelectElement).value).toBe('TRAINING')
@@ -343,6 +360,9 @@ describe('flight creation weather suggestion', () => {
     await wrapper.get('#flight-wind-speed').setValue('2')
     await wrapper.get('#flight-wind-gust').setValue('3')
     await wrapper.get('#flight-wind-direction').setValue('4')
+    await wrapper.get('#flight-air-pressure').setValue('5')
+    await wrapper.get('#flight-humidity').setValue('6')
+    await wrapper.get('#flight-sun-duration').setValue('7')
 
     mocks.suggestion.mockResolvedValueOnce(unavailableSuggestion)
     await weatherButton(wrapper)!.trigger('click')
@@ -351,12 +371,16 @@ describe('flight creation weather suggestion', () => {
     expect((wrapper.get('#flight-wind-speed').element as HTMLInputElement).value).toBe('2')
     expect((wrapper.get('#flight-wind-gust').element as HTMLInputElement).value).toBe('3')
     expect((wrapper.get('#flight-wind-direction').element as HTMLInputElement).value).toBe('4')
+    expect((wrapper.get('#flight-air-pressure').element as HTMLInputElement).value).toBe('5')
+    expect((wrapper.get('#flight-humidity').element as HTMLInputElement).value).toBe('6')
+    expect((wrapper.get('#flight-sun-duration').element as HTMLInputElement).value).toBe('7')
     expect(wrapper.text()).toContain(WEATHER_SUGGESTION_UNAVAILABLE_MESSAGE)
 
     mocks.suggestion.mockRejectedValueOnce(new ApiError(503, 'Weather provider unavailable'))
     await weatherButton(wrapper)!.trigger('click')
     await flushPromises()
     expect((wrapper.get('#flight-temperature').element as HTMLInputElement).value).toBe('1')
+    expect((wrapper.get('#flight-air-pressure').element as HTMLInputElement).value).toBe('5')
     expect((wrapper.get('#flight-weather').element as HTMLInputElement).value).toBe('Clear skies')
     expect(wrapper.find('.weather-suggestion [role="alert"]').text()).toContain('Weather provider unavailable')
   })
@@ -373,6 +397,9 @@ describe('flight creation weather suggestion', () => {
     await wrapper.get('#flight-temperature').setValue('15.5')
     await wrapper.get('#flight-wind-speed').setValue('5')
     await wrapper.get('#flight-wind-direction').setValue('180')
+    await wrapper.get('#flight-air-pressure').setValue('1000.5')
+    await wrapper.get('#flight-humidity').setValue('60')
+    await wrapper.get('#flight-sun-duration').setValue('90')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
 
@@ -381,7 +408,7 @@ describe('flight creation weather suggestion', () => {
     expect(mocks.createFlight.mock.calls[0][0]).toMatchObject({
       pilotId: 3, modelId: 7, airfieldId: 9,
       weather: 'Clear skies', temperatureCelsius: 15.5, windSpeedKmh: 5, windGustKmh: null,
-      windDirectionDegrees: 180,
+      windDirectionDegrees: 180, airPressureHpa: 1000.5, humidityPercent: 60, sunDurationSeconds: 90,
     })
   })
 })

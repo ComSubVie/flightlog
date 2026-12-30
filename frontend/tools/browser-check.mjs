@@ -2541,6 +2541,9 @@ async function startChrome(chromePath, signal) {
               windSpeedKmh: body.windSpeedKmh ?? null,
               windGustKmh: body.windGustKmh ?? null,
               windDirectionDegrees: body.windDirectionDegrees ?? null,
+              airPressureHpa: body.airPressureHpa ?? null,
+              humidityPercent: body.humidityPercent ?? null,
+              sunDurationSeconds: body.sunDurationSeconds ?? null,
               energyUsedWh: body.energyUsedWh ?? null,
               fuelUsedMl: body.fuelUsedMl ?? null,
               motorRunTimeSeconds: body.motorRunTimeSeconds ?? null,
@@ -21870,8 +21873,19 @@ async function runRealScenarios(
     "register-search-admin",
     "global-search-admin",
   ]);
+  // Development-only narrowing: set FLIGHTLOG_BROWSER_ONLY_SCENARIOS to a
+  // comma-separated scenario name list to run the shared setup plus only the
+  // named scenarios. The required verification stays the unmodified full run.
+  const onlyScenarios = (process.env.FLIGHTLOG_BROWSER_ONLY_SCENARIOS ?? "")
+    .split(",")
+    .map((name) => name.trim())
+    .filter(Boolean);
   const scenario = async (role, name, run) => {
     checkAborted(signal);
+    if (onlyScenarios.length > 0 && !onlyScenarios.includes(name)) {
+      report(`${role}: ${name}: SKIPPED (development narrowing)`);
+      return;
+    }
     issues.length = 0;
     const scenarioStartSequence = browser.apiEventSequence;
     const scenarioConsoleStart = browser.pageConsoleErrors.length;
@@ -47056,6 +47070,9 @@ async function runRealScenarios(
       windSpeedKmh: 4.1,
       windGustKmh: null,
       windDirectionDegrees: 0,
+      airPressureHpa: 1013.3,
+      humidityPercent: 55.6,
+      sunDurationSeconds: 124,
     };
     const unavailableSuggestion = {
       available: false,
@@ -47065,6 +47082,9 @@ async function runRealScenarios(
       windSpeedKmh: null,
       windGustKmh: null,
       windDirectionDegrees: null,
+      airPressureHpa: null,
+      humidityPercent: null,
+      sunDurationSeconds: null,
     };
     const failedMessage = "Weather provider failed";
     const missingInputMessage = "Select an airfield and takeoff time first.";
@@ -47194,6 +47214,9 @@ async function runRealScenarios(
           windSpeedKmh: document.querySelector("#flight-wind-speed")?.value ?? null,
           windGustKmh: document.querySelector("#flight-wind-gust")?.value ?? null,
           windDirectionDegrees: document.querySelector("#flight-wind-direction")?.value ?? null,
+          airPressureHpa: document.querySelector("#flight-air-pressure")?.value ?? null,
+          humidityPercent: document.querySelector("#flight-humidity")?.value ?? null,
+          sunDurationSeconds: document.querySelector("#flight-sun-duration")?.value ?? null,
         })`,
       );
     try {
@@ -47226,6 +47249,9 @@ async function runRealScenarios(
       await typeInto(cdp, "#flight-wind-speed", "8");
       await typeInto(cdp, "#flight-wind-gust", "9");
       await typeInto(cdp, "#flight-wind-direction", "10");
+      await typeInto(cdp, "#flight-air-pressure", "1000.5");
+      await typeInto(cdp, "#flight-humidity", "50.5");
+      await typeInto(cdp, "#flight-sun-duration", "60");
       const missingTakeoffStart = browser.apiEventSequence;
       await typeInto(cdp, "#flight-takeoff", "");
       await clickWithBrowserInput(cdp, ".weather-suggestion button", signal);
@@ -47278,15 +47304,21 @@ async function runRealScenarios(
           const speed = document.querySelector("#flight-wind-speed")?.value;
           const gust = document.querySelector("#flight-wind-gust")?.value;
           const direction = document.querySelector("#flight-wind-direction")?.value;
+          const pressure = document.querySelector("#flight-air-pressure")?.value;
+          const humidity = document.querySelector("#flight-humidity")?.value;
+          const sunDuration = document.querySelector("#flight-sun-duration")?.value;
           return weather === "Clear skies"
             && temperature === "12.3"
             && speed === "4.1"
             && gust === ""
             && direction === "0"
+            && pressure === "1013.3"
+            && humidity === "55.6"
+            && sunDuration === "124"
             && Boolean(document.querySelector(".weather-suggestion")?.innerText.includes(${JSON.stringify(availableMessage)}));
         })()`,
         signal,
-        "The available weather suggestion did not fill only the four weather and wind fields.",
+        "The available weather suggestion did not fill only the seven weather measurement fields.",
       );
       if (fulfilled !== 1 || weatherRequests.length !== 1) {
         throw new Error(
@@ -47302,6 +47334,7 @@ async function runRealScenarios(
         throw new Error(`The weather suggestion request query was unexpected: ${JSON.stringify(availableRequest)}.`);
       }
       await typeInto(cdp, "#flight-temperature", "15.5");
+      await typeInto(cdp, "#flight-air-pressure", "1000.5");
       const saveStart = apiEvents.at(-1)?.sequence ?? 0;
       await clickText(cdp, "Save flight", {
         selector: 'form.modal-body button[type="submit"]',
@@ -47350,6 +47383,9 @@ async function runRealScenarios(
         || savedSummary.windSpeedKmh !== 4.1
         || savedSummary.windGustKmh !== null
         || savedSummary.windDirectionDegrees !== 0
+        || savedSummary.airPressureHpa !== 1000.5
+        || savedSummary.humidityPercent !== 55.6
+        || savedSummary.sunDurationSeconds !== 124
         || savedSummary.takeoffAt !== expectedTakeoffAt
       ) {
         throw new Error(
@@ -47373,6 +47409,9 @@ async function runRealScenarios(
       await typeInto(cdp, "#flight-wind-speed", "8");
       await typeInto(cdp, "#flight-wind-gust", "9");
       await typeInto(cdp, "#flight-wind-direction", "10");
+      await typeInto(cdp, "#flight-air-pressure", "1000.5");
+      await typeInto(cdp, "#flight-humidity", "50.5");
+      await typeInto(cdp, "#flight-sun-duration", "60");
       const baselineDraft = await readDraft();
       weatherMode = "unavailable";
       await clickWithBrowserInput(cdp, ".weather-suggestion button", signal);

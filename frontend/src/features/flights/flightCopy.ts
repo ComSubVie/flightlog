@@ -23,6 +23,9 @@ export type FlightCopyValues = {
   windSpeedKmh: number | ''
   windGustKmh: number | ''
   windDirectionDegrees: number | ''
+  airPressureHpa: number | ''
+  humidityPercent: number | ''
+  sunDurationSeconds: number | ''
   energyUsedWh: number | ''
   fuelUsedMl: number | ''
   motorRunTimeSeconds: number | ''
@@ -87,6 +90,9 @@ export function flightCopyValues(
     windSpeedKmh: contextNumber(source.windSpeedKmh),
     windGustKmh: contextNumber(source.windGustKmh),
     windDirectionDegrees: contextNumber(source.windDirectionDegrees),
+    airPressureHpa: contextNumber(source.airPressureHpa),
+    humidityPercent: contextNumber(source.humidityPercent),
+    sunDurationSeconds: contextNumber(source.sunDurationSeconds),
     energyUsedWh: contextNumber(source.energyUsedWh),
     fuelUsedMl: contextNumber(source.fuelUsedMl),
     motorRunTimeSeconds: contextNumber(source.motorRunTimeSeconds),

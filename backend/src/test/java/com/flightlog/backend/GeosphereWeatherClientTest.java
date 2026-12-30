@@ -31,10 +31,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 class GeosphereWeatherClientTest {
-    private static final String STATION_PATH = "/v1/station/current/tawes-v1-10min/filter";
-    private static final String OBSERVATION_PATH = "/v1/station/historical/tawes-v1-10min";
+    private static final String STATION_PATH = "/v1/station/historical/klima-v2-10min/filter";
+    private static final String OBSERVATION_PATH = "/v1/station/historical/klima-v2-10min";
     private static final String OBSERVATION_QUERY_PREFIX =
-            "parameters=TL,FF,DD,FFX&start=2026-01-02T10:10&end=2026-01-02T10:10&station_ids=";
+            "parameters=tl,ff,dd,ffx,p,rf,so&start=2026-01-02T10:10&end=2026-01-02T10:10&station_ids=";
     private static final double EARTH_RADIUS_KM = 6371.0;
 
     private final List<StubServer> servers = new CopyOnWriteArrayList<>();
@@ -51,8 +51,9 @@ class GeosphereWeatherClientTest {
         MutableClock clock = new MutableClock(now);
         String stationJson = stationResponse(
                 station("station-1", "Station One", 48.0, 16.0));
-        String observationJson = observationResponse("2026-01-02T10:10:00+00:00",
-                data("12.25"), data("1.125"), data("359.6"), data("2.5"));
+        String observationJson = weatherObservation("2026-01-02T10:10:00+00:00",
+                data("12.25"), data("1.125"), data("359.6"), data("2.5"), data("1013.25"), data("55.55"),
+                data("123.5"));
         StubServer stub = server((path, query) -> path.equals(STATION_PATH) && "is_active=true".equals(query)
                 ? StubResponse.json(200, stationJson)
                 : path.equals(OBSERVATION_PATH)
@@ -70,7 +71,11 @@ class GeosphereWeatherClientTest {
         assertDecimal("4.1", response.windSpeedKmh());
         assertDecimal("9.0", response.windGustKmh());
         assertEquals(0, response.windDirectionDegrees());
+        assertDecimal("1013.3", response.airPressureHpa());
+        assertDecimal("55.6", response.humidityPercent());
+        assertEquals(124, response.sunDurationSeconds());
         assertEquals(2, stub.requests().size());
+        assertNoTawesRequests(stub);
         RecordedRequest stationRequest = stub.requests().get(0);
         assertEquals("GET", stationRequest.method());
         assertEquals(STATION_PATH, stationRequest.path());
@@ -99,7 +104,7 @@ class GeosphereWeatherClientTest {
         GeosphereWeatherClient client = new GeosphereWeatherClient(stub.baseUrl(), 5000, clock);
 
         client.suggest(48.0, 16.0, Instant.parse("2026-01-02T10:09:59Z"));
-        assertEquals("parameters=TL,FF,DD,FFX&start=2026-01-02T10:00&end=2026-01-02T10:00"
+        assertEquals("parameters=tl,ff,dd,ffx,p,rf,so&start=2026-01-02T10:00&end=2026-01-02T10:00"
                 + "&station_ids=station-1", stub.requests().get(1).query());
         expectedTimestamp.set("2026-01-02T10:10:00Z");
         client.suggest(48.0, 16.0, Instant.parse("2026-01-02T10:10:00Z"));
@@ -286,6 +291,13 @@ class GeosphereWeatherClientTest {
         assertNull(partial.windSpeedKmh());
         assertNull(partial.windGustKmh());
         assertNull(partial.windDirectionDegrees());
+        assertNull(partial.airPressureHpa());
+        assertNull(partial.humidityPercent());
+        assertNull(partial.sunDurationSeconds());
+
+        observation.set(observationResponse("2026-01-02T10:10:00+00:00",
+                data("null"), data(""), null, null, data("null"), data(""), null));
+        assertUnavailable(client.suggest(48.0, 16.0, takeoff));
 
         observation.set(observationResponse("2026-01-02T10:10:00+00:00",
                 data("null"), data(""), null, null));
@@ -298,6 +310,87 @@ class GeosphereWeatherClientTest {
         observation.set(observationResponse("2026-01-02T10:20:00+00:00",
                 data("10.0"), null, null, null));
         assertUnavailable(client.suggest(48.0, 16.0, takeoff));
+
+        observation.set(observationResponse("2026-01-02T10:10:00+00:00",
+                null, null, null, null, data("1013.2"), data("55.5"), data("30.4")));
+        WeatherSuggestionResponse measured = client.suggest(48.0, 16.0, takeoff);
+        assertTrue(measured.available());
+        assertNull(measured.temperatureCelsius());
+        assertDecimal("1013.2", measured.airPressureHpa());
+        assertDecimal("55.5", measured.humidityPercent());
+        assertEquals(30, measured.sunDurationSeconds());
+    }
+
+    @Test
+    void selectsTheNearestTopLevelStationAndIgnoresNestedSubStations() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-01-02T10:00:00Z"));
+        String nested = station("nested", "Nested Station", 0.0, 0.0);
+        double fartherLongitude = Math.toDegrees(40.0 / EARTH_RADIUS_KM);
+        double closerLongitude = Math.toDegrees(20.0 / EARTH_RADIUS_KM);
+        String stations = stationResponse(
+                stationWithSubStations("top-far", "Top Far Station", 0.0, fartherLongitude, nested),
+                stationWithSubStations("top-near", "Top Near Station", 0.0, closerLongitude, nested));
+        String observation = observationResponse("2026-01-02T10:10:00Z", data("10.0"), data("1.0"), data("10.0"),
+                data("1.5"));
+        StubServer stub = server((path, query) -> path.equals(STATION_PATH)
+                ? StubResponse.json(200, stations)
+                : path.equals(OBSERVATION_PATH)
+                        ? StubResponse.json(200, observation)
+                        : StubResponse.json(404, "{}"));
+        GeosphereWeatherClient client = new GeosphereWeatherClient(stub.baseUrl(), 5000, clock);
+
+        WeatherSuggestionResponse response = client.suggest(0.0, 0.0, Instant.parse("2026-01-02T10:15:00Z"));
+
+        assertTrue(response.available());
+        assertEquals("Top Near Station", response.stationName());
+        assertEquals(OBSERVATION_QUERY_PREFIX + "top-near", stub.requests().get(1).query());
+    }
+
+    @Test
+    void roundsPressureHumidityAndSunDurationHalfUpAndTreatsOutOfRangeValuesAsNull() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-01-02T10:00:00Z"));
+        String stations = stationResponse(station("station-1", "Station One", 48.0, 16.0));
+        AtomicReference<String> observation = new AtomicReference<>(weatherObservation(
+                "2026-01-02T10:10:00Z", null, null, null, null,
+                data("999.95"), data("99.95"), data("599.5")));
+        StubServer stub = server((path, query) -> path.equals(STATION_PATH)
+                ? StubResponse.json(200, stations)
+                : path.equals(OBSERVATION_PATH)
+                        ? StubResponse.json(200, observation.get())
+                        : StubResponse.json(404, "{}"));
+        GeosphereWeatherClient client = new GeosphereWeatherClient(stub.baseUrl(), 5000, clock);
+        Instant takeoff = Instant.parse("2026-01-02T10:15:00Z");
+
+        WeatherSuggestionResponse rounded = client.suggest(48.0, 16.0, takeoff);
+        assertTrue(rounded.available());
+        assertDecimal("1000.0", rounded.airPressureHpa());
+        assertDecimal("100.0", rounded.humidityPercent());
+        assertEquals(600, rounded.sunDurationSeconds());
+
+        observation.set(weatherObservation("2026-01-02T10:10:00Z", null, null, null, null,
+                data("1500.0"), data("0.0"), data("0.0")));
+        WeatherSuggestionResponse boundaries = client.suggest(48.0, 16.0, takeoff);
+        assertTrue(boundaries.available());
+        assertDecimal("1500.0", boundaries.airPressureHpa());
+        assertDecimal("0.0", boundaries.humidityPercent());
+        assertEquals(0, boundaries.sunDurationSeconds());
+
+        observation.set(weatherObservation("2026-01-02T10:10:00Z", null, null, null, null,
+                data("1500.05"), data("100.05"), data("600.5")));
+        assertUnavailable(client.suggest(48.0, 16.0, takeoff));
+
+        observation.set(weatherObservation("2026-01-02T10:10:00Z", null, null, null, null,
+                data("-0.06"), data("-0.05"), data("-0.5")));
+        assertUnavailable(client.suggest(48.0, 16.0, takeoff));
+
+        observation.set(weatherObservation("2026-01-02T10:10:00Z", data("10.0"), null, null, null,
+                data("1500.05"), data("100.05"), data("600.5")));
+        WeatherSuggestionResponse outOfRange = client.suggest(48.0, 16.0, takeoff);
+        assertTrue(outOfRange.available());
+        assertDecimal("10.0", outOfRange.temperatureCelsius());
+        assertNull(outOfRange.airPressureHpa());
+        assertNull(outOfRange.humidityPercent());
+        assertNull(outOfRange.sunDurationSeconds());
     }
 
     @Test
@@ -345,6 +438,16 @@ class GeosphereWeatherClientTest {
         assertNull(response.windSpeedKmh());
         assertNull(response.windGustKmh());
         assertNull(response.windDirectionDegrees());
+        assertNull(response.airPressureHpa());
+        assertNull(response.humidityPercent());
+        assertNull(response.sunDurationSeconds());
+    }
+
+    private static void assertNoTawesRequests(StubServer stub) {
+        for (RecordedRequest request : stub.requests()) {
+            String target = (request.path() + "?" + request.query()).toLowerCase(java.util.Locale.ROOT);
+            assertFalse(target.contains("tawes"), "The client must not request a TAWES URL: " + target);
+        }
     }
 
     private static void assertDecimal(String expected, BigDecimal actual) {
@@ -358,19 +461,48 @@ class GeosphereWeatherClientTest {
                 + ",\"lon\":" + longitude + "}";
     }
 
+    private static String stationWithSubStations(String id, String name, double latitude, double longitude,
+            String subStations) {
+        return "{\"id\":\"" + id + "\",\"name\":\"" + name + "\",\"lat\":" + latitude
+                + ",\"lon\":" + longitude + ",\"sub_stations\":[" + subStations + "]}";
+    }
+
     private static String stationResponse(String... stations) {
         return "{\"matching_stations\":[" + String.join(",", stations) + "]}";
     }
 
     private static String observationResponse(String timestamp, String temperature, String windSpeed,
             String windDirection, String windGust) {
+        return observationResponse(timestamp, temperature, windSpeed, windDirection, windGust, null, null, null);
+    }
+
+    private static String weatherObservation(String timestamp, String temperature, String windSpeed,
+            String windDirection, String windGust, String pressure, String humidity, String sunDuration) {
+        return observationResponse(timestamp, temperature, windSpeed, windDirection, windGust, pressure, humidity,
+                sunDuration);
+    }
+
+    private static String observationResponse(String timestamp, String temperature, String windSpeed,
+            String windDirection, String windGust, String pressure, String humidity, String sunDuration) {
         StringBuilder parameters = new StringBuilder();
-        appendParameter(parameters, "TL", temperature);
-        appendParameter(parameters, "FF", windSpeed);
-        appendParameter(parameters, "DD", windDirection);
-        appendParameter(parameters, "FFX", windGust);
+        appendParameter(parameters, "tl", temperature);
+        appendParameter(parameters, "ff", windSpeed);
+        appendParameter(parameters, "dd", windDirection);
+        appendParameter(parameters, "ffx", windGust);
+        appendParameter(parameters, "p", pressure);
+        appendParameter(parameters, "rf", humidity);
+        appendParameter(parameters, "so", sunDuration);
+        appendQualityFlags(parameters);
         return "{\"timestamps\":[\"" + timestamp + "\"],\"features\":[{\"properties\":{\"parameters\":{"
                 + parameters + "}}}]}";
+    }
+
+    private static void appendQualityFlags(StringBuilder parameters) {
+        if (parameters.length() > 0) {
+            parameters.append(',');
+        }
+        parameters.append("\"tl_flag\":{\"data\":[1]},\"p_flag\":{\"data\":[0]},")
+                .append("\"rf_flag\":{\"data\":[\"unusable\"]},\"so_flag\":{\"data\":[1]}");
     }
 
     private static void appendParameter(StringBuilder parameters, String name, String value) {

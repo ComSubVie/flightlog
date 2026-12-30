@@ -47,6 +47,18 @@ public final class FlightContext {
             + "through 359 inclusive, as a JSON integer; fractional numbers, numeric strings, and booleans are "
             + "rejected. Omission or null records no wind direction; a correction replaces the stored value and "
             + "omission or null clears it.";
+    public static final String AIR_PRESSURE_DESCRIPTION = "Optional air pressure in hPa from 0 through 1500 "
+            + "inclusive, stored as an exact decimal JSON number; numeric strings and other non-number values "
+            + "are rejected. Omission or null records no air pressure; a correction replaces the stored value "
+            + "and omission or null clears it.";
+    public static final String HUMIDITY_DESCRIPTION = "Optional relative humidity in percent from 0 through 100 "
+            + "inclusive, stored as an exact decimal JSON number; numeric strings and other non-number values "
+            + "are rejected. Omission or null records no humidity; a correction replaces the stored value and "
+            + "omission or null clears it.";
+    public static final String SUN_DURATION_DESCRIPTION = "Optional sun duration in whole seconds from 0 through "
+            + "600 inclusive, as a JSON integer; numeric strings, booleans, and fractional numbers are rejected. "
+            + "Omission or null records no sun duration; a correction replaces the stored value and omission or "
+            + "null clears it.";
     public static final String ENERGY_USED_DESCRIPTION = "Optional energy used in watt-hours, strictly greater "
             + "than 0 with no maximum, stored as an exact decimal JSON number; numeric strings and other "
             + "non-number values are rejected. Omission or null records no energy used; a correction replaces the "
@@ -62,12 +74,24 @@ public final class FlightContext {
             + "and omission or null clears it.";
     private static final BigDecimal TEMPERATURE_MIN = new BigDecimal("-100");
     private static final BigDecimal TEMPERATURE_MAX = new BigDecimal("100");
+    private static final BigDecimal AIR_PRESSURE_MIN = BigDecimal.ZERO;
+    private static final BigDecimal AIR_PRESSURE_MAX = new BigDecimal("1500");
+    private static final BigDecimal HUMIDITY_MIN = BigDecimal.ZERO;
+    private static final BigDecimal HUMIDITY_MAX = new BigDecimal("100");
+    private static final int SUN_DURATION_MIN = 0;
+    private static final int SUN_DURATION_MAX = 600;
+    private static final String AIR_PRESSURE_ERROR = "Air pressure must be from 0 through 1500 hPa";
+    private static final String HUMIDITY_ERROR = "Humidity must be from 0 through 100 percent";
+    private static final String SUN_DURATION_ERROR = "Sun duration must be from 0 through 600 seconds";
     private static final String FIELD_PURPOSE = "purpose";
     private static final String FIELD_WEATHER = "weather";
     private static final String FIELD_TEMPERATURE = "temperatureCelsius";
     private static final String FIELD_WIND_SPEED = "windSpeedKmh";
     private static final String FIELD_WIND_GUST = "windGustKmh";
     private static final String FIELD_WIND_DIRECTION = "windDirectionDegrees";
+    private static final String FIELD_AIR_PRESSURE = "airPressureHpa";
+    private static final String FIELD_HUMIDITY = "humidityPercent";
+    private static final String FIELD_SUN_DURATION = "sunDurationSeconds";
     private static final String FIELD_ENERGY_USED = "energyUsedWh";
     private static final String FIELD_FUEL_USED = "fuelUsedMl";
     private static final String FIELD_MOTOR_RUN_TIME = "motorRunTimeSeconds";
@@ -78,6 +102,7 @@ public final class FlightContext {
 
     public record Values(FlightPurpose purpose, String weather, BigDecimal temperatureCelsius,
             BigDecimal windSpeedKmh, BigDecimal windGustKmh, Integer windDirectionDegrees,
+            BigDecimal airPressureHpa, BigDecimal humidityPercent, Integer sunDurationSeconds,
             BigDecimal energyUsedWh, BigDecimal fuelUsedMl, Integer motorRunTimeSeconds) {
         public String temperatureCelsiusText() {
             return decimalText(temperatureCelsius);
@@ -89,6 +114,14 @@ public final class FlightContext {
 
         public String windGustKmhText() {
             return decimalText(windGustKmh);
+        }
+
+        public String airPressureHpaText() {
+            return decimalText(airPressureHpa);
+        }
+
+        public String humidityPercentText() {
+            return decimalText(humidityPercent);
         }
 
         public String energyUsedWhText() {
@@ -105,7 +138,8 @@ public final class FlightContext {
     }
 
     public record Raw(JsonNode purpose, JsonNode weather, JsonNode temperatureCelsius, JsonNode windSpeedKmh,
-            JsonNode windGustKmh, JsonNode windDirectionDegrees, JsonNode energyUsedWh, JsonNode fuelUsedMl,
+            JsonNode windGustKmh, JsonNode windDirectionDegrees, JsonNode airPressureHpa, JsonNode humidityPercent,
+            JsonNode sunDurationSeconds, JsonNode energyUsedWh, JsonNode fuelUsedMl,
             JsonNode motorRunTimeSeconds) {
     }
 
@@ -117,6 +151,9 @@ public final class FlightContext {
                 parseDecimal(raw.windSpeedKmh(), FIELD_WIND_SPEED, "Wind speed"),
                 parseDecimal(raw.windGustKmh(), FIELD_WIND_GUST, "Wind gust"),
                 parseInteger(raw.windDirectionDegrees(), FIELD_WIND_DIRECTION, "Wind direction"),
+                parseDecimal(raw.airPressureHpa(), FIELD_AIR_PRESSURE, "Air pressure"),
+                parseDecimal(raw.humidityPercent(), FIELD_HUMIDITY, "Humidity"),
+                parseInteger(raw.sunDurationSeconds(), FIELD_SUN_DURATION, "Sun duration"),
                 parseDecimal(raw.energyUsedWh(), FIELD_ENERGY_USED, "Energy used"),
                 parseDecimal(raw.fuelUsedMl(), FIELD_FUEL_USED, "Fuel used"),
                 parseInteger(raw.motorRunTimeSeconds(), FIELD_MOTOR_RUN_TIME, "Motor run time")),
@@ -131,6 +168,12 @@ public final class FlightContext {
                 requireNonnegative(input.windSpeedKmh(), FIELD_WIND_SPEED, "Wind speed"),
                 requireNonnegative(input.windGustKmh(), FIELD_WIND_GUST, "Wind gust"),
                 requireDirection(input.windDirectionDegrees()),
+                requireBounded(input.airPressureHpa(), AIR_PRESSURE_MIN, AIR_PRESSURE_MAX, FIELD_AIR_PRESSURE,
+                        AIR_PRESSURE_ERROR),
+                requireBounded(input.humidityPercent(), HUMIDITY_MIN, HUMIDITY_MAX, FIELD_HUMIDITY,
+                        HUMIDITY_ERROR),
+                requireBounded(input.sunDurationSeconds(), SUN_DURATION_MIN, SUN_DURATION_MAX,
+                        FIELD_SUN_DURATION, SUN_DURATION_ERROR),
                 requirePositive(input.energyUsedWh(), FIELD_ENERGY_USED, "Energy used", "Wh"),
                 requirePositive(input.fuelUsedMl(), FIELD_FUEL_USED, "Fuel used", "ml"),
                 requireMotorRunTime(input.motorRunTimeSeconds(), durationSeconds));
@@ -222,6 +265,21 @@ public final class FlightContext {
     private static Integer requireDirection(Integer value) {
         if (value != null && (value < 0 || value > WIND_DIRECTION_MAX)) {
             throw invalid(FIELD_WIND_DIRECTION, "Wind direction must be from 0 through 359 degrees");
+        }
+        return value;
+    }
+
+    private static BigDecimal requireBounded(BigDecimal value, BigDecimal min, BigDecimal max, String field,
+            String message) {
+        if (value != null && (value.compareTo(min) < 0 || value.compareTo(max) > 0)) {
+            throw invalid(field, message);
+        }
+        return value;
+    }
+
+    private static Integer requireBounded(Integer value, int min, int max, String field, String message) {
+        if (value != null && (value < min || value > max)) {
+            throw invalid(field, message);
         }
         return value;
     }

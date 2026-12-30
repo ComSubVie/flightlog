@@ -2797,7 +2797,8 @@ describe('flight-copy-register', () => {
     batteryIds: [500, 501], takeoffAt: '2025-05-01T09:00:00Z', durationSeconds: 540,
     takeoffLandingCount: 2, event: 'Past incident', batteryConnectionMode: 'SERIES',
     purpose: 'TRAINING', weather: 'Clear skies', temperatureCelsius: 14.5, windSpeedKmh: 6.5,
-    windGustKmh: 9.5, windDirectionDegrees: 180, energyUsedWh: 30.5, fuelUsedMl: 5.5,
+    windGustKmh: 9.5, windDirectionDegrees: 180, airPressureHpa: 1013.25, humidityPercent: 55.5,
+    sunDurationSeconds: 124, energyUsedWh: 30.5, fuelUsedMl: 5.5,
     motorRunTimeSeconds: 200,
   }
 
@@ -3007,6 +3008,9 @@ describe('flight-copy-register', () => {
     expect((wrapper.get('#flight-wind-speed').element as HTMLInputElement).value).toBe('6.5')
     expect((wrapper.get('#flight-wind-gust').element as HTMLInputElement).value).toBe('9.5')
     expect((wrapper.get('#flight-wind-direction').element as HTMLInputElement).value).toBe('180')
+    expect((wrapper.get('#flight-air-pressure').element as HTMLInputElement).value).toBe('1013.25')
+    expect((wrapper.get('#flight-humidity').element as HTMLInputElement).value).toBe('55.5')
+    expect((wrapper.get('#flight-sun-duration').element as HTMLInputElement).value).toBe('124')
     expect((wrapper.get('#flight-energy-used').element as HTMLInputElement).value).toBe('30.5')
     expect((wrapper.get('#flight-fuel-used').element as HTMLInputElement).value).toBe('5.5')
     expect((wrapper.get('#flight-motor-run-time').element as HTMLInputElement).value).toBe('200')
@@ -3037,6 +3041,9 @@ describe('flight-copy-register', () => {
       windSpeedKmh: 6.5,
       windGustKmh: 9.5,
       windDirectionDegrees: 180,
+      airPressureHpa: 1013.25,
+      humidityPercent: 55.5,
+      sunDurationSeconds: 124,
       energyUsedWh: 30.5,
       fuelUsedMl: 5.5,
       motorRunTimeSeconds: 200,
