@@ -43,7 +43,7 @@ class PilotModelFlightSummaryApiTest {
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final String PASSWORD = "StrongTestPassword123!";
     private static final Set<String> FLIGHT_SUMMARY_SCHEMAS = Set.of("PilotResponse", "ModelResponse",
-            "FlightStatisticsAirfieldRankingResponse", "FlightStatisticsBatteryResponse",
+            "FlightDayResponse", "FlightStatisticsAirfieldRankingResponse", "FlightStatisticsBatteryResponse",
             "FlightStatisticsMonthResponse", "FlightStatisticsPeriodResponse", "FlightStatisticsRankingResponse",
             "FlightStatisticsSummaryResponse", "FlightStatisticsYearResponse");
 
@@ -250,6 +250,16 @@ class PilotModelFlightSummaryApiTest {
                         "manufacturer", "sourceUrl", "notes"),
                 "Total number of recorded flights for this model; 0 when none exist.",
                 "Sum of durationSeconds across all recorded flights for this model; 0 when none exist.");
+        Set<String> flightDayProperties = Set.of("date", "airfieldId", "airfieldName", "flightCount",
+                "totalDurationSeconds", "firstTakeoffAt", "lastLandingAt");
+        assertFlightSummarySchema(schemas, "FlightDayResponse", flightDayProperties,
+                Set.of("airfieldId", "airfieldName"),
+                "Number of matching flights in this UTC date and airfield group; each flight counts once "
+                        + "regardless of batteries or takeoff/landing count, and the value is never 0 because a "
+                        + "day without matching flights has no group.",
+                "Sum of durationSeconds in seconds for matching flights in this UTC date and airfield group; "
+                        + "each flight counts once regardless of batteries or takeoff/landing count, and the value "
+                        + "is never 0 because every group has at least one flight.");
         schemas.fields().forEachRemaining(entry -> {
             String schemaName = entry.getKey();
             JsonNode properties = entry.getValue().path("properties");
