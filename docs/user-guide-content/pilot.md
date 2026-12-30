@@ -64,6 +64,8 @@ In the Add Flight form, **Copy last flight** fills the form from the latest flig
 
 On a flight you may manage, select the **Edit details** icon to open the **Edit flight** dialog and correct its takeoff time, duration, shared takeoff/landing count, event, or optional context fields. The dialog loads the saved values; select **Save changes** and confirm the dialog closes, the refreshed flight record and count show the correction, and focus returns to the **Edit details** icon. A flight is logged after landing; describe a crash or other special landing in its event/comment rather than a separate count.
 
+On a flight you manage, an eligible caller can select **Delete flight**, confirm the deletion, and return to the refreshed Flights register.
+
 {{capture:pilot-flight-correction-form|PILOT flight detail workspace showing the Edit flight dialog and saved flight values before submission.}}
 
 {{capture:pilot-flight-record-desktop|PILOT flight detail workspace showing the refreshed saved flight and corrected shared takeoff and landing count.}}

@@ -343,6 +343,20 @@ describe('flight list query contract', () => {
     const defaultUrl = new URL(fetchMock.mock.calls[1][0] as string, 'http://localhost')
     expect(Object.fromEntries(defaultUrl.searchParams)).toEqual({ page: '0', size: '20' })
   })
+
+  it('deletes one flight with DELETE and returns the bodyless void result', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const result = await flightlogApi.flights.delete(42)
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/flights/42')
+    expect(fetchMock.mock.calls[0][1].method).toBe('DELETE')
+    expect(result).toBeUndefined()
+    expectTypeOf<Parameters<typeof flightlogApi.flights.delete>[0]>().toEqualTypeOf<number>()
+    expectTypeOf<Awaited<ReturnType<typeof flightlogApi.flights.delete>>>().toEqualTypeOf<void>()
+  })
 })
 
 describe('JSON merge multipart request contract', () => {

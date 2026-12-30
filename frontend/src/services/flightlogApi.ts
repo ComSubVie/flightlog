@@ -248,6 +248,7 @@ export const flightlogApi = {
     get: (id: number) => http.get<FlightResponse>(`/api/flights/${id}`),
     create: (data: FlightRequest) => http.post<FlightResponse>('/api/flights', data),
     correct: (id: number, data: FlightRequest) => http.put<FlightResponse>(`/api/flights/${id}`, data),
+    delete: (id: number) => http.delete<void>(`/api/flights/${id}`),
   },
 
   statistics: {

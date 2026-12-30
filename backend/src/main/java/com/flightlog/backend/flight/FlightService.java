@@ -21,6 +21,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.stereotype.Component;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,27 +29,23 @@ import org.springframework.transaction.annotation.Transactional;
 public class FlightService {
     private final FlightRepository flightRepository;
     private final FlightResourceLookup resourceLookup;
-    private final ModelService modelService;
-    private final AccessPolicy accessPolicy;
-    private final AuditService auditService;
+    private final FlightWriteSupport writeSupport;
 
     public FlightService(FlightRepository flightRepository, FlightResourceLookup resourceLookup,
-            ModelService modelService, AccessPolicy accessPolicy, AuditService auditService) {
+            FlightWriteSupport writeSupport) {
         this.flightRepository = flightRepository;
         this.resourceLookup = resourceLookup;
-        this.modelService = modelService;
-        this.accessPolicy = accessPolicy;
-        this.auditService = auditService;
+        this.writeSupport = writeSupport;
     }
 
     @Transactional
     @PreAuthorize("hasAnyRole('PILOT', 'ADMIN')")
     public FlightResponse create(FlightRequest request) {
         requireAirfieldReference(request, false);
-        modelService.lockFlightWrites();
-        accessPolicy.requirePilotManager(request.pilotId());
+        writeSupport.lockFlightWrites();
+        writeSupport.requirePilotManager(request.pilotId());
         Flight flight = createOrCorrect(null, request);
-        auditService.record(EntityType.FLIGHT, flight.getId(), "FLIGHT_RECORDED", "Flight recorded");
+        writeSupport.recordFlightAudit(flight.getId(), "FLIGHT_RECORDED", "Flight recorded");
         return response(flight);
     }
 
@@ -57,7 +54,7 @@ public class FlightService {
     public PageResponse<FlightResponse> list(FlightListParameters filters) {
         Pageable pageable = PageParameters.pageable(filters.getPage(), filters.getSize());
         if (filters.getAirfieldId() != null
-                && !resourceLookup.canReadAirfield(filters.getAirfieldId(), accessPolicy)) {
+                && !writeSupport.canReadAirfield(filters.getAirfieldId(), resourceLookup)) {
             return new PageResponse<>(List.of(), pageable.getPageNumber(), pageable.getPageSize(), 0, 0);
         }
         var sortRequest = FlightListSort.parse(filters.getSort(), filters.getOrder());
@@ -98,19 +95,32 @@ public class FlightService {
     @PreAuthorize("hasAnyRole('ADMIN', 'PILOT')")
     public FlightResponse correct(Long id, FlightRequest request) {
         requireAirfieldReference(request, true);
-        modelService.lockFlightWrites();
+        writeSupport.lockFlightWrites();
         Flight flight = findFlight(id);
-        accessPolicy.requirePilotManager(flight.getPilot().getId());
-        accessPolicy.requirePilotManager(request.pilotId());
+        writeSupport.requirePilotManager(flight.getPilot().getId());
+        writeSupport.requirePilotManager(request.pilotId());
         Flight corrected = createOrCorrect(flight, request);
-        auditService.record(EntityType.FLIGHT, id, "FLIGHT_CORRECTED", "Flight corrected");
+        writeSupport.recordFlightAudit(id, "FLIGHT_CORRECTED", "Flight corrected");
         return response(corrected);
+    }
+
+    @Transactional
+    @PreAuthorize("hasAnyRole('ADMIN', 'PILOT')")
+    public void delete(Long id) {
+        writeSupport.lockFlightWrites();
+        Flight flight = findFlight(id);
+        writeSupport.requirePilotManager(flight.getPilot().getId());
+        writeSupport.recordFlightAudit(id, "FLIGHT_DELETED", "Flight deleted");
+        writeSupport.retainHistory(flight);
+        flight.getBatteries().clear();
+        flightRepository.delete(flight);
+        flightRepository.flush();
     }
 
     private Flight createOrCorrect(Flight existing, FlightRequest request) {
         FlightContext.Values context = FlightContext.normalizeRaw(request.flightContext(), request.durationSeconds());
         Pilot pilot = resourceLookup.pilot(request.pilotId());
-        AircraftModel model = modelService.findModel(request.modelId());
+        AircraftModel model = writeSupport.findModel(request.modelId());
         if (!model.hasPilot(pilot.getId())) {
             throw ApiException.badRequest("The selected model does not belong to the selected pilot");
         }
@@ -138,13 +148,13 @@ public class FlightService {
         if (request.airfieldId() == null) {
             if (request.airfieldIdPresent() && existing != null
                     && existing.getPilot().getId().equals(pilot.getId())
-                    && !accessPolicy.canReadAirfield(existing.getAirfield())) {
+                    && !writeSupport.canReadAirfield(existing.getAirfield())) {
                 return existing.getAirfield();
             }
             throw ApiException.badRequest("An accessible airfield is required for this flight");
         }
         Airfield airfield = resourceLookup.airfield(request.airfieldId());
-        if (!accessPolicy.canUseAirfieldForPilot(airfield, pilot.getId())) {
+        if (!writeSupport.canUseAirfieldForPilot(airfield, pilot.getId())) {
             throw ApiException.badRequest("The selected airfield is not available to the flight's actual pilot");
         }
         return airfield;
@@ -162,7 +172,7 @@ public class FlightService {
     }
 
     private FlightResponse response(Flight flight) {
-        return FlightResponse.from(flight, accessPolicy.canReadAirfield(flight.getAirfield()));
+        return FlightResponse.from(flight, writeSupport.canReadAirfield(flight.getAirfield()));
     }
 
     private void validateBatteries(Pilot pilot, List<Battery> batteries) {
@@ -179,5 +189,53 @@ public class FlightService {
     private Flight findFlight(Long id) {
         return flightRepository.findWithAssociationsById(id)
                 .orElseThrow(() -> ApiException.notFound("Flight not found"));
+    }
+
+    @Component
+    static final class FlightWriteSupport {
+        private final ModelService modelService;
+        private final AccessPolicy accessPolicy;
+        private final AuditService auditService;
+        private final FlightImportHistoryRetainer historyRetainer;
+
+        FlightWriteSupport(ModelService modelService, AccessPolicy accessPolicy, AuditService auditService,
+                FlightImportHistoryRetainer historyRetainer) {
+            this.modelService = modelService;
+            this.accessPolicy = accessPolicy;
+            this.auditService = auditService;
+            this.historyRetainer = historyRetainer;
+        }
+
+        void lockFlightWrites() {
+            modelService.lockFlightWrites();
+        }
+
+        void requirePilotManager(Long pilotId) {
+            accessPolicy.requirePilotManager(pilotId);
+        }
+
+        void recordFlightAudit(Long flightId, String action, String summary) {
+            auditService.record(EntityType.FLIGHT, flightId, action, summary);
+        }
+
+        void retainHistory(Flight flight) {
+            historyRetainer.retain(flight);
+        }
+
+        AircraftModel findModel(Long id) {
+            return modelService.findModel(id);
+        }
+
+        boolean canReadAirfield(Long airfieldId, FlightResourceLookup lookup) {
+            return lookup.canReadAirfield(airfieldId, accessPolicy);
+        }
+
+        boolean canReadAirfield(Airfield airfield) {
+            return accessPolicy.canReadAirfield(airfield);
+        }
+
+        boolean canUseAirfieldForPilot(Airfield airfield, Long pilotId) {
+            return accessPolicy.canUseAirfieldForPilot(airfield, pilotId);
+        }
     }
 }

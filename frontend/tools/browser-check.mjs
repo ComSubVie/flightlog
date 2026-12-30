@@ -19923,6 +19923,7 @@ async function runRealScenarios(
     "register-sorting-flights-batteries-airfields",
     "pagination-page-numbers",
     "flight-copy-admin",
+    "flight-delete-admin",
   ]);
   const scenario = async (role, name, run) => {
     checkAborted(signal);
@@ -46086,6 +46087,296 @@ async function runRealScenarios(
         draft: detailCopiedDraft,
       },
       viewer: { copyControl: false, editControl: false },
+    });
+  });
+
+  await scenario("ADMIN", "flight-delete-admin", async () => {
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal);
+    await visit(cdp, `${FRONTEND_URL}/flights`, signal);
+    await waitHeading("Flights");
+    const createdEvent = `Feature-T54 disposable deletion flight ${setup.pilotName}`;
+    const creationStart = apiEvents.at(-1)?.sequence ?? 0;
+    const created = await createFlightThroughUi(
+      browser,
+      {
+        pilotName: setup.pilotName,
+        modelName: setup.modelName,
+        airfieldName: setup.airfieldName,
+        durationSeconds: 420,
+        takeoffLandingCount: 1,
+        event: createdEvent,
+        takeoffAt: "2044-09-14T12:00:00Z",
+      },
+      signal,
+    );
+    const creationRequests = apiEvents.filter(
+      (event) =>
+        event.type === "request" &&
+        event.method === "POST" &&
+        event.pathname === "/api/flights" &&
+        event.startedAtSequence > creationStart,
+    );
+    if (creationRequests.length !== 1) {
+      throw new Error(
+        `The disposable deletion flight creation did not issue exactly one POST: ${creationRequests.length}.`,
+      );
+    }
+    const createdResponse = await waitForApiEvent(
+      browser,
+      (event) =>
+        event.type === "response" &&
+        event.method === "POST" &&
+        event.pathname === "/api/flights" &&
+        event.startedAtSequence === created.sequence &&
+        event.createdFlightSummary,
+      signal,
+      "The disposable deletion flight creation response was not captured.",
+    );
+    const flightId = createdResponse.createdFlightSummary?.id;
+    if (createdResponse.status !== 201 || !Number.isInteger(flightId)) {
+      throw new Error(
+        `The disposable deletion flight was not created: ${JSON.stringify({
+          status: createdResponse.status,
+          summary: createdResponse.createdFlightSummary ?? null,
+        })}.`,
+      );
+    }
+    await waitForBrowser(
+      cdp,
+      '!document.querySelector("#flight-pilot")',
+      signal,
+      "The disposable deletion flight form did not close after saving.",
+    );
+
+    const viewerStart = browser.apiEventSequence;
+    await signIn(cdp, FRONTEND_URL, setup.viewer, signal);
+    await visit(cdp, `${FRONTEND_URL}/flights/${flightId}`, signal);
+    await waitForElementTextIncludes(
+      cdp,
+      ".detail-grid",
+      createdEvent,
+      signal,
+      "the VIEWER disposable deletion flight detail",
+    );
+    await assertAbsent(cdp, ".detail-delete-control button", "viewer flight delete control");
+    await assertAbsent(cdp, '.detail-heading button[aria-label="Delete flight"]',
+      "viewer flight delete header control");
+    const viewerHeading = await browserEvaluate(
+      cdp,
+      'document.querySelector(".detail-heading")?.innerText ?? ""',
+    );
+    if (viewerHeading.includes("Delete flight")) {
+      throw new Error("The VIEWER flight detail exposed a Delete flight control.");
+    }
+    const viewerDeleteRequests = apiEvents.filter(
+      (event) =>
+        event.type === "request" &&
+        event.method === "DELETE" &&
+        event.pathname === `/api/flights/${flightId}` &&
+        event.sequence > viewerStart,
+    );
+    if (viewerDeleteRequests.length !== 0) {
+      throw new Error(
+        `The VIEWER flight detail started a DELETE request: ${JSON.stringify(viewerDeleteRequests)}.`,
+      );
+    }
+
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal);
+    const detailQuery = `page=0&pilotId=${setup.pilotId}`;
+    await visit(cdp, `${FRONTEND_URL}/flights/${flightId}?${detailQuery}`, signal);
+    await waitForElementTextIncludes(
+      cdp,
+      ".detail-grid",
+      createdEvent,
+      signal,
+      "the ADMIN disposable deletion flight detail",
+    );
+    await waitForVisible(cdp, ".detail-delete-control button", "flight delete header control", signal);
+    const deleteControlLabel = await browserEvaluate(
+      cdp,
+      'document.querySelector(".detail-delete-control button")?.innerText.trim() ?? ""',
+    );
+    if (deleteControlLabel !== "Delete flight") {
+      throw new Error(
+        `The flight delete header control did not expose the exact accessible name: ${JSON.stringify(deleteControlLabel)}.`,
+      );
+    }
+    const deletePath = `/api/flights/${flightId}`;
+    const readDialogState = () =>
+      browserEvaluate(
+        cdp,
+        `(() => {
+        const dialog = document.querySelector('[role="alertdialog"]');
+        if (!dialog) return null;
+        const labelId = dialog.getAttribute("aria-labelledby");
+        return {
+          role: dialog.getAttribute("role"),
+          ariaModal: dialog.getAttribute("aria-modal"),
+          title: labelId ? document.getElementById(labelId)?.innerText.trim() ?? null : null,
+          text: dialog.innerText,
+          cancelFocused: document.activeElement?.matches('.flight-delete-confirm .form-actions button.button-secondary')
+            && document.activeElement?.innerText.trim() === "Cancel",
+        };
+      })()`,
+      );
+
+    const cancelStart = browser.apiEventSequence;
+    await clickWithBrowserInput(cdp, ".detail-delete-control button", signal);
+    await waitForVisible(cdp, '.flight-delete-confirm[role="alertdialog"]',
+      "flight delete confirmation dialog", signal);
+    await waitForBrowser(
+      cdp,
+      'document.activeElement?.matches(".flight-delete-confirm .form-actions button.button-secondary") && document.activeElement?.innerText.trim() === "Cancel"',
+      signal,
+      "Opening the flight delete confirmation did not focus Cancel.",
+    );
+    const openedDialog = await readDialogState();
+    if (
+      openedDialog?.role !== "alertdialog" ||
+      openedDialog?.ariaModal !== "true" ||
+      openedDialog?.title !== "Delete flight?" ||
+      !openedDialog?.text.includes("comments and audit history are kept")
+    ) {
+      throw new Error(
+        `The flight delete confirmation did not expose the required alertdialog semantics: ${JSON.stringify(openedDialog)}.`,
+      );
+    }
+    await clickWithBrowserInput(cdp, ".flight-delete-confirm .form-actions button.button-secondary", signal);
+    await waitForBrowser(
+      cdp,
+      '!document.querySelector("[role=alertdialog]")',
+      signal,
+      "The flight delete confirmation did not close after Cancel.",
+    );
+    await waitForBrowser(
+      cdp,
+      'document.activeElement?.matches(".detail-delete-control button") && document.activeElement?.innerText.trim() === "Delete flight"',
+      signal,
+      "Cancel did not restore focus to the Delete flight header control.",
+    );
+    const cancelDeleteRequests = apiEvents.filter(
+      (event) =>
+        event.type === "request" &&
+        event.method === "DELETE" &&
+        event.pathname === deletePath &&
+        event.sequence > cancelStart,
+    );
+    if (cancelDeleteRequests.length !== 0) {
+      throw new Error(
+        `Cancel of the flight delete confirmation started a DELETE request: ${JSON.stringify(cancelDeleteRequests)}.`,
+      );
+    }
+
+    const escapeStart = browser.apiEventSequence;
+    await clickWithBrowserInput(cdp, ".detail-delete-control button", signal);
+    await waitForVisible(cdp, '.flight-delete-confirm[role="alertdialog"]',
+      "flight delete confirmation dialog for Escape", signal);
+    await waitForBrowser(
+      cdp,
+      'document.activeElement?.matches(".flight-delete-confirm .form-actions button.button-secondary") && document.activeElement?.innerText.trim() === "Cancel"',
+      signal,
+      "Reopening the flight delete confirmation did not focus Cancel.",
+    );
+    await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+    await pressBrowserKey(cdp, "Escape", 27);
+    await cdp.send("Page.bringToFront");
+    await waitForBrowser(
+      cdp,
+      '!document.querySelector("[role=alertdialog]")',
+      signal,
+      "The flight delete confirmation did not close after Escape.",
+    );
+    await waitForBrowser(
+      cdp,
+      'document.activeElement?.matches(".detail-delete-control button") && document.activeElement?.innerText.trim() === "Delete flight"',
+      signal,
+      "Escape did not restore focus to the Delete flight header control.",
+    );
+    const escapeDeleteRequests = apiEvents.filter(
+      (event) =>
+        event.type === "request" &&
+        event.method === "DELETE" &&
+        event.pathname === deletePath &&
+        event.sequence > escapeStart,
+    );
+    if (escapeDeleteRequests.length !== 0) {
+      throw new Error(
+        `Escape of the flight delete confirmation started a DELETE request: ${JSON.stringify(escapeDeleteRequests)}.`,
+      );
+    }
+
+    const confirmStart = browser.apiEventSequence;
+    await clickWithBrowserInput(cdp, ".detail-delete-control button", signal);
+    await waitForVisible(cdp, '.flight-delete-confirm[role="alertdialog"]',
+      "flight delete confirmation dialog for confirmation", signal);
+    await clickWithBrowserInput(cdp, ".flight-delete-confirm .form-actions button.button-danger", signal);
+    const deleteResponse = await waitForApiEvent(
+      browser,
+      (event) =>
+        event.type === "response" &&
+        event.method === "DELETE" &&
+        event.pathname === deletePath &&
+        event.startedAtSequence > confirmStart,
+      signal,
+      "The confirmed flight DELETE request did not complete.",
+    );
+    if (deleteResponse.status !== 204) {
+      throw new Error(
+        `The confirmed flight delete returned HTTP ${deleteResponse.status}.`,
+      );
+    }
+    const confirmDeleteRequests = apiEvents.filter(
+      (event) =>
+        event.type === "request" &&
+        event.method === "DELETE" &&
+        event.pathname === deletePath &&
+        event.sequence > confirmStart,
+    );
+    if (confirmDeleteRequests.length !== 1) {
+      throw new Error(
+        `Confirming the flight delete did not send exactly one DELETE request: ${JSON.stringify(confirmDeleteRequests)}.`,
+      );
+    }
+    await waitForApiResponses(
+      browser,
+      confirmStart,
+      ["/api/flights"],
+      signal,
+      "The Flights register did not refresh after the flight deletion.",
+    );
+    await waitForBrowser(
+      cdp,
+      `(() => {
+      const url = new URL(location.href);
+      return url.pathname === "/flights"
+        && url.searchParams.get("page") === "0"
+        && url.searchParams.get("pilotId") === ${JSON.stringify(String(setup.pilotId))}
+        && document.querySelector(".page-heading h1")?.innerText.trim() === "Flights"
+        && !document.querySelector('a.table-link[href="/flights/${flightId}"]')
+        && !document.body.innerText.includes(${JSON.stringify(createdEvent)});
+    })()`,
+      signal,
+      "The refreshed Flights register did not preserve the query and remove the deleted flight.",
+    );
+    await waitForBrowser(
+      cdp,
+      'document.activeElement?.matches(".page-heading h1") && document.activeElement?.innerText.trim() === "Flights"',
+      signal,
+      "The successful flight deletion did not move focus to the Flights page heading.",
+    );
+    featureEvidence.push({
+      name: "flight-delete-admin",
+      flight: { id: flightId, event: createdEvent },
+      viewer: { deleteControlAbsent: true, deleteRequests: viewerDeleteRequests.length },
+      cancel: { deleteRequests: cancelDeleteRequests.length, focusRestored: true },
+      escape: { deleteRequests: escapeDeleteRequests.length, focusRestored: true },
+      confirm: {
+        status: deleteResponse.status,
+        deleteRequests: confirmDeleteRequests.length,
+        registerQuery: { page: "0", pilotId: String(setup.pilotId) },
+        headingFocused: true,
+        flightAbsent: true,
+      },
     });
   });
 
