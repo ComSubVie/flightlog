@@ -263,6 +263,20 @@
               <input id="flight-wind-direction" v-model="form.windDirectionDegrees" class="form-control"
                 type="number" min="0" max="359" step="1" />
             </FormField>
+            <FormField label="Air pressure (hPa)" field-id="flight-air-pressure"
+              :error="fieldErrors.airPressureHpa">
+              <input id="flight-air-pressure" v-model="form.airPressureHpa" class="form-control"
+                type="number" min="0" max="1500" step="any" />
+            </FormField>
+            <FormField label="Humidity (%)" field-id="flight-humidity" :error="fieldErrors.humidityPercent">
+              <input id="flight-humidity" v-model="form.humidityPercent" class="form-control"
+                type="number" min="0" max="100" step="any" />
+            </FormField>
+            <FormField label="Sun duration (seconds)" field-id="flight-sun-duration"
+              :error="fieldErrors.sunDurationSeconds">
+              <input id="flight-sun-duration" v-model="form.sunDurationSeconds" class="form-control"
+                type="number" min="0" max="600" step="1" />
+            </FormField>
             <div v-if="auth.hasRole('ADMIN', 'PILOT')" class="form-field form-field-full weather-suggestion">
               <button ref="weatherSuggestionButton" class="button button-secondary" type="button"
                 :disabled="weatherSuggestionPending" :aria-busy="weatherSuggestionPending"
@@ -422,7 +436,8 @@ const form = reactive({ name: '', description: '', registration: '', latitude: '
   batteryConnectionMode: '' as '' | 'SERIES' | 'PARALLEL', showAllBatteries: false,
   takeoffAt: '', durationSeconds: 300, takeoffLandingCount: 1, event: '',
   purpose: '', weather: '', temperatureCelsius: '', windSpeedKmh: '', windGustKmh: '',
-  windDirectionDegrees: '', energyUsedWh: '', fuelUsedMl: '', motorRunTimeSeconds: '' })
+  windDirectionDegrees: '', airPressureHpa: '', humidityPercent: '', sunDurationSeconds: '',
+  energyUsedWh: '', fuelUsedMl: '', motorRunTimeSeconds: '' })
 const createHeading = computed(() => `Add ${resourceLabels[props.kind].singular}`)
 const pickerHasDraftCenter = computed(() => {
   const latitude = coordinateNumber(form.latitude)
@@ -640,7 +655,8 @@ function resetForm(): void {
     takeoffAt: new Date(Date.now() - new Date().getTimezoneOffset() * 60_000)
       .toISOString().slice(0, 16), durationSeconds: 300, takeoffLandingCount: 1, event: '',
     purpose: '', weather: '', temperatureCelsius: '', windSpeedKmh: '', windGustKmh: '',
-    windDirectionDegrees: '', energyUsedWh: '', fuelUsedMl: '', motorRunTimeSeconds: '' })
+    windDirectionDegrees: '', airPressureHpa: '', humidityPercent: '', sunDurationSeconds: '',
+    energyUsedWh: '', fuelUsedMl: '', motorRunTimeSeconds: '' })
   Object.keys(fieldErrors).forEach((key) => delete fieldErrors[key])
   formError.value = ''
   copySourceOperation++
@@ -909,6 +925,9 @@ async function submit(): Promise<void> {
           windSpeedKmh: nullableNumber(form.windSpeedKmh),
           windGustKmh: nullableNumber(form.windGustKmh),
           windDirectionDegrees: nullableNumber(form.windDirectionDegrees),
+          airPressureHpa: nullableNumber(form.airPressureHpa),
+          humidityPercent: nullableNumber(form.humidityPercent),
+          sunDurationSeconds: nullableNumber(form.sunDurationSeconds),
           energyUsedWh: nullableNumber(form.energyUsedWh),
           fuelUsedMl: nullableNumber(form.fuelUsedMl),
           motorRunTimeSeconds: nullableNumber(form.motorRunTimeSeconds) })

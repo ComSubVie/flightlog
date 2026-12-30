@@ -644,6 +644,21 @@
                 <input id="edit-flight-wind-direction" v-model="editDraft.windDirectionDegrees" class="form-control"
                   type="number" min="0" max="359" step="1" />
               </FormField>
+              <FormField label="Air pressure (hPa)" field-id="edit-flight-air-pressure"
+                :error="editFieldErrors.airPressureHpa">
+                <input id="edit-flight-air-pressure" v-model="editDraft.airPressureHpa" class="form-control"
+                  type="number" min="0" max="1500" step="any" />
+              </FormField>
+              <FormField label="Humidity (%)" field-id="edit-flight-humidity"
+                :error="editFieldErrors.humidityPercent">
+                <input id="edit-flight-humidity" v-model="editDraft.humidityPercent" class="form-control"
+                  type="number" min="0" max="100" step="any" />
+              </FormField>
+              <FormField label="Sun duration (seconds)" field-id="edit-flight-sun-duration"
+                :error="editFieldErrors.sunDurationSeconds">
+                <input id="edit-flight-sun-duration" v-model="editDraft.sunDurationSeconds" class="form-control"
+                  type="number" min="0" max="600" step="1" />
+              </FormField>
               <div v-if="auth.hasRole('ADMIN', 'PILOT')" class="form-field form-field-full weather-suggestion">
                 <button ref="editWeatherSuggestionButton" class="button button-secondary" type="button"
                   :disabled="editWeatherSuggestionPending" :aria-busy="editWeatherSuggestionPending"
@@ -1013,6 +1028,9 @@ const flightDraftChanged = computed(() => {
     || nullableDraftNumber(editDraft.windSpeedKmh) !== (flight.windSpeedKmh ?? null)
     || nullableDraftNumber(editDraft.windGustKmh) !== (flight.windGustKmh ?? null)
     || nullableDraftNumber(editDraft.windDirectionDegrees) !== (flight.windDirectionDegrees ?? null)
+    || nullableDraftNumber(editDraft.airPressureHpa) !== (flight.airPressureHpa ?? null)
+    || nullableDraftNumber(editDraft.humidityPercent) !== (flight.humidityPercent ?? null)
+    || nullableDraftNumber(editDraft.sunDurationSeconds) !== (flight.sunDurationSeconds ?? null)
     || nullableDraftNumber(editDraft.energyUsedWh) !== (flight.energyUsedWh ?? null)
     || nullableDraftNumber(editDraft.fuelUsedMl) !== (flight.fuelUsedMl ?? null)
     || nullableDraftNumber(editDraft.motorRunTimeSeconds) !== (flight.motorRunTimeSeconds ?? null)
@@ -1121,6 +1139,9 @@ const detailFields = computed<DetailField[]>(() => {
       ['Wind speed', formattedUnit(flightItem.windSpeedKmh, 'km/h')],
       ['Wind gust', formattedUnit(flightItem.windGustKmh, 'km/h')],
       ['Wind direction', formattedDegrees(flightItem.windDirectionDegrees)],
+      ['Air pressure', formattedUnit(flightItem.airPressureHpa, 'hPa')],
+      ['Humidity', formattedUnit(flightItem.humidityPercent, '%')],
+      ['Sun duration', formattedUnit(flightItem.sunDurationSeconds, 's')],
       ['Energy used', formattedUnit(flightItem.energyUsedWh, 'Wh')],
       ['Fuel used', formattedUnit(flightItem.fuelUsedMl, 'ml')],
       ['Motor run time', formatDuration(flightItem.motorRunTimeSeconds)],
@@ -1551,6 +1572,9 @@ function beginEdit(): void {
     windSpeedKmh: decimalDraftText((item as FlightResponse).windSpeedKmh),
     windGustKmh: decimalDraftText((item as FlightResponse).windGustKmh),
     windDirectionDegrees: decimalDraftText((item as FlightResponse).windDirectionDegrees),
+    airPressureHpa: decimalDraftText((item as FlightResponse).airPressureHpa),
+    humidityPercent: decimalDraftText((item as FlightResponse).humidityPercent),
+    sunDurationSeconds: decimalDraftText((item as FlightResponse).sunDurationSeconds),
     energyUsedWh: decimalDraftText((item as FlightResponse).energyUsedWh),
     fuelUsedMl: decimalDraftText((item as FlightResponse).fuelUsedMl),
     motorRunTimeSeconds: decimalDraftText((item as FlightResponse).motorRunTimeSeconds),
@@ -1831,6 +1855,9 @@ async function saveEdit(): Promise<void> {
         windSpeedKmh: nullableDraftNumber(editDraft.windSpeedKmh),
         windGustKmh: nullableDraftNumber(editDraft.windGustKmh),
         windDirectionDegrees: nullableDraftNumber(editDraft.windDirectionDegrees),
+        airPressureHpa: nullableDraftNumber(editDraft.airPressureHpa),
+        humidityPercent: nullableDraftNumber(editDraft.humidityPercent),
+        sunDurationSeconds: nullableDraftNumber(editDraft.sunDurationSeconds),
         energyUsedWh: nullableDraftNumber(editDraft.energyUsedWh),
         fuelUsedMl: nullableDraftNumber(editDraft.fuelUsedMl),
         motorRunTimeSeconds: nullableDraftNumber(editDraft.motorRunTimeSeconds) } as FlightRequest)

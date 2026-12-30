@@ -69,8 +69,10 @@ class BackupImportTransferValidator {
         FlightContext.normalize(new FlightContext.Values(
                 flight.details().purpose(), flight.details().weather(), flight.details().temperatureCelsius(),
                 flight.details().windSpeedKmh(), flight.details().windGustKmh(),
-                flight.details().windDirectionDegrees(), flight.details().energyUsedWh(),
-                flight.details().fuelUsedMl(), flight.details().motorRunTimeSeconds()), flight.durationSeconds());
+                flight.details().windDirectionDegrees(), flight.details().airPressureHpa(),
+                flight.details().humidityPercent(), flight.details().sunDurationSeconds(),
+                flight.details().energyUsedWh(), flight.details().fuelUsedMl(),
+                flight.details().motorRunTimeSeconds()), flight.durationSeconds());
     }
 
     private void validateCharge(BackupDocument.ChargeRecord charge, Set<String> batteryKeys,

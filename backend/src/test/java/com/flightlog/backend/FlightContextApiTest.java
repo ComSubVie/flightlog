@@ -69,6 +69,9 @@ class FlightContextApiTest {
         populated.put("windSpeedKmh", new BigDecimal("15.25"));
         populated.put("windGustKmh", new BigDecimal("22.75"));
         populated.put("windDirectionDegrees", 180);
+        populated.put("airPressureHpa", new BigDecimal("1013.20"));
+        populated.put("humidityPercent", new BigDecimal("55.50"));
+        populated.put("sunDurationSeconds", 124);
         populated.put("energyUsedWh", new BigDecimal("123.4500"));
         populated.put("fuelUsedMl", new BigDecimal("12.50"));
         populated.put("motorRunTimeSeconds", 45);
@@ -80,8 +83,11 @@ class FlightContextApiTest {
                 .andReturn();
         long flightId = id(created.getResponse().getContentAsString());
         ExpectedContext values = new ExpectedContext("TRAINING", "Light wind and sun", "12.50", "15.25", "22.75",
-                180, "123.4500", "12.50", 45);
+                180, "1013.20", "55.50", 124, "123.4500", "12.50", 45);
         assertEquals("12.50", storedDecimal(flightId, "temperature_celsius"));
+        assertEquals("1013.20", storedDecimal(flightId, "air_pressure_hpa"));
+        assertEquals("55.50", storedDecimal(flightId, "humidity_percent"));
+        assertEquals(124, storedInteger(flightId, "sun_duration_seconds"));
         assertEquals("123.4500", storedDecimal(flightId, "energy_used_wh"));
         assertContextTree(tree(created.getResponse().getContentAsString()), values);
         assertContextTree(tree(readFlight(admin, flightId)), values);
@@ -96,6 +102,9 @@ class FlightContextApiTest {
         corrected.put("windSpeedKmh", new BigDecimal("0"));
         corrected.put("windGustKmh", new BigDecimal("0"));
         corrected.put("windDirectionDegrees", 359);
+        corrected.put("airPressureHpa", new BigDecimal("0"));
+        corrected.put("humidityPercent", new BigDecimal("100"));
+        corrected.put("sunDurationSeconds", 600);
         corrected.put("energyUsedWh", new BigDecimal("0.0000001"));
         corrected.put("fuelUsedMl", new BigDecimal("1.25"));
         corrected.put("motorRunTimeSeconds", 480);
@@ -105,7 +114,7 @@ class FlightContextApiTest {
                 .andExpect(status().isOk())
                 .andReturn();
         ExpectedContext correctedValues = new ExpectedContext("COMPETITION", "Rain", "-100", "0", "0", 359,
-                "0.0000001", "1.25", 480);
+                "0", "100", 600, "0.0000001", "1.25", 480);
         assertContextTree(tree(correctedResult.getResponse().getContentAsString()), correctedValues);
         assertContextTree(tree(readFlight(admin, flightId)), correctedValues);
         assertAuditActions(admin, flightId, List.of("FLIGHT_RECORDED", "FLIGHT_CORRECTED"));
@@ -153,6 +162,9 @@ class FlightContextApiTest {
         baselineBody.put("windSpeedKmh", new BigDecimal("5.5"));
         baselineBody.put("windGustKmh", new BigDecimal("8.5"));
         baselineBody.put("windDirectionDegrees", 90);
+        baselineBody.put("airPressureHpa", new BigDecimal("1000.5"));
+        baselineBody.put("humidityPercent", new BigDecimal("50.5"));
+        baselineBody.put("sunDurationSeconds", 90);
         baselineBody.put("energyUsedWh", new BigDecimal("100.25"));
         baselineBody.put("fuelUsedMl", new BigDecimal("20.5"));
         baselineBody.put("motorRunTimeSeconds", 60);
@@ -171,6 +183,11 @@ class FlightContextApiTest {
         invalidValues.put("windSpeedKmh", List.of(new BigDecimal("-0.01"), "5.5"));
         invalidValues.put("windGustKmh", List.of(new BigDecimal("-0.01"), "8.5"));
         invalidValues.put("windDirectionDegrees", List.of(-1, 360, 1.5, "180", true));
+        invalidValues.put("airPressureHpa", List.of(new BigDecimal("-0.01"), new BigDecimal("1500.01"),
+                "1000.5", true));
+        invalidValues.put("humidityPercent", List.of(new BigDecimal("-0.01"), new BigDecimal("100.01"),
+                "50.5", true));
+        invalidValues.put("sunDurationSeconds", List.of(-1, 601, 1.5, "90", true));
         invalidValues.put("energyUsedWh", List.of(BigDecimal.ZERO, new BigDecimal("-1.5"), "100.25"));
         invalidValues.put("fuelUsedMl", List.of(BigDecimal.ZERO, new BigDecimal("-0.01"), "20.5"));
         invalidValues.put("motorRunTimeSeconds", List.of(0, -1, 1.5, "60", true, 2147483648L));
@@ -208,6 +225,58 @@ class FlightContextApiTest {
     }
 
     @Test
+    void rejectsOutOfRangeWeatherMeasurementValuesWithExactFieldMessages() throws Exception {
+        String admin = loginAdmin();
+        Resources resources = createResources(admin, "context-messages");
+        Map<String, Object> baselineBody = validBody(resources);
+        baselineBody.put("weather", "Control weather");
+        baselineBody.put("airPressureHpa", new BigDecimal("1013.25"));
+        baselineBody.put("humidityPercent", new BigDecimal("55.5"));
+        baselineBody.put("sunDurationSeconds", 120);
+        baselineBody.put("durationSeconds", 480);
+        String created = mockMvc.perform(authenticated(post("/api/flights"), admin)
+                        .content(json(baselineBody)))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        long flightId = id(created);
+        String controlFlight = readFlight(admin, flightId);
+        List<String> controlAudit = readAuditActions(admin, flightId);
+        long flightCountBefore = tableCount("flights");
+        long auditCountBefore = tableCount("audit_entries");
+
+        Map<String, Object> invalidFieldValues = new LinkedHashMap<>();
+        invalidFieldValues.put("airPressureHpa", new BigDecimal("1500.01"));
+        invalidFieldValues.put("humidityPercent", new BigDecimal("100.01"));
+        invalidFieldValues.put("sunDurationSeconds", 601);
+        Map<String, String> expectedMessages = Map.of(
+                "airPressureHpa", "Air pressure must be from 0 through 1500 hPa",
+                "humidityPercent", "Humidity must be from 0 through 100 percent",
+                "sunDurationSeconds", "Sun duration must be from 0 through 600 seconds");
+        for (Map.Entry<String, Object> entry : invalidFieldValues.entrySet()) {
+            String field = entry.getKey();
+            Map<String, Object> createBody = new LinkedHashMap<>(baselineBody);
+            createBody.put("takeoffAt", nextTakeoff());
+            createBody.put(field, entry.getValue());
+            assertExactFieldError(admin, post("/api/flights"), createBody, field, expectedMessages.get(field));
+            Map<String, Object> correctionBody = new LinkedHashMap<>(baselineBody);
+            correctionBody.put(field, entry.getValue());
+            assertExactFieldError(admin, put("/api/flights/{id}", flightId), correctionBody, field,
+                    expectedMessages.get(field));
+        }
+        assertEquals(flightCountBefore, tableCount("flights"));
+        assertEquals(auditCountBefore, tableCount("audit_entries"));
+        assertEquals(controlFlight, readFlight(admin, flightId));
+        assertEquals(controlAudit, readAuditActions(admin, flightId));
+    }
+
+    private void assertExactFieldError(String token, MockHttpServletRequestBuilder request,
+            Map<String, Object> body, String field, String message) throws Exception {
+        MvcResult result = mockMvc.perform(authenticated(request, token).content(json(body)))
+                .andExpect(status().isBadRequest()).andReturn();
+        JsonNode error = tree(result.getResponse().getContentAsString());
+        assertEquals(message, error.path("fieldErrors").path(field).asText(), field + " message");
+    }
+
+    @Test
     void enforcesManagerBoundariesAndAuditsEachSuccessfulMutation() throws Exception {
         String admin = loginAdmin();
         Account manager = registerAccount("context-manager");
@@ -234,6 +303,9 @@ class FlightContextApiTest {
         managerBody.put("windSpeedKmh", new BigDecimal("10"));
         managerBody.put("windGustKmh", new BigDecimal("12"));
         managerBody.put("windDirectionDegrees", 45);
+        managerBody.put("airPressureHpa", new BigDecimal("1013.2"));
+        managerBody.put("humidityPercent", new BigDecimal("60.5"));
+        managerBody.put("sunDurationSeconds", 60);
         managerBody.put("energyUsedWh", new BigDecimal("50.5"));
         managerBody.put("fuelUsedMl", new BigDecimal("5.5"));
         managerBody.put("motorRunTimeSeconds", 30);
@@ -416,6 +488,9 @@ class FlightContextApiTest {
         assertTrue(record.has("windSpeedKmh"));
         assertTrue(record.has("windGustKmh"));
         assertTrue(record.has("windDirectionDegrees"));
+        assertTrue(record.has("airPressureHpa"));
+        assertTrue(record.has("humidityPercent"));
+        assertTrue(record.has("sunDurationSeconds"));
         assertTrue(record.has("energyUsedWh"));
         assertTrue(record.has("fuelUsedMl"));
         assertTrue(record.has("motorRunTimeSeconds"));
@@ -425,6 +500,9 @@ class FlightContextApiTest {
         assertDecimal(record, "windSpeedKmh", expected.windSpeedKmh());
         assertDecimal(record, "windGustKmh", expected.windGustKmh());
         assertInteger(record, "windDirectionDegrees", expected.windDirectionDegrees());
+        assertDecimal(record, "airPressureHpa", expected.airPressureHpa());
+        assertDecimal(record, "humidityPercent", expected.humidityPercent());
+        assertInteger(record, "sunDurationSeconds", expected.sunDurationSeconds());
         assertDecimal(record, "energyUsedWh", expected.energyUsedWh());
         assertDecimal(record, "fuelUsedMl", expected.fuelUsedMl());
         assertInteger(record, "motorRunTimeSeconds", expected.motorRunTimeSeconds());
@@ -462,6 +540,11 @@ class FlightContextApiTest {
                 flightId);
     }
 
+    private Integer storedInteger(long flightId, String column) {
+        return jdbcTemplate.queryForObject("select " + column + " from flights where id = ?", Integer.class,
+                flightId);
+    }
+
     private long tableCount(String table) {
         Long count = jdbcTemplate.queryForObject("select count(*) from " + table, Long.class);
         assertNotNull(count);
@@ -470,7 +553,8 @@ class FlightContextApiTest {
 
     private List<String> contextFields() {
         return List.of("purpose", "weather", "temperatureCelsius", "windSpeedKmh", "windGustKmh",
-                "windDirectionDegrees", "energyUsedWh", "fuelUsedMl", "motorRunTimeSeconds");
+                "windDirectionDegrees", "airPressureHpa", "humidityPercent", "sunDurationSeconds",
+                "energyUsedWh", "fuelUsedMl", "motorRunTimeSeconds");
     }
 
     private Account registerAccount(String prefix) throws Exception {
@@ -532,10 +616,11 @@ class FlightContextApiTest {
     }
 
     private record ExpectedContext(String purpose, String weather, String temperatureCelsius,
-            String windSpeedKmh, String windGustKmh, Integer windDirectionDegrees, String energyUsedWh,
-            String fuelUsedMl, Integer motorRunTimeSeconds) {
+            String windSpeedKmh, String windGustKmh, Integer windDirectionDegrees, String airPressureHpa,
+            String humidityPercent, Integer sunDurationSeconds, String energyUsedWh, String fuelUsedMl,
+            Integer motorRunTimeSeconds) {
         static ExpectedContext empty() {
-            return new ExpectedContext(null, null, null, null, null, null, null, null, null);
+            return new ExpectedContext(null, null, null, null, null, null, null, null, null, null, null, null);
         }
     }
 }

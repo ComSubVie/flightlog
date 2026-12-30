@@ -25,8 +25,9 @@ class BackupRelatedRecordMapper {
                                 flight.getBatteryConnectionMode(), flight.getPurpose(), flight.getWeather(),
                                 decimal(flight.getTemperatureCelsius()), decimal(flight.getWindSpeedKmh()),
                                 decimal(flight.getWindGustKmh()), flight.getWindDirectionDegrees(),
-                                decimal(flight.getEnergyUsedWh()), decimal(flight.getFuelUsedMl()),
-                                flight.getMotorRunTimeSeconds())))
+                                decimal(flight.getAirPressureHpa()), decimal(flight.getHumidityPercent()),
+                                flight.getSunDurationSeconds(), decimal(flight.getEnergyUsedWh()),
+                                decimal(flight.getFuelUsedMl()), flight.getMotorRunTimeSeconds())))
                 .sorted(Comparator.comparing(BackupDocument.FlightRecord::key, KEY_ORDER))
                 .toList();
     }

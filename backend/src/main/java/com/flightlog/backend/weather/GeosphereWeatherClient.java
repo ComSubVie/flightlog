@@ -20,20 +20,30 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class GeosphereWeatherClient {
-    private static final String STATION_FILTER_PATH = "/station/current/tawes-v1-10min/filter?is_active=true";
-    private static final String OBSERVATION_PATH = "/station/historical/tawes-v1-10min";
-    private static final String OBSERVATION_PARAMETERS = "parameters=TL,FF,DD,FFX";
+    private static final String STATION_FILTER_PATH =
+            "/station/historical/klima-v2-10min/filter?is_active=true";
+    private static final String OBSERVATION_PATH = "/station/historical/klima-v2-10min";
+    private static final String OBSERVATION_PARAMETERS = "parameters=tl,ff,dd,ffx,p,rf,so";
     private static final String TIMESTAMP_PATTERN = "yyyy-MM-dd'T'HH:mm";
-    private static final String PARAMETER_TEMPERATURE = "TL";
-    private static final String PARAMETER_WIND_SPEED = "FF";
-    private static final String PARAMETER_WIND_DIRECTION = "DD";
-    private static final String PARAMETER_WIND_GUST = "FFX";
+    private static final String PARAMETER_TEMPERATURE = "tl";
+    private static final String PARAMETER_WIND_SPEED = "ff";
+    private static final String PARAMETER_WIND_DIRECTION = "dd";
+    private static final String PARAMETER_WIND_GUST = "ffx";
+    private static final String PARAMETER_AIR_PRESSURE = "p";
+    private static final String PARAMETER_HUMIDITY = "rf";
+    private static final String PARAMETER_SUN_DURATION = "so";
     private static final String ACCEPT_HEADER = "application/json";
     private static final long TEN_MINUTE_SECONDS = 600L;
     private static final double EARTH_RADIUS_KM = 6371.0;
     private static final double MAX_STATION_DISTANCE_KM = 50.0;
     private static final double DISTANCE_EPSILON_KM = 1e-9;
     private static final BigDecimal WIND_SPEED_FACTOR = new BigDecimal("3.6");
+    private static final BigDecimal AIR_PRESSURE_MIN = BigDecimal.ZERO;
+    private static final BigDecimal AIR_PRESSURE_MAX = new BigDecimal("1500");
+    private static final BigDecimal HUMIDITY_MIN = BigDecimal.ZERO;
+    private static final BigDecimal HUMIDITY_MAX = new BigDecimal("100");
+    private static final BigDecimal SUN_DURATION_MIN = BigDecimal.ZERO;
+    private static final BigDecimal SUN_DURATION_MAX = new BigDecimal("600");
     private static final int FULL_CIRCLE_DEGREES = 360;
     private static final int DECIMAL_SCALE = 1;
     private static final int HTTP_OK = 200;
@@ -213,20 +223,25 @@ public class GeosphereWeatherClient {
         if (!parameters.isObject()) {
             return WeatherSuggestionResponse.unavailable();
         }
-        BigDecimal temperature = readParameter(parameters, PARAMETER_TEMPERATURE);
-        BigDecimal windSpeed = readParameter(parameters, PARAMETER_WIND_SPEED);
-        BigDecimal windDirection = readParameter(parameters, PARAMETER_WIND_DIRECTION);
-        BigDecimal windGust = readParameter(parameters, PARAMETER_WIND_GUST);
-        if (!hasUsableParameter(temperature, windSpeed, windDirection, windGust)) {
+        BigDecimal temperature = roundOneDecimal(readParameter(parameters, PARAMETER_TEMPERATURE));
+        BigDecimal windSpeed = windKmh(readParameter(parameters, PARAMETER_WIND_SPEED));
+        BigDecimal windGust = windKmh(readParameter(parameters, PARAMETER_WIND_GUST));
+        Integer windDirection = windDirection(readParameter(parameters, PARAMETER_WIND_DIRECTION));
+        BigDecimal airPressure = boundedDecimal(readParameter(parameters, PARAMETER_AIR_PRESSURE),
+                AIR_PRESSURE_MIN, AIR_PRESSURE_MAX);
+        BigDecimal humidity = boundedDecimal(readParameter(parameters, PARAMETER_HUMIDITY),
+                HUMIDITY_MIN, HUMIDITY_MAX);
+        Integer sunDuration = sunDurationSeconds(readParameter(parameters, PARAMETER_SUN_DURATION));
+        if (!hasUsableParameter(temperature, windSpeed, windGust, windDirection, airPressure, humidity,
+                sunDuration)) {
             return WeatherSuggestionResponse.unavailable();
         }
-        return new WeatherSuggestionResponse(true, stationName, observedAt,
-                roundOneDecimal(temperature), windKmh(windSpeed), windKmh(windGust),
-                windDirection(windDirection));
+        return new WeatherSuggestionResponse(true, stationName, observedAt, temperature, windSpeed, windGust,
+                windDirection, airPressure, humidity, sunDuration);
     }
 
-    private static boolean hasUsableParameter(BigDecimal... values) {
-        for (BigDecimal value : values) {
+    private static boolean hasUsableParameter(Object... values) {
+        for (Object value : values) {
             if (value != null) {
                 return true;
             }
@@ -293,6 +308,23 @@ public class GeosphereWeatherClient {
 
     private static BigDecimal roundOneDecimal(BigDecimal value) {
         return value == null ? null : value.setScale(DECIMAL_SCALE, RoundingMode.HALF_UP);
+    }
+
+    private static BigDecimal boundedDecimal(BigDecimal value, BigDecimal min, BigDecimal max) {
+        BigDecimal rounded = roundOneDecimal(value);
+        return rounded != null && inRange(rounded, min, max) ? rounded : null;
+    }
+
+    private static Integer sunDurationSeconds(BigDecimal value) {
+        if (value == null) {
+            return null;
+        }
+        BigDecimal rounded = value.setScale(0, RoundingMode.HALF_UP);
+        return inRange(rounded, SUN_DURATION_MIN, SUN_DURATION_MAX) ? rounded.intValueExact() : null;
+    }
+
+    private static boolean inRange(BigDecimal value, BigDecimal min, BigDecimal max) {
+        return value.compareTo(min) >= 0 && value.compareTo(max) <= 0;
     }
 
     private static BigDecimal windKmh(BigDecimal metersPerSecond) {

@@ -1038,6 +1038,7 @@ describe('weather suggestion client', () => {
     const response: WeatherSuggestionResponse = {
       available: true, stationName: 'Station One', observedAt: '2026-01-02T10:10:00+00:00',
       temperatureCelsius: 12.3, windSpeedKmh: 4.1, windGustKmh: null, windDirectionDegrees: 0,
+      airPressureHpa: 1013.3, humidityPercent: 55.6, sunDurationSeconds: 124,
     }
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(response), { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
@@ -1061,6 +1062,9 @@ describe('weather suggestion client', () => {
       .toEqualTypeOf<{ airfieldId: number; takeoffAt: string }>()
     expect(suggestion.temperatureCelsius).toBe(12.3)
     expect(suggestion.windGustKmh).toBeNull()
+    expect(suggestion.airPressureHpa).toBe(1013.3)
+    expect(suggestion.humidityPercent).toBe(55.6)
+    expect(suggestion.sunDurationSeconds).toBe(124)
   })
 })
 

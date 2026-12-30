@@ -4,7 +4,7 @@ This page shows FlightLog from outside, its running parts, and the main parts in
 
 ## System context
 
-FlightLog is the system boundary in this view. People with the `ADMIN`, `PILOT`, and `VIEWER` roles use it in a browser. In the inspected runtime source, OpenStreetMap, Google Fonts, and the GeoSphere Austria Data Hub are the external service requests. The browser requests OpenStreetMap tiles and Google Fonts files directly, not through the backend. The backend requests active TAWES station locations and 10-minute weather observations from the public GeoSphere Austria Data Hub for the optional flight weather suggestion endpoint; the browser never calls the GeoSphere host directly, and the provider supplies the station mapping and observation values that the user can overwrite before saving. It also opens a saved airfield website URL or a locally built MA-DB link only when a user follows it. The server stores and returns these values; it does not fetch the website or MA-DB data. The roles are defined in [UserRole](../backend/src/main/java/com/flightlog/backend/user/UserRole.java). The map requests tiles through [AirfieldMap](../frontend/src/features/resources/AirfieldMap.vue) and [airfieldMapGeometry](../frontend/src/features/resources/airfieldMapGeometry.ts), while [style.css](../frontend/src/style.css) imports Google Fonts. The website and MA-DB links are browser links in [ResourceListView](../frontend/src/features/resources/ResourceListView.vue) and [ResourceDetailView](../frontend/src/features/resources/ResourceDetailView.vue). The backend validates and stores these fields in [AirfieldRequest](../backend/src/main/java/com/flightlog/backend/airfield/AirfieldRequest.java) and [AirfieldService](../backend/src/main/java/com/flightlog/backend/airfield/AirfieldService.java). The weather suggestion uses [WeatherController](../backend/src/main/java/com/flightlog/backend/weather/WeatherController.java), [WeatherService](../backend/src/main/java/com/flightlog/backend/weather/WeatherService.java), [GeosphereWeatherClient](../backend/src/main/java/com/flightlog/backend/weather/GeosphereWeatherClient.java), and [WeatherSuggestionResponse](../backend/src/main/java/com/flightlog/backend/weather/WeatherSuggestionResponse.java), with settings in [application.yml](../backend/src/main/resources/application.yml). The shared [product specification](SPEC.md) also says that maps use OpenStreetMap, that FlightLog does not fetch MA-DB data, and that the GeoSphere Austria Data Hub supplies optional flight weather suggestions.
+FlightLog is the system boundary in this view. People with the `ADMIN`, `PILOT`, and `VIEWER` roles use it in a browser. In the inspected runtime source, OpenStreetMap, Google Fonts, and the GeoSphere Austria Data Hub are the external service requests. The browser requests OpenStreetMap tiles and Google Fonts files directly, not through the backend. The backend requests active klima-v2-10min weather station locations and 10-minute weather observations from the public GeoSphere Austria Data Hub for the optional flight weather suggestion endpoint; the browser never calls the GeoSphere host directly, and the provider supplies the station mapping and observation values that the user can overwrite before saving. It also opens a saved airfield website URL or a locally built MA-DB link only when a user follows it. The server stores and returns these values; it does not fetch the website or MA-DB data. The roles are defined in [UserRole](../backend/src/main/java/com/flightlog/backend/user/UserRole.java). The map requests tiles through [AirfieldMap](../frontend/src/features/resources/AirfieldMap.vue) and [airfieldMapGeometry](../frontend/src/features/resources/airfieldMapGeometry.ts), while [style.css](../frontend/src/style.css) imports Google Fonts. The website and MA-DB links are browser links in [ResourceListView](../frontend/src/features/resources/ResourceListView.vue) and [ResourceDetailView](../frontend/src/features/resources/ResourceDetailView.vue). The backend validates and stores these fields in [AirfieldRequest](../backend/src/main/java/com/flightlog/backend/airfield/AirfieldRequest.java) and [AirfieldService](../backend/src/main/java/com/flightlog/backend/airfield/AirfieldService.java). The weather suggestion uses [WeatherController](../backend/src/main/java/com/flightlog/backend/weather/WeatherController.java), [WeatherService](../backend/src/main/java/com/flightlog/backend/weather/WeatherService.java), [GeosphereWeatherClient](../backend/src/main/java/com/flightlog/backend/weather/GeosphereWeatherClient.java), and [WeatherSuggestionResponse](../backend/src/main/java/com/flightlog/backend/weather/WeatherSuggestionResponse.java), with settings in [application.yml](../backend/src/main/resources/application.yml). The shared [product specification](SPEC.md) also says that maps use OpenStreetMap, that FlightLog does not fetch MA-DB data, and that the GeoSphere Austria Data Hub supplies optional flight weather suggestions.
 
 ```mermaid
 flowchart LR
@@ -24,7 +24,7 @@ flowchart LR
   App -->|serves pages and API data| Browser
   Browser -->|requests visible map tiles directly| OSM
   Browser -->|requests font files referenced by CSS| Fonts
-  App -->|requests TAWES stations and observations for flight suggestions| GeoSphere
+  App -->|requests klima-v2-10min stations and observations for flight suggestions| GeoSphere
   Browser -->|opens the saved URL after a user click| Website
   Browser -->|opens the local MA-DB link after a user click| MADB
 ```
@@ -68,8 +68,8 @@ flowchart LR
   LocalAPI -->|returns API data| Vite
   Browser -->|requests visible tiles directly| OSM
   Browser -->|requests font files directly| Fonts
-  API -->|requests TAWES stations and observations for flight suggestions| GeoSphere
-  LocalAPI -->|requests TAWES stations and observations for flight suggestions| GeoSphere
+  API -->|requests klima-v2-10min stations and observations for flight suggestions| GeoSphere
+  LocalAPI -->|requests klima-v2-10min stations and observations for flight suggestions| GeoSphere
 ```
 
 ## Frontend components
@@ -163,7 +163,7 @@ flowchart LR
     FeatureControllers -->|calls feature logic| FeatureServices
     FeatureServices -->|reads and writes records| Repositories
     FeatureServices -->|requests weather suggestion| WeatherClient
-    WeatherClient -->|requests TAWES stations and observations| GeoSphere
+    WeatherClient -->|requests klima-v2-10min stations and observations| GeoSphere
     Security -->|checks user account and session| Repositories
     Repositories -->|runs JPA queries| Database
     AuthController -->|returns login or registration data| Security

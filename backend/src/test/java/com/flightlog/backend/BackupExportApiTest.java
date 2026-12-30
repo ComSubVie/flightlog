@@ -344,7 +344,8 @@ class BackupExportApiTest {
                 BatteryConnectionMode.SERIES);
         historyFlight.setFlightContext(new FlightContext.Values(FlightPurpose.COMPETITION, "Light crosswind",
                 new BigDecimal("12.50"), new BigDecimal("15.25"), new BigDecimal("22.75"), 180,
-                new BigDecimal("123.4500"), new BigDecimal("12.50"), 45));
+                new BigDecimal("1013.20"), new BigDecimal("55.50"), 124, new BigDecimal("123.4500"),
+                new BigDecimal("12.50"), 45));
         historyFlight = flightRepository.saveAndFlush(historyFlight);
 
         model.removePilot(pilotB);
@@ -568,6 +569,9 @@ class BackupExportApiTest {
         assertJsonDecimal(new BigDecimal("15.25"), historicFlight.path("windSpeedKmh"));
         assertJsonDecimal(new BigDecimal("22.75"), historicFlight.path("windGustKmh"));
         assertEquals(180, historicFlight.path("windDirectionDegrees").intValue());
+        assertJsonDecimal(new BigDecimal("1013.20"), historicFlight.path("airPressureHpa"));
+        assertJsonDecimal(new BigDecimal("55.50"), historicFlight.path("humidityPercent"));
+        assertEquals(124, historicFlight.path("sunDurationSeconds").intValue());
         assertJsonDecimal(new BigDecimal("123.4500"), historicFlight.path("energyUsedWh"));
         assertJsonDecimal(new BigDecimal("12.50"), historicFlight.path("fuelUsedMl"));
         assertEquals(45, historicFlight.path("motorRunTimeSeconds").intValue());
@@ -579,7 +583,8 @@ class BackupExportApiTest {
         JsonNode flightWithoutContext = find(backup.path("flights"), "key", "flight-bulk-001");
         assertTrue(flightWithoutContext.path("batteryConnectionMode").isNull());
         for (String field : List.of("purpose", "weather", "temperatureCelsius", "windSpeedKmh", "windGustKmh",
-                "windDirectionDegrees", "energyUsedWh", "fuelUsedMl", "motorRunTimeSeconds")) {
+                "windDirectionDegrees", "airPressureHpa", "humidityPercent", "sunDurationSeconds", "energyUsedWh",
+                "fuelUsedMl", "motorRunTimeSeconds")) {
             assertTrue(flightWithoutContext.has(field), "Unset flight context must be present: " + field);
             assertTrue(flightWithoutContext.path(field).isNull(), "Unset flight context must be explicit null: "
                     + field);
@@ -1053,7 +1058,8 @@ class BackupExportApiTest {
                         "key", "pilotKey", "airfieldKey", "modelKey", "batteryKeys", "takeoffAt",
                         "durationSeconds", "takeoffLandingCount", "event", "batteryConnectionMode", "purpose",
                         "weather", "temperatureCelsius", "windSpeedKmh", "windGustKmh", "windDirectionDegrees",
-                        "energyUsedWh", "fuelUsedMl", "motorRunTimeSeconds"));
+                        "airPressureHpa", "humidityPercent", "sunDurationSeconds", "energyUsedWh", "fuelUsedMl",
+                        "motorRunTimeSeconds"));
                 assertTextFields(record, "key", "pilotKey", "airfieldKey", "modelKey", "takeoffAt");
                 assertStringArray(record, "batteryKeys");
                 assertInteger(record, "durationSeconds");
@@ -1067,6 +1073,9 @@ class BackupExportApiTest {
                 assertNumberOrNull(record, "windSpeedKmh");
                 assertNumberOrNull(record, "windGustKmh");
                 assertIntegerOrNull(record, "windDirectionDegrees");
+                assertNumberOrNull(record, "airPressureHpa");
+                assertNumberOrNull(record, "humidityPercent");
+                assertIntegerOrNull(record, "sunDurationSeconds");
                 assertNumberOrNull(record, "energyUsedWh");
                 assertNumberOrNull(record, "fuelUsedMl");
                 assertIntegerOrNull(record, "motorRunTimeSeconds");

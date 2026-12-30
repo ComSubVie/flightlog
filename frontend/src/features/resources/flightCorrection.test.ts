@@ -195,7 +195,8 @@ describe('flight correction detail view', () => {
         takeoffAt: correctedTakeoffAt, durationSeconds: 420, event: 'Corrected event',
         takeoffLandingCount: 6, batteryConnectionMode: null,
         purpose: null, weather: null, temperatureCelsius: null, windSpeedKmh: null, windGustKmh: null,
-        windDirectionDegrees: null, energyUsedWh: null, fuelUsedMl: null, motorRunTimeSeconds: null,
+        windDirectionDegrees: null, airPressureHpa: null, humidityPercent: null, sunDurationSeconds: null,
+        energyUsedWh: null, fuelUsedMl: null, motorRunTimeSeconds: null,
       })
 
       authoritativeFlight = {
@@ -861,11 +862,12 @@ describe('flight correction detail view', () => {
     expect(wrapper.get('.modal-panel[role="dialog"]').text()).toContain('Edit flight')
   })
 
-  it('fills only the four weather and wind dialog fields, keeps the draft, and saves overwritten values', async () => {
+  it('fills only the seven weather measurement dialog fields, keeps the draft, and saves overwritten values', async () => {
     const contextFlight = {
       ...originalFlight,
       weather: 'Clear skies', temperatureCelsius: 10, windSpeedKmh: 2, windGustKmh: 3,
-      windDirectionDegrees: 4, purpose: 'TRAINING', energyUsedWh: 45.5,
+      windDirectionDegrees: 4, airPressureHpa: 1000.5, humidityPercent: 50.5, sunDurationSeconds: 60,
+      purpose: 'TRAINING', energyUsedWh: 45.5,
     }
     mocks.getFlight.mockResolvedValue(contextFlight)
     mocks.correctFlight.mockImplementation(async (_id: number, request: Record<string, unknown>) => ({
@@ -874,6 +876,7 @@ describe('flight correction detail view', () => {
     mocks.weatherSuggestion.mockResolvedValueOnce({
       available: true, stationName: 'Station One', observedAt: '2026-01-02T10:00:00+00:00',
       temperatureCelsius: 12.3, windSpeedKmh: 4.1, windGustKmh: null, windDirectionDegrees: 0,
+      airPressureHpa: 1013.3, humidityPercent: 55.6, sunDurationSeconds: 124,
     })
     const wrapper = trackedMount()
     await flushPromises()
@@ -891,6 +894,9 @@ describe('flight correction detail view', () => {
     expect((wrapper.get('#edit-flight-wind-speed').element as HTMLInputElement).value).toBe('4.1')
     expect((wrapper.get('#edit-flight-wind-gust').element as HTMLInputElement).value).toBe('')
     expect((wrapper.get('#edit-flight-wind-direction').element as HTMLInputElement).value).toBe('0')
+    expect((wrapper.get('#edit-flight-air-pressure').element as HTMLInputElement).value).toBe('1013.3')
+    expect((wrapper.get('#edit-flight-humidity').element as HTMLInputElement).value).toBe('55.6')
+    expect((wrapper.get('#edit-flight-sun-duration').element as HTMLInputElement).value).toBe('124')
     expect((wrapper.get('#edit-flight-weather').element as HTMLInputElement).value).toBe('Clear skies')
     expect((wrapper.get('#edit-flight-event').element as HTMLTextAreaElement).value).toBe('Original event')
     expect((wrapper.get('#edit-flight-purpose').element as HTMLSelectElement).value).toBe('TRAINING')
@@ -902,12 +908,16 @@ describe('flight correction detail view', () => {
 
     await wrapper.get('#edit-flight-temperature').setValue('15.5')
     await wrapper.get('#edit-flight-wind-speed').setValue('5')
+    await wrapper.get('#edit-flight-air-pressure').setValue('999.9')
+    await wrapper.get('#edit-flight-humidity').setValue('')
+    await wrapper.get('#edit-flight-sun-duration').setValue('90')
     await wrapper.get('[role="dialog"] form').trigger('submit')
     await flushPromises()
     expect(mocks.correctFlight).toHaveBeenCalledTimes(1)
     expect(mocks.correctFlight.mock.calls[0][1]).toMatchObject({
       weather: 'Clear skies', temperatureCelsius: 15.5, windSpeedKmh: 5, windGustKmh: null,
-      windDirectionDegrees: 0, purpose: 'TRAINING', energyUsedWh: 45.5,
+      windDirectionDegrees: 0, airPressureHpa: 999.9, humidityPercent: null, sunDurationSeconds: 90,
+      purpose: 'TRAINING', energyUsedWh: 45.5,
     })
   })
 
@@ -956,6 +966,7 @@ describe('flight correction detail view', () => {
     resolveSuggestion({
       available: true, stationName: 'Station One', observedAt: '2026-01-02T10:00:00+00:00',
       temperatureCelsius: 12.3, windSpeedKmh: 4.1, windGustKmh: 4, windDirectionDegrees: 90,
+      airPressureHpa: 1013.3, humidityPercent: 55.6, sunDurationSeconds: 124,
     })
     await flushPromises()
     expect((wrapper.get('#edit-flight-temperature').element as HTMLInputElement).value).toBe('')
@@ -975,6 +986,7 @@ describe('flight correction detail view', () => {
     resolveClose({
       available: true, stationName: 'Station One', observedAt: '2026-01-02T10:00:00+00:00',
       temperatureCelsius: 12.3, windSpeedKmh: 4.1, windGustKmh: 4, windDirectionDegrees: 90,
+      airPressureHpa: 1013.3, humidityPercent: 55.6, sunDurationSeconds: 124,
     })
     await flushPromises()
     expect(wrapper.find('#edit-flight-temperature').exists()).toBe(false)
@@ -989,13 +1001,14 @@ describe('flight correction detail view', () => {
     const contextFlight = {
       ...originalFlight,
       weather: 'Clear skies', temperatureCelsius: 10, windSpeedKmh: 2, windGustKmh: 3,
-      windDirectionDegrees: 4,
+      windDirectionDegrees: 4, airPressureHpa: 1000.5, humidityPercent: 50.5, sunDurationSeconds: 60,
     }
     mocks.getFlight.mockResolvedValue(contextFlight)
     mocks.weatherSuggestion
       .mockResolvedValueOnce({
         available: false, stationName: null, observedAt: null, temperatureCelsius: null,
-        windSpeedKmh: null, windGustKmh: null, windDirectionDegrees: null,
+        windSpeedKmh: null, windGustKmh: null, windDirectionDegrees: null, airPressureHpa: null,
+        humidityPercent: null, sunDurationSeconds: null,
       })
       .mockRejectedValueOnce(new ApiError(503, 'Weather service unavailable'))
     const wrapper = trackedMount()
@@ -1010,11 +1023,15 @@ describe('flight correction detail view', () => {
     expect((wrapper.get('#edit-flight-wind-speed').element as HTMLInputElement).value).toBe('2')
     expect((wrapper.get('#edit-flight-wind-gust').element as HTMLInputElement).value).toBe('3')
     expect((wrapper.get('#edit-flight-wind-direction').element as HTMLInputElement).value).toBe('4')
+    expect((wrapper.get('#edit-flight-air-pressure').element as HTMLInputElement).value).toBe('1000.5')
+    expect((wrapper.get('#edit-flight-humidity').element as HTMLInputElement).value).toBe('50.5')
+    expect((wrapper.get('#edit-flight-sun-duration').element as HTMLInputElement).value).toBe('60')
     expect(wrapper.text()).toContain('No weather suggestion available. Enter weather values manually.')
 
     await suggestionButton().trigger('click')
     await flushPromises()
     expect((wrapper.get('#edit-flight-temperature').element as HTMLInputElement).value).toBe('10')
+    expect((wrapper.get('#edit-flight-air-pressure').element as HTMLInputElement).value).toBe('1000.5')
     expect((wrapper.get('#edit-flight-weather').element as HTMLInputElement).value).toBe('Clear skies')
     expect(wrapper.find('.weather-suggestion [role="alert"]').text()).toContain('Weather service unavailable')
   })

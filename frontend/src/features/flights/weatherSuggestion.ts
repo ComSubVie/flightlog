@@ -15,6 +15,9 @@ export type WeatherSuggestionDraft = {
   windSpeedKmh: string | number
   windGustKmh: string | number
   windDirectionDegrees: string | number
+  airPressureHpa: string | number
+  humidityPercent: string | number
+  sunDurationSeconds: string | number
 }
 
 export type WeatherSuggestionInput = {
@@ -46,6 +49,10 @@ export function applyWeatherSuggestion(
   draft.windGustKmh = suggestion.windGustKmh == null ? '' : String(suggestion.windGustKmh)
   draft.windDirectionDegrees = suggestion.windDirectionDegrees == null
     ? '' : String(suggestion.windDirectionDegrees)
+  draft.airPressureHpa = suggestion.airPressureHpa == null ? '' : String(suggestion.airPressureHpa)
+  draft.humidityPercent = suggestion.humidityPercent == null ? '' : String(suggestion.humidityPercent)
+  draft.sunDurationSeconds = suggestion.sunDurationSeconds == null ? ''
+    : String(suggestion.sunDurationSeconds)
 }
 
 export function useWeatherSuggestion() {

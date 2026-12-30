@@ -76,6 +76,18 @@ public class FlightRequest {
             maximum = "359", description = FlightContext.WIND_DIRECTION_DESCRIPTION)
     private JsonNode windDirectionDegrees;
 
+    @Schema(implementation = BigDecimal.class, types = {"number", "null"}, minimum = "0", maximum = "1500",
+            description = FlightContext.AIR_PRESSURE_DESCRIPTION)
+    private JsonNode airPressureHpa;
+
+    @Schema(implementation = BigDecimal.class, types = {"number", "null"}, minimum = "0", maximum = "100",
+            description = FlightContext.HUMIDITY_DESCRIPTION)
+    private JsonNode humidityPercent;
+
+    @Schema(implementation = Integer.class, types = {"integer", "null"}, format = "int32", minimum = "0",
+            maximum = "600", description = FlightContext.SUN_DURATION_DESCRIPTION)
+    private JsonNode sunDurationSeconds;
+
     @Schema(implementation = BigDecimal.class, types = {"number", "null"},
             description = FlightContext.ENERGY_USED_DESCRIPTION)
     private JsonNode energyUsedWh;
@@ -163,6 +175,21 @@ public class FlightRequest {
     @JsonProperty("windDirectionDegrees")
     public JsonNode windDirectionDegrees() {
         return windDirectionDegrees;
+    }
+
+    @JsonProperty("airPressureHpa")
+    public JsonNode airPressureHpa() {
+        return airPressureHpa;
+    }
+
+    @JsonProperty("humidityPercent")
+    public JsonNode humidityPercent() {
+        return humidityPercent;
+    }
+
+    @JsonProperty("sunDurationSeconds")
+    public JsonNode sunDurationSeconds() {
+        return sunDurationSeconds;
     }
 
     @JsonProperty("energyUsedWh")
@@ -260,6 +287,21 @@ public class FlightRequest {
         windDirectionDegrees = value;
     }
 
+    @JsonSetter("airPressureHpa")
+    public void setAirPressureHpa(JsonNode value) {
+        airPressureHpa = value;
+    }
+
+    @JsonSetter("humidityPercent")
+    public void setHumidityPercent(JsonNode value) {
+        humidityPercent = value;
+    }
+
+    @JsonSetter("sunDurationSeconds")
+    public void setSunDurationSeconds(JsonNode value) {
+        sunDurationSeconds = value;
+    }
+
     @JsonSetter("energyUsedWh")
     public void setEnergyUsedWh(JsonNode value) {
         energyUsedWh = value;
@@ -281,6 +323,7 @@ public class FlightRequest {
 
     public FlightContext.Raw flightContext() {
         return new FlightContext.Raw(purpose, weather, temperatureCelsius, windSpeedKmh, windGustKmh,
-                windDirectionDegrees, energyUsedWh, fuelUsedMl, motorRunTimeSeconds);
+                windDirectionDegrees, airPressureHpa, humidityPercent, sunDurationSeconds, energyUsedWh,
+                fuelUsedMl, motorRunTimeSeconds);
     }
 }

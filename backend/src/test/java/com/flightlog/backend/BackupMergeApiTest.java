@@ -1935,6 +1935,9 @@ class BackupMergeApiTest {
         flight.put("windSpeedKmh", new BigDecimal("15.25"));
         flight.put("windGustKmh", new BigDecimal("22.75"));
         flight.put("windDirectionDegrees", 180);
+        flight.put("airPressureHpa", new BigDecimal("1013.20"));
+        flight.put("humidityPercent", new BigDecimal("55.50"));
+        flight.put("sunDurationSeconds", 124);
         flight.put("energyUsedWh", new BigDecimal("123.4500"));
         flight.put("fuelUsedMl", new BigDecimal("12.50"));
         flight.put("motorRunTimeSeconds", 45);
@@ -1945,7 +1948,8 @@ class BackupMergeApiTest {
         unrelatedFlight.put("takeoffAt", "2024-06-09T08:09:10Z");
         unrelatedFlight.put("event", "Unrelated snapshot flight");
         for (String field : List.of("purpose", "weather", "temperatureCelsius", "windSpeedKmh", "windGustKmh",
-                "windDirectionDegrees", "energyUsedWh", "fuelUsedMl", "motorRunTimeSeconds")) {
+                "windDirectionDegrees", "airPressureHpa", "humidityPercent", "sunDurationSeconds", "energyUsedWh",
+                "fuelUsedMl", "motorRunTimeSeconds")) {
             unrelatedFlight.putNull(field);
         }
         ((com.fasterxml.jackson.databind.node.ArrayNode) snapshot.path("flights")).add(unrelatedFlight);
@@ -1974,6 +1978,9 @@ class BackupMergeApiTest {
         assertExactDecimal(mergedFlight, "windSpeedKmh", "15.25");
         assertExactDecimal(mergedFlight, "windGustKmh", "22.75");
         assertEquals(180, mergedFlight.path("windDirectionDegrees").intValue());
+        assertExactDecimal(mergedFlight, "airPressureHpa", "1013.20");
+        assertExactDecimal(mergedFlight, "humidityPercent", "55.50");
+        assertEquals(124, mergedFlight.path("sunDurationSeconds").intValue());
         assertExactDecimal(mergedFlight, "energyUsedWh", "123.4500");
         assertExactDecimal(mergedFlight, "fuelUsedMl", "12.50");
         assertEquals(45, mergedFlight.path("motorRunTimeSeconds").intValue());
@@ -1984,7 +1991,8 @@ class BackupMergeApiTest {
         ObjectNode cleared = snapshot.deepCopy();
         ObjectNode clearedFlight = (ObjectNode) findByKey(cleared.path("flights"), targetKey);
         for (String field : List.of("purpose", "weather", "temperatureCelsius", "windSpeedKmh", "windGustKmh",
-                "windDirectionDegrees", "energyUsedWh", "fuelUsedMl", "motorRunTimeSeconds")) {
+                "windDirectionDegrees", "airPressureHpa", "humidityPercent", "sunDurationSeconds", "energyUsedWh",
+                "fuelUsedMl", "motorRunTimeSeconds")) {
             clearedFlight.putNull(field);
         }
         String clearedInput = MAPPER.writeValueAsString(cleared);
@@ -2007,7 +2015,8 @@ class BackupMergeApiTest {
         ObjectNode omitted = snapshot.deepCopy();
         ObjectNode omittedFlight = (ObjectNode) findByKey(omitted.path("flights"), targetKey);
         for (String field : List.of("purpose", "weather", "temperatureCelsius", "windSpeedKmh", "windGustKmh",
-                "windDirectionDegrees", "energyUsedWh", "fuelUsedMl", "motorRunTimeSeconds")) {
+                "windDirectionDegrees", "airPressureHpa", "humidityPercent", "sunDurationSeconds", "energyUsedWh",
+                "fuelUsedMl", "motorRunTimeSeconds")) {
             omittedFlight.remove(field);
         }
         String omittedInput = MAPPER.writeValueAsString(omitted);
@@ -2036,6 +2045,9 @@ class BackupMergeApiTest {
         assertEquals("COMPETITION", replacedFlight.path("purpose").asText());
         assertEquals("Light crosswind", replacedFlight.path("weather").asText());
         assertExactDecimal(replacedFlight, "temperatureCelsius", "12.50");
+        assertExactDecimal(replacedFlight, "airPressureHpa", "1013.20");
+        assertExactDecimal(replacedFlight, "humidityPercent", "55.50");
+        assertEquals(124, replacedFlight.path("sunDurationSeconds").intValue());
         assertExactDecimal(replacedFlight, "energyUsedWh", "123.4500");
         assertExactDecimal(replacedFlight, "fuelUsedMl", "12.50");
         assertEquals(45, replacedFlight.path("motorRunTimeSeconds").intValue());
@@ -2048,13 +2060,18 @@ class BackupMergeApiTest {
         JsonNode beforeInvalid = exportedSnapshot(token);
         long auditsBeforeInvalid = audits.count();
         for (String invalidName : List.of("temperature-range", "purpose-enum", "decimal-string",
-                "motor-exceeds-duration")) {
+                "motor-exceeds-duration", "pressure-range", "humidity-range", "sun-duration-range",
+                "sun-duration-fraction")) {
             ObjectNode invalid = snapshot.deepCopy();
             ObjectNode invalidFlight = (ObjectNode) findByKey(invalid.path("flights"), targetKey);
             switch (invalidName) {
                 case "temperature-range" -> invalidFlight.put("temperatureCelsius", 101);
                 case "purpose-enum" -> invalidFlight.put("purpose", "FLIGHT");
                 case "decimal-string" -> invalidFlight.put("temperatureCelsius", "12.5");
+                case "pressure-range" -> invalidFlight.put("airPressureHpa", 1500.01);
+                case "humidity-range" -> invalidFlight.put("humidityPercent", 100.01);
+                case "sun-duration-range" -> invalidFlight.put("sunDurationSeconds", 601);
+                case "sun-duration-fraction" -> invalidFlight.put("sunDurationSeconds", 1.5);
                 default -> invalidFlight.put("motorRunTimeSeconds", 241);
             }
             String invalidInput = MAPPER.writeValueAsString(invalid);
@@ -2077,7 +2094,8 @@ class BackupMergeApiTest {
 
     private void assertFlightContextNulls(JsonNode record) {
         for (String field : List.of("purpose", "weather", "temperatureCelsius", "windSpeedKmh", "windGustKmh",
-                "windDirectionDegrees", "energyUsedWh", "fuelUsedMl", "motorRunTimeSeconds")) {
+                "windDirectionDegrees", "airPressureHpa", "humidityPercent", "sunDurationSeconds", "energyUsedWh",
+                "fuelUsedMl", "motorRunTimeSeconds")) {
             assertTrue(record.has(field), field + " must be present");
             assertTrue(record.get(field).isNull(), field + " must be explicit null");
         }
@@ -3498,7 +3516,8 @@ class BackupMergeApiTest {
                 + "\"durationSeconds\":240,\"takeoffLandingCount\":13,\"event\":\"source flight\","
                 + "\"batteryConnectionMode\":\"SERIES\",\"purpose\":null,\"weather\":null,"
                 + "\"temperatureCelsius\":null,\"windSpeedKmh\":null,\"windGustKmh\":null,"
-                + "\"windDirectionDegrees\":null,\"energyUsedWh\":null,\"fuelUsedMl\":null,"
+                + "\"windDirectionDegrees\":null,\"airPressureHpa\":null,\"humidityPercent\":null,"
+                + "\"sunDurationSeconds\":null,\"energyUsedWh\":null,\"fuelUsedMl\":null,"
                 + "\"motorRunTimeSeconds\":null}],"
                 + "\"charges\":[{\"key\":\"charge-" + key + "\",\"batteryKey\":\"" + batteryKey
                 + "\",\"chargedAt\":\"2024-06-07T08:10:00Z\",\"capacityCharged\":750.00,"
