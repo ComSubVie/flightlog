@@ -186,6 +186,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Feature-T58](tickets/Feature-T58.md) | to-do | Add global search |  |  |
 | [Feature-T59](tickets/Feature-T59.md) | to-do | Add saved register and statistics views |  |  |
 | [Feature-T60](tickets/Feature-T60.md) | to-do | Add user theme and timezone preferences |  |  |
+| [Feature-T61](tickets/Feature-T61.md) | to-do | Use klima-v2-10min weather data and add pressure, humidity, and sun duration |  |  |
 
 ### Optimizations
 
