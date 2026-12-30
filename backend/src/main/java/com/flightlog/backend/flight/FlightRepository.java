@@ -1,11 +1,13 @@
 package com.flightlog.backend.flight;
 
+import jakarta.persistence.LockModeType;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -15,6 +17,23 @@ public interface FlightRepository extends JpaRepository<Flight, Long>, JpaSpecif
 
 	@EntityGraph(attributePaths = {"pilot", "airfield", "model", "batteries"})
 	Optional<Flight> findWithAssociationsById(Long id);
+
+	@Query("select count(flight) from Flight flight where flight.temperatureCelsius is null "
+			+ "or flight.windSpeedKmh is null or flight.windGustKmh is null "
+			+ "or flight.windDirectionDegrees is null or flight.airPressureHpa is null "
+			+ "or flight.humidityPercent is null or flight.sunDurationSeconds is null")
+	long countFlightsWithMissingWeather();
+
+	@Query("select flight.id from Flight flight where flight.temperatureCelsius is null "
+			+ "or flight.windSpeedKmh is null or flight.windGustKmh is null "
+			+ "or flight.windDirectionDegrees is null or flight.airPressureHpa is null "
+			+ "or flight.humidityPercent is null or flight.sunDurationSeconds is null "
+			+ "order by flight.id asc")
+	List<Long> findIdsWithMissingWeatherOrderById();
+
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("select flight from Flight flight where flight.id = :id")
+	Optional<Flight> findForWeatherBackfillUpdate(@Param("id") Long id);
 
 	@Query("select flight.pilot.id, count(flight), coalesce(sum(flight.durationSeconds), 0L), "
 			+ "max(flight.takeoffAt) from Flight flight where flight.pilot.id in :pilotIds "

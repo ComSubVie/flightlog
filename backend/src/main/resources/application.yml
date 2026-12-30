@@ -36,3 +36,4 @@ flightlog:
     geosphere:
       base-url: https://dataset.api.hub.geosphere.at/v1
       timeout-millis: 5000
+      backfill-request-interval-millis: 200

@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.flightlog.backend.weather.GeosphereWeatherClient;
+import com.flightlog.backend.weather.WeatherLookupResult;
 import com.flightlog.backend.weather.WeatherSuggestionResponse;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -394,6 +395,88 @@ class GeosphereWeatherClientTest {
     }
 
     @Test
+    void backfillLookupReportsRateLimitWithoutRetryAndSuggestionStaysUnavailable() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-01-02T10:00:00Z"));
+        String stations = stationResponse(station("station-1", "Station One", 48.0, 16.0));
+        AtomicInteger observationCalls = new AtomicInteger();
+        StubServer stub = server((path, query) -> {
+            if (path.equals(STATION_PATH)) {
+                return StubResponse.json(200, stations);
+            }
+            if (path.equals(OBSERVATION_PATH)) {
+                observationCalls.incrementAndGet();
+                return StubResponse.json(429, "{\"error\":\"rate limited\"}");
+            }
+            return StubResponse.json(404, "{}");
+        });
+        GeosphereWeatherClient client = new GeosphereWeatherClient(stub.baseUrl(), 5000, clock);
+        Instant takeoff = Instant.parse("2026-01-02T10:15:00Z");
+
+        WeatherLookupResult result = client.suggestForBackfill(48.0, 16.0, takeoff);
+        assertTrue(result.rateLimited());
+        assertUnavailable(result.suggestion());
+        assertEquals(1, observationCalls.get(), "the backfill lookup must not retry a rate limit");
+
+        WeatherSuggestionResponse suggestion = client.suggest(48.0, 16.0, takeoff);
+        assertUnavailable(suggestion);
+        assertEquals(2, observationCalls.get(), "the suggestion endpoint must not retry a rate limit");
+        assertEquals(3, stub.requests().size(), "one station list and two observation requests");
+    }
+
+    @Test
+    void backfillRateLimitFromStationListIsReportedAndNotCached() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-01-02T10:00:00Z"));
+        StubServer stub = server((path, query) -> path.equals(STATION_PATH)
+                ? StubResponse.json(429, "{\"error\":\"rate limited\"}")
+                : StubResponse.json(404, "{}"));
+        GeosphereWeatherClient client = new GeosphereWeatherClient(stub.baseUrl(), 5000, clock);
+        Instant takeoff = Instant.parse("2026-01-02T10:15:00Z");
+
+        WeatherLookupResult first = client.suggestForBackfill(48.0, 16.0, takeoff);
+        assertTrue(first.rateLimited());
+        assertUnavailable(first.suggestion());
+        WeatherSuggestionResponse suggestion = client.suggest(48.0, 16.0, takeoff);
+        assertUnavailable(suggestion);
+        WeatherLookupResult second = client.suggestForBackfill(48.0, 16.0, takeoff);
+        assertTrue(second.rateLimited());
+        assertEquals(3, stationRequestCount(stub), "a failed station load is not cached");
+    }
+
+    @Test
+    void backfillProviderRequestsRespectConfiguredIntervalIncludingStationList() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-01-02T10:00:00Z"));
+        String stations = stationResponse(station("station-1", "Station One", 48.0, 16.0));
+        String observation = observationResponse("2026-01-02T10:10:00Z", data("10.0"), data("1.0"),
+                data("10.0"), data("1.5"));
+        List<Long> requestStarts = new CopyOnWriteArrayList<>();
+        List<Long> sleeps = new CopyOnWriteArrayList<>();
+        StubServer stub = server((path, query) -> {
+            requestStarts.add(clock.millis());
+            return path.equals(STATION_PATH)
+                    ? StubResponse.json(200, stations)
+                    : path.equals(OBSERVATION_PATH)
+                            ? StubResponse.json(200, observation)
+                            : StubResponse.json(404, "{}");
+        });
+        GeosphereWeatherClient client = new GeosphereWeatherClient(stub.baseUrl(), 5000, clock, 200L,
+                () -> {
+                    sleeps.add(200L);
+                    clock.advance(200);
+                });
+        Instant takeoff = Instant.parse("2026-01-02T10:15:00Z");
+        long base = clock.millis();
+
+        assertTrue(client.suggestForBackfill(48.0, 16.0, takeoff).suggestion().available());
+        assertTrue(client.suggestForBackfill(48.0, 16.0, takeoff).suggestion().available());
+
+        assertEquals(List.of(base, base + 200L, base + 400L), requestStarts,
+                "station list and observations start at the configured interval");
+        assertEquals(List.of(200L, 200L), sleeps);
+        assertEquals(1, stationRequestCount(stub));
+        assertEquals(2, observationRequestCount(stub));
+    }
+
+    @Test
     void roundsAndNormalizesWindDirection() {
         MutableClock clock = new MutableClock(Instant.parse("2026-01-02T10:00:00Z"));
         String stations = stationResponse(station("station-1", "Station One", 48.0, 16.0));
@@ -520,7 +603,7 @@ class GeosphereWeatherClientTest {
     }
 
     private static final class MutableClock extends Clock {
-        private Instant instant;
+        private volatile Instant instant;
 
         private MutableClock(Instant instant) {
             this.instant = instant;
@@ -528,6 +611,10 @@ class GeosphereWeatherClientTest {
 
         void set(Instant value) {
             instant = value;
+        }
+
+        void advance(long millis) {
+            instant = instant.plusMillis(millis);
         }
 
         @Override

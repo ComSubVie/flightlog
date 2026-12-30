@@ -3262,4 +3262,157 @@ describe('generated response contract types', () => {
     }
   })
 
+
+  it('validates the flight weather backfill schemas and tracked declarations', () => {
+    type Preview = Schemas['FlightWeatherBackfillPreviewResponse']
+    type Apply = Schemas['FlightWeatherBackfillResponse']
+    expectTypeOf<Preview['eligibleFlightCount']>().toEqualTypeOf<number>()
+    expectTypeOf<Apply['candidateCount']>().toEqualTypeOf<number>()
+    expectTypeOf<Apply['attemptedCount']>().toEqualTypeOf<number>()
+    expectTypeOf<Apply['updatedCount']>().toEqualTypeOf<number>()
+    expectTypeOf<Apply['skippedCount']>().toEqualTypeOf<number>()
+    expectTypeOf<Apply['rateLimited']>().toEqualTypeOf<boolean>()
+    expectTypeOf<OptionalKeys<Preview>>().toEqualTypeOf<never>()
+    expectTypeOf<OptionalKeys<Apply>>().toEqualTypeOf<never>()
+    expectTypeOf<keyof paths['/api/flights/weather-backfill/preview']['get']['responses']>()
+      .toEqualTypeOf<200 | 400 | 401 | 403>()
+    expectTypeOf<keyof paths['/api/flights/weather-backfill']['post']['responses']>()
+      .toEqualTypeOf<200 | 400 | 401 | 403>()
+
+    const previewDescription =
+      'Number of flights with at least one missing weather or wind measurement field at the time of the request.'
+    const applyDescriptions: Record<string, string> = {
+      candidateCount: 'Number of eligible flights selected when the run started.',
+      attemptedCount: 'Number of flights for which a weather suggestion request was started.',
+      updatedCount: 'Number of flights where at least one missing weather or wind measurement field was filled.',
+      skippedCount: 'Number of attempted flights left unchanged because no usable suggestion value was available.',
+      rateLimited: 'True when the provider rate limit stopped the run before all candidates were attempted.',
+    }
+    const previewSchema = openApi.components.schemas.FlightWeatherBackfillPreviewResponse
+    expect(Object.keys(previewSchema.properties ?? {})).toEqual(['eligibleFlightCount'])
+    expect([...(previewSchema.required ?? [])]).toEqual(['eligibleFlightCount'])
+    expect(previewSchema.properties?.eligibleFlightCount).toEqual({
+      type: 'integer',
+      format: 'int64',
+      minimum: 0,
+      description: previewDescription,
+    })
+    const validatePreview = validateComponent('FlightWeatherBackfillPreviewResponse')
+    expect(validatePreview({ eligibleFlightCount: 0 }), 'zero eligible flights').toBe(true)
+    expect(validatePreview({ eligibleFlightCount: 3 }), 'positive eligible flights').toBe(true)
+    for (const [label, candidate] of [
+      ['negative count', { eligibleFlightCount: -1 }],
+      ['fractional count', { eligibleFlightCount: 1.5 }],
+      ['string count', { eligibleFlightCount: '2' }],
+      ['missing count', {}],
+    ] as Array<[string, unknown]>) {
+      expect(validatePreview(candidate), label).toBe(false)
+    }
+
+    const applySchema = openApi.components.schemas.FlightWeatherBackfillResponse
+    const applyProperties = ['candidateCount', 'attemptedCount', 'updatedCount', 'skippedCount', 'rateLimited']
+    expect(Object.keys(applySchema.properties ?? {}).sort()).toEqual([...applyProperties].sort())
+    expect([...(applySchema.required ?? [])].sort()).toEqual([...applyProperties].sort())
+    for (const field of ['candidateCount', 'attemptedCount', 'updatedCount', 'skippedCount']) {
+      expect(applySchema.properties?.[field], field).toEqual({
+        type: 'integer',
+        format: 'int64',
+        minimum: 0,
+        description: applyDescriptions[field],
+      })
+    }
+    expect(applySchema.properties?.rateLimited).toEqual({
+      type: 'boolean',
+      description: applyDescriptions.rateLimited,
+    })
+    const validateApply = validateComponent('FlightWeatherBackfillResponse')
+    const valid = {
+      candidateCount: 2,
+      attemptedCount: 2,
+      updatedCount: 1,
+      skippedCount: 1,
+      rateLimited: false,
+    }
+    expect(validateApply(valid), 'complete backfill result').toBe(true)
+    expect(validateApply({ ...valid, rateLimited: true }), 'rate-limited result').toBe(true)
+    const missingRateLimited = { ...valid } as Record<string, unknown>
+    delete missingRateLimited.rateLimited
+    for (const [label, candidate] of [
+      ['missing rateLimited', missingRateLimited],
+      ['negative candidate', { ...valid, candidateCount: -1 }],
+      ['fractional attempted', { ...valid, attemptedCount: 1.5 }],
+      ['string skipped', { ...valid, skippedCount: '1' }],
+      ['string rateLimited', { ...valid, rateLimited: 'false' }],
+      ['null rateLimited', { ...valid, rateLimited: null }],
+    ] as Array<[string, unknown]>) {
+      expect(validateApply(candidate), label).toBe(false)
+    }
+
+    const previewOperation = openApi.paths['/api/flights/weather-backfill/preview'].get
+    expect(previewOperation?.operationId).toBe('previewFlightWeatherBackfill')
+    expect(previewOperation?.tags).toEqual(['Flights'])
+    expect(previewOperation?.summary).toBe('Preview missing flight weather values')
+    expect(previewOperation?.description).toBe(
+      'Returns the number of flights with at least one missing weather or wind measurement field. ADMIN only; '
+      + 'reads no request body and writes no row, audit entry, or token.')
+    expect(previewOperation?.requestBody).toBeUndefined()
+    expect(previewOperation?.parameters).toBeUndefined()
+    expect(Object.keys(previewOperation?.responses ?? {}).sort()).toEqual(['200', '400', '401', '403'])
+    expect(previewOperation?.responses['200']?.content?.['application/json']?.schema)
+      .toEqual({ $ref: '#/components/schemas/FlightWeatherBackfillPreviewResponse' })
+    for (const status of ['400', '401', '403']) {
+      expect(previewOperation?.responses[status]?.content?.['application/json']?.schema, status)
+        .toEqual({ $ref: '#/components/schemas/ApiErrorResponse' })
+    }
+    expect(previewOperation?.responses['404']).toBeUndefined()
+    expect(previewOperation?.responses['409']).toBeUndefined()
+
+    const applyOperation = openApi.paths['/api/flights/weather-backfill'].post
+    expect(applyOperation?.operationId).toBe('applyFlightWeatherBackfill')
+    expect(applyOperation?.tags).toEqual(['Flights'])
+    expect(applyOperation?.summary).toBe('Fill missing flight weather values')
+    expect(applyOperation?.description).toBe(
+      'Fills only null weather and wind measurement fields on eligible flights from GeoSphere Austria '
+      + 'suggestions. ADMIN only; existing non-null values, the free-text weather field, and all other flight '
+      + 'fields stay unchanged. Stops without further provider calls when a provider rate limit response is '
+      + 'received and reports partial counts.')
+    expect(applyOperation?.requestBody).toBeUndefined()
+    expect(applyOperation?.parameters).toBeUndefined()
+    expect(Object.keys(applyOperation?.responses ?? {}).sort()).toEqual(['200', '400', '401', '403'])
+    expect(applyOperation?.responses['200']?.content?.['application/json']?.schema)
+      .toEqual({ $ref: '#/components/schemas/FlightWeatherBackfillResponse' })
+    for (const status of ['400', '401', '403']) {
+      expect(applyOperation?.responses[status]?.content?.['application/json']?.schema, status)
+        .toEqual({ $ref: '#/components/schemas/ApiErrorResponse' })
+    }
+    expect(applyOperation?.responses['404']).toBeUndefined()
+    expect(applyOperation?.responses['409']).toBeUndefined()
+
+    const tracked = readFileSync(path.resolve(process.cwd(), 'src/api/schema.d.ts'), 'utf8')
+    expect(tracked).toContain('FlightWeatherBackfillPreviewResponse: {')
+    expect(tracked).toContain('FlightWeatherBackfillResponse: {')
+    expect(tracked).toContain('"/api/flights/weather-backfill/preview"')
+    expect(tracked).toContain('"/api/flights/weather-backfill"')
+    expect(tracked).toContain('get: operations["previewFlightWeatherBackfill"]')
+    expect(tracked).toContain('post: operations["applyFlightWeatherBackfill"]')
+    expect(tracked).toContain('eligibleFlightCount: number;')
+    expect(tracked).toContain('rateLimited: boolean;')
+    const declaredTypes = readFileSync(path.resolve(process.cwd(), 'src/api/types.ts'), 'utf8')
+    expect(declaredTypes).toContain('export type FlightWeatherBackfillPreviewResponse')
+    expect(declaredTypes).toContain('export type FlightWeatherBackfillResponse')
+    const temporaryDirectory = mkdtempSync(path.join(os.tmpdir(), 'flightlog-weather-backfill-schema-repeat-'))
+    try {
+      const output = path.join(temporaryDirectory, 'schema.d.ts')
+      execFileSync(process.execPath, [
+        'node_modules/openapi-typescript/bin/cli.js',
+        '../contracts/openapi.yaml',
+        '--default-non-nullable', 'false',
+        '-o', output,
+      ], { cwd: process.cwd(), stdio: 'pipe' })
+      expect(readFileSync(output, 'utf8')).toBe(tracked)
+    } finally {
+      rmSync(temporaryDirectory, { recursive: true, force: true })
+    }
+  })
+
 })

@@ -331,6 +331,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/flights/weather-backfill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fill missing flight weather values
+         * @description Fills only null weather and wind measurement fields on eligible flights from GeoSphere Austria suggestions. ADMIN only; existing non-null values, the free-text weather field, and all other flight fields stay unchanged. Stops without further provider calls when a provider rate limit response is received and reports partial counts.
+         */
+        post: operations["applyFlightWeatherBackfill"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/flight-transfers/preview": {
         parameters: {
             query?: never;
@@ -755,6 +775,26 @@ export interface paths {
          * @description Returns all-time flight summary, activity, and footprint statistics for one model, including flight counts since the latest maintenance entry. All authenticated roles can read it; unreadable airfields are grouped as one hidden entry. The response is a single aggregate object and is not paginated.
          */
         get: operations["getModelStatistics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/flights/weather-backfill/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview missing flight weather values
+         * @description Returns the number of flights with at least one missing weather or wind measurement field. ADMIN only; reads no request body and writes no row, audit entry, or token.
+         */
+        get: operations["previewFlightWeatherBackfill"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1505,6 +1545,30 @@ export interface components {
             /** Format: int64 */
             pilotId: number;
         };
+        FlightWeatherBackfillResponse: {
+            /**
+             * Format: int64
+             * @description Number of eligible flights selected when the run started.
+             */
+            candidateCount: number;
+            /**
+             * Format: int64
+             * @description Number of flights for which a weather suggestion request was started.
+             */
+            attemptedCount: number;
+            /**
+             * Format: int64
+             * @description Number of flights where at least one missing weather or wind measurement field was filled.
+             */
+            updatedCount: number;
+            /**
+             * Format: int64
+             * @description Number of attempted flights left unchanged because no usable suggestion value was available.
+             */
+            skippedCount: number;
+            /** @description True when the provider rate limit stopped the run before all candidates were attempted. */
+            rateLimited: boolean;
+        };
         FlightImportCounts: {
             /** Format: int32 */
             create: number;
@@ -2066,6 +2130,13 @@ export interface components {
             totalElements: number;
             /** Format: int32 */
             totalPages: number;
+        };
+        FlightWeatherBackfillPreviewResponse: {
+            /**
+             * Format: int64
+             * @description Number of flights with at least one missing weather or wind measurement field at the time of the request.
+             */
+            eligibleFlightCount: number;
         };
         FlightReferenceResponse: {
             key: string;
@@ -4740,6 +4811,53 @@ export interface operations {
             };
         };
     };
+    applyFlightWeatherBackfill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FlightWeatherBackfillResponse"];
+                };
+            };
+            /** @description Invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Insufficient authorization */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
     previewFlightImport: {
         parameters: {
             query: {
@@ -6351,6 +6469,53 @@ export interface operations {
             };
             /** @description Resource not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    previewFlightWeatherBackfill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FlightWeatherBackfillPreviewResponse"];
+                };
+            };
+            /** @description Invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Insufficient authorization */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

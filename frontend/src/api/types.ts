@@ -58,6 +58,8 @@ export type FlightDayListQuery = NonNullable<paths['/api/flight-days']['get']['p
 export type FlightStatisticsResponse = components['schemas']['FlightStatisticsResponse']
 export type FlightStatisticsQuery = NonNullable<paths['/api/flight-statistics']['get']['parameters']['query']>
 export type WeatherSuggestionResponse = components['schemas']['WeatherSuggestionResponse']
+export type FlightWeatherBackfillPreviewResponse = components['schemas']['FlightWeatherBackfillPreviewResponse']
+export type FlightWeatherBackfillResponse = components['schemas']['FlightWeatherBackfillResponse']
 export type WeatherSuggestionQuery =
   NonNullable<paths['/api/weather/suggestion']['get']['parameters']['query']>
 export type PilotStatisticsResponse = components['schemas']['PilotStatisticsResponse']

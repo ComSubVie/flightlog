@@ -117,6 +117,7 @@ class WeatherSuggestionApiTest {
     private long nullsAirfieldId;
     private long timeoutAirfieldId;
     private long noStationAirfieldId;
+    private long rateLimitedAirfieldId;
     private long privateAirfieldId;
     private long managedPrivateAirfieldId;
 
@@ -138,6 +139,8 @@ class WeatherSuggestionApiTest {
         nullsAirfieldId = createAirfield(adminToken, "Weather Nulls Field", 47.0, 15.6, null, "PUBLIC");
         timeoutAirfieldId = createAirfield(adminToken, "Weather Timeout Field", 47.0, 15.8, null, "PUBLIC");
         noStationAirfieldId = createAirfield(adminToken, "Weather No Station Field", 47.0, 16.6, null, "PUBLIC");
+        rateLimitedAirfieldId = createAirfield(adminToken, "Weather Rate Limited Field", 47.0, 16.0, null,
+                "PUBLIC");
         privateAirfieldId = createAirfield(adminToken, "Weather Private Field", 47.0, 16.8, otherPilotId,
                 "PRIVATE");
         managedPrivateAirfieldId = createAirfield(adminToken, "Weather Managed Private Field", 47.0, 17.0,
@@ -202,6 +205,23 @@ class WeatherSuggestionApiTest {
             }
         }
         assertEquals(countsBefore, tableCounts(), "unavailable suggestions write no rows or audits");
+    }
+
+    @Test
+    void rateLimitedProviderResponseStillReturnsUnavailableSuggestion() throws Exception {
+        Map<String, Long> countsBefore = tableCounts();
+        String body = mockMvc.perform(authenticated(get(PATH)
+                        .param("airfieldId", String.valueOf(rateLimitedAirfieldId))
+                        .param("takeoffAt", TAKEOFF_AT), adminToken))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode response = MAPPER.readTree(body);
+        assertEquals(RESPONSE_PROPERTIES, fieldNames(response));
+        assertFalse(response.path("available").booleanValue());
+        for (String field : NULLABLE_PROPERTIES) {
+            assertTrue(response.path(field).isNull(), field + " must be null for HTTP 429");
+        }
+        assertEquals(countsBefore, tableCounts(), "a rate-limited suggestion writes no rows or audits");
     }
 
     @Test
@@ -519,6 +539,9 @@ class WeatherSuggestionApiTest {
             if (stationId.equals("timeout-station")) {
                 return new Response(200, "{}", 6000);
             }
+            if (stationId.equals("rate-limit-station")) {
+                return new Response(429, "{\"error\":\"rate limited\"}", 0);
+            }
             if (stationId.equals("nulls-station")) {
                 return new Response(200, "{\"timestamps\":[\"2026-01-02T10:10:00+00:00\"],"
                         + "\"features\":[{\"properties\":{\"parameters\":"
@@ -541,7 +564,9 @@ class WeatherSuggestionApiTest {
                     + "{\"id\":\"error-station\",\"name\":\"Error Station\",\"lat\":47.0,\"lon\":15.2},"
                     + "{\"id\":\"malformed-station\",\"name\":\"Malformed Station\",\"lat\":47.0,\"lon\":15.4},"
                     + "{\"id\":\"nulls-station\",\"name\":\"Nulls Station\",\"lat\":47.0,\"lon\":15.6},"
-                    + "{\"id\":\"timeout-station\",\"name\":\"Timeout Station\",\"lat\":47.0,\"lon\":15.8}"
+                    + "{\"id\":\"timeout-station\",\"name\":\"Timeout Station\",\"lat\":47.0,\"lon\":15.8},"
+                    + "{\"id\":\"rate-limit-station\",\"name\":\"Rate Limit Station\",\"lat\":47.0,"
+                    + "\"lon\":16.0}"
                     + "]}";
         }
 

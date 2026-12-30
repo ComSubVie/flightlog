@@ -4,12 +4,19 @@
       <div><span class="eyebrow">{{ resourceLabels[kind].eyebrow }}</span>
         <h1>{{ resourceLabels[kind].plural }}</h1>
         <p>{{ descriptions[kind] }}</p></div>
-      <button v-if="canCreate && !batteryHealthMode" ref="addButton" class="button button-primary" type="button" @click="openEditor">
-        <Plus :size="16" /> Add {{ resourceLabels[kind].singular }}
-      </button>
+      <div class="page-heading-actions">
+        <button v-if="canCreate && !batteryHealthMode" ref="addButton" class="button button-primary" type="button" @click="openEditor">
+          <Plus :size="16" /> Add {{ resourceLabels[kind].singular }}
+        </button>
+        <button v-if="kind === 'flights' && isAdmin" ref="backfillButton" class="button button-secondary" type="button"
+          :disabled="backfillPreviewPending" :aria-busy="backfillPreviewPending ? 'true' : undefined"
+          @click="requestWeatherBackfill">{{ WEATHER_BACKFILL_BUTTON_LABEL }}</button>
+      </div>
     </header>
 
     <p v-if="copyFromError" class="form-error copy-from-error" role="alert">{{ copyFromError }}</p>
+    <p v-if="backfillAlertMessage" class="form-error weather-backfill-alert" role="alert">{{ backfillAlertMessage }}</p>
+    <p v-if="backfillMessage" class="weather-backfill-status" role="status">{{ backfillMessage }}</p>
 
     <section v-if="kind === 'airfields'" class="airfield-view-controls" role="group" aria-label="Airfield views">
       <button class="button" :class="airfieldMapView ? 'button-secondary' : 'button-primary'" type="button"
@@ -235,6 +242,23 @@
 
     <ResourceEditor v-if="!batteryHealthMode" :open="editorOpen" :kind="kind" :copy-source="copySource"
       @close="closeEditor" @saved="load" />
+
+    <div v-if="backfillDialogOpen" class="modal-backdrop weather-backfill-backdrop" @click.self="cancelWeatherBackfill">
+      <section ref="backfillDialog" class="modal-panel weather-backfill-dialog" role="alertdialog" aria-modal="true"
+        aria-labelledby="weather-backfill-title" aria-describedby="weather-backfill-description"
+        :aria-busy="backfillApplyPending ? 'true' : undefined"
+        @keydown.esc.stop.prevent="cancelWeatherBackfill" @keydown.tab="trapBackfillFocus">
+        <header class="modal-header"><div><p class="eyebrow">FLIGHTS / WEATHER</p><h2 id="weather-backfill-title">{{ WEATHER_BACKFILL_DIALOG_TITLE }}</h2></div></header>
+        <div class="modal-body">
+          <p id="weather-backfill-description">{{ weatherBackfillDialogDescription(backfillCandidateCount) }}</p>
+          <p v-if="backfillDialogError" class="form-error" role="alert">{{ backfillDialogError }}</p>
+          <div class="form-actions">
+            <button ref="backfillCancelButton" class="button button-secondary" type="button" :disabled="backfillApplyPending" @click="cancelWeatherBackfill">{{ WEATHER_BACKFILL_CANCEL_LABEL }}</button>
+            <button class="button button-primary" type="button" :disabled="backfillApplyPending" @click="confirmWeatherBackfill">{{ WEATHER_BACKFILL_CONFIRM_LABEL }}</button>
+          </div>
+        </div>
+      </section>
+    </div>
   </div>
 </template>
 
@@ -262,6 +286,10 @@ import { isMapLatitude, type MapPoint } from './airfieldMapGeometry'
 import ResourceEditor from './ResourceEditor.vue'
 import { detailRouteNames, resourceLabels, type ResourceKind } from './resourceTypes'
 import { fetchAllPages } from './resourcePaging'
+import {
+  useWeatherBackfill, WEATHER_BACKFILL_BUTTON_LABEL, WEATHER_BACKFILL_CANCEL_LABEL,
+  WEATHER_BACKFILL_CONFIRM_LABEL, WEATHER_BACKFILL_DIALOG_TITLE, weatherBackfillDialogDescription,
+} from '../flights/weatherBackfill'
 import {
   formatAverageDuration, formatDuration, formatIsoDate, formatPlainInteger, formatUsagePerPilot,
 } from '../statistics/flightStatistics'
@@ -377,7 +405,14 @@ const columnMap: Record<ResourceKind, Column[]> = {
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
+const isAdmin = computed(() => auth.hasRole('ADMIN'))
 const kind = computed(() => (route.meta.resource ?? 'pilots') as ResourceKind)
+const {
+  previewPending: backfillPreviewPending, applyPending: backfillApplyPending, dialogOpen: backfillDialogOpen,
+  candidateCount: backfillCandidateCount, message: backfillMessage, alertMessage: backfillAlertMessage,
+  dialogError: backfillDialogError, preview: previewWeatherBackfill, apply: applyWeatherBackfill,
+  cancel: cancelWeatherBackfillRequest, invalidate: invalidateWeatherBackfill,
+} = useWeatherBackfill()
 const batteryHealthView = ref(false)
 const batteryHealthMode = computed(() => kind.value === 'batteries' && batteryHealthView.value)
 const columns = computed(() => columnMap[kind.value])
@@ -398,6 +433,9 @@ const editorOpen = ref(false)
 const copySource = ref<FlightResponse | null>(null)
 const copyFromError = ref('')
 const addButton = ref<HTMLButtonElement | null>(null)
+const backfillButton = ref<HTMLButtonElement | null>(null)
+const backfillDialog = ref<HTMLElement | null>(null)
+const backfillCancelButton = ref<HTMLButtonElement | null>(null)
 const tableShell = ref<HTMLElement | null>(null)
 const airfieldMapView = ref(false)
 const overviewData = ref<AirfieldResponse[]>([])
@@ -451,6 +489,84 @@ async function closeEditor(): Promise<void> {
   addButton.value?.focus()
 }
 
+async function requestWeatherBackfill(): Promise<void> {
+  await previewWeatherBackfill()
+}
+
+async function cancelWeatherBackfill(): Promise<void> {
+  if (!cancelWeatherBackfillRequest()) return
+  await nextTick()
+  backfillButton.value?.focus()
+}
+
+async function confirmWeatherBackfill(): Promise<void> {
+  const outcome = await applyWeatherBackfill()
+  if (outcome === 'success') {
+    await nextTick()
+    backfillButton.value?.focus()
+  } else if (outcome === 'error') {
+    await nextTick()
+    backfillCancelButton.value?.focus()
+  }
+}
+
+function backfillFocusableElements(): HTMLElement[] {
+  const root = backfillDialog.value
+  if (!root) return []
+  return [...root.querySelectorAll<HTMLElement>(
+    'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])',
+  )].filter((element) => !(element as HTMLButtonElement).disabled
+    && element.getAttribute('aria-hidden') !== 'true'
+    && (element as HTMLInputElement).type !== 'hidden')
+}
+
+function trapBackfillFocus(event: KeyboardEvent): void {
+  if (event.key !== 'Tab') return
+  const items = backfillFocusableElements()
+  if (!items.length) {
+    event.preventDefault()
+    return
+  }
+  const first = items[0]
+  const last = items[items.length - 1]
+  const active = document.activeElement
+  if (event.shiftKey) {
+    if (active === first || !backfillDialog.value?.contains(active)) {
+      event.preventDefault()
+      last.focus()
+    }
+  } else if (active === last || !backfillDialog.value?.contains(active)) {
+    event.preventDefault()
+    first.focus()
+  }
+}
+
+function handleBackfillDocumentKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Escape' || event.defaultPrevented || !backfillDialogOpen.value) return
+  event.preventDefault()
+  void cancelWeatherBackfill()
+}
+
+async function focusBackfillCancel(): Promise<void> {
+  await nextTick()
+  if (!backfillDialogOpen.value) return
+  const target = backfillCancelButton.value ?? backfillFocusableElements()[0]
+  target?.focus()
+}
+
+watch(backfillDialogOpen, (open) => {
+  if (open) {
+    document.addEventListener('keydown', handleBackfillDocumentKeydown)
+    void focusBackfillCancel()
+  } else {
+    document.removeEventListener('keydown', handleBackfillDocumentKeydown)
+  }
+})
+
+watch(kind, (value) => {
+  if (value !== 'flights') invalidateWeatherBackfill()
+})
+
 function copyFromId(): number | null {
   if (kind.value !== 'flights') return null
   const raw = route.query.copyFrom
@@ -497,6 +613,8 @@ onBeforeUnmount(() => {
   airfieldListGeneration++
   overviewGeneration++
   copyFromGeneration++
+  document.removeEventListener('keydown', handleBackfillDocumentKeydown)
+  invalidateWeatherBackfill()
 })
 
 function mapRows<T extends object>(content: T[]): Row[] {
@@ -1000,6 +1118,10 @@ watch(() => route.query.view, (view) => {
 </script>
 
 <style scoped>
+.page-heading-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.weather-backfill-alert { margin: -8px 0 15px; }
+.weather-backfill-status { margin: -8px 0 15px; padding: 10px 12px; color: #314036; background: #eef4ec; border: 1px solid #d5e1d3; border-radius: 4px; font-size: 11px; line-height: 1.5; }
+.weather-backfill-dialog .form-error { margin: 0; }
 .airfield-view-controls, .battery-view-controls { display: flex; gap: 7px; margin: -4px 0 15px; }
 .airfield-overview { display: grid; gap: 8px; margin-bottom: 16px; }
 .airfield-overview h2, .airfield-overview h3, .airfield-overview p { margin-top: 0; }
