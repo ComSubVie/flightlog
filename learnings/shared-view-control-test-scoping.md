@@ -8,8 +8,9 @@ In FlightLog Feature-T29 run `Feature-T29-20261216-113802`, the flight export an
 
 ## Takeaway
 
-When controls move into a view that already contains generic buttons, inputs, alerts, or status regions, update the preserved test and browser selectors to the owning section or a unique control id. Do not rely on page-wide first-match selectors. This is a test-selector rule, not a CSS scoping rule; see `learnings/scope-shared-css-selectors-to-ticket-controls.md` for shared stylesheet scoping.
+When controls move into a view that already contains generic buttons, inputs, alerts, or status regions, update the preserved test and browser selectors to the owning section or a unique control id. Do not rely on page-wide first-match selectors. When a new input joins a shared filter row, narrow existing browser-check count or form selectors to the intended control type or selector (for example `.filter-row input.filter-input[type="date"]`) and assert the new control separately. This is a test-selector rule, not a CSS scoping rule; see `learnings/scope-shared-css-selectors-to-ticket-controls.md` for shared stylesheet scoping.
 
 ## History
 
 - 2026-12-16 (FlightLog/Feature-T29, run `Feature-T29-20261216-113802`, Implementor candidate verified by Evaluator pass 1): initial.
+- 2026-12-30 (FlightLog/Feature-T57, run `Feature-T57-20261230-1430`, Implementor pass 1 candidate verified by continuation Evaluator pass 1): added the shared filter-row count-selector narrowing case; adding `#flight-search-input` to the shared `.filter-row` broke the existing `consistent select controls` browser scenario, which counted `.filter-row input.filter-input` (`harness/runs/Feature-T57-20261230-1430/check-1/04-profile-3.log`, exit 1, `The Flights filter row did not finish loading its select options.`); narrowing the count to `.filter-row input.filter-input[type="date"]` and asserting the new search input separately passed in `harness/runs/Feature-T57-20261230-1430/check-3/04-profile-3.log` (exit 0); source [browser-check.mjs](../frontend/tools/browser-check.mjs).

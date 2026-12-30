@@ -8,8 +8,9 @@ In FlightLog Feature-T45 continuation run `Feature-T45-20261224-2133` pass 4, ru
 
 ## Takeaway
 
-Run Gradle commands that share a module build directory one at a time. After a parallel or aborted Gradle attempt, rerun the needed command with `--rerun-tasks` before trusting its output.
+Run Gradle commands that share a module build directory one at a time. After a parallel or aborted Gradle attempt, rerun the needed command with `--rerun-tasks` before trusting its output. An Evaluator rerun of `./gradlew test` immediately after the Implementor's run on the same commit can report `> Task :test UP-TO-DATE`; keep that log as observed and rerun with `./gradlew test --rerun-tasks` before quoting test totals as independent evidence.
 
 ## History
 
 - 2026-12-24 (FlightLog/Feature-T45, run `Feature-T45-20261224-2133`, Evaluator pass 4 discovery verified against retained parallel and sequential logs, persisted by Orchestrator closeout): initial.
+- 2026-12-30 (FlightLog/Feature-T57, run `Feature-T57-20261230-1539`, Evaluator pass 3 discovery verified against retained logs, Orchestrator persistence): added the normal Evaluator `UP-TO-DATE` rerun case (`harness/runs/Feature-T57-20261230-1539/evidence/evaluator-3/21-backend-test.log`, exit 0, UP-TO-DATE; `24-backend-test-rerun.log`, exit 0, 410 tests).
