@@ -47,6 +47,10 @@
                 </button>
                 <span v-show="copyTooltipOpen" id="flight-copy-tooltip" class="icon-tooltip" role="tooltip">Copy flight</span>
               </span>
+              <span v-if="kind === 'flights' && canEdit && !editing" class="detail-delete-control">
+                <button ref="deleteTrigger" class="button button-danger button-small" type="button"
+                  @click="openDeleteDialog">Delete flight</button>
+              </span>
               <div v-if="kind === 'airfields'" class="airfield-header-meta">
                 <span class="detail-badge" :aria-label="`Owner profile: ${airfieldOwnerLabel}`">{{ airfieldOwnerLabel }}</span>
                 <span class="detail-badge" :aria-label="`Visibility: ${airfieldVisibilityLabel}`">{{ airfieldVisibilityLabel }}</span>
@@ -435,6 +439,26 @@
         </section>
       </div>
 
+      <div v-if="deleteDialogOpen" class="modal-backdrop" @click.self="dismissDeleteDialog">
+        <section ref="deleteDialog" class="modal-panel flight-delete-confirm" role="alertdialog" aria-modal="true"
+          aria-labelledby="delete-flight-title" aria-describedby="delete-flight-description"
+          @keydown.esc.stop.prevent="dismissDeleteDialog" @keydown.tab="trapDeleteFocus">
+          <header class="modal-header">
+            <div><p class="eyebrow">OPERATIONS / FLIGHT</p><h2 id="delete-flight-title">Delete flight?</h2></div>
+          </header>
+          <div class="modal-body">
+            <p id="delete-flight-description">Delete this flight? The flight row and its battery links are removed. Its comments and audit history are kept with a stable historical target.</p>
+            <p v-if="deleteError" class="form-error" role="alert"><CircleAlert :size="16" /> {{ deleteError }}</p>
+            <div class="form-actions">
+              <button ref="deleteCancelButton" class="button button-secondary" type="button" @click="dismissDeleteDialog">Cancel</button>
+              <button class="button button-danger" type="button" :disabled="deleteBusy" @click="confirmDeleteFlight">
+                <LoaderCircle v-if="deleteBusy" class="spin" :size="15" /><Trash2 v-else :size="15" /> Delete flight
+              </button>
+            </div>
+          </div>
+        </section>
+      </div>
+
       <div v-if="kind === 'airfields' && canEdit && editing" class="modal-backdrop" @click.self="dismissAirfieldEdit">
         <section ref="airfieldEditDialog" class="modal-panel airfield-edit-modal" role="dialog" aria-modal="true"
           aria-labelledby="edit-airfield-title" @keydown.esc.stop.prevent="dismissAirfieldEdit"
@@ -667,7 +691,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import {
   Archive, ArrowLeft, ArrowUpRight, BatteryCharging, CircleAlert, CircleHelp, Copy, Drone, ExternalLink,
-  Helicopter, Info, LoaderCircle, MessageSquare, Minus, Pencil, Plane, Plus, Save, TrendingDown,
+  Helicopter, Info, LoaderCircle, MessageSquare, Minus, Pencil, Plane, Plus, Save, Trash2, TrendingDown,
   TrendingUp, UserPlus, X,
 } from '@lucide/vue'
 import AsyncState from '../../components/AsyncState.vue'
@@ -725,6 +749,12 @@ const saving = ref(false)
 const editing = ref(false)
 const editTrigger = ref<HTMLButtonElement | null>(null)
 const copyTooltipOpen = ref(false)
+const deleteTrigger = ref<HTMLButtonElement | null>(null)
+const deleteDialog = ref<HTMLElement | null>(null)
+const deleteCancelButton = ref<HTMLButtonElement | null>(null)
+const deleteDialogOpen = ref(false)
+const deleteBusy = ref(false)
+const deleteError = ref('')
 const editDialog = ref<HTMLElement | null>(null)
 const editWeatherSuggestionButton = ref<HTMLButtonElement | null>(null)
 const {
@@ -2124,6 +2154,99 @@ function relatedFlightLabel(flight: FlightResponse): string {
   return modelNames.value.get(Number(flight.modelId)) ?? 'Unnamed model'
 }
 
+async function openDeleteDialog(): Promise<void> {
+  if (kind.value !== 'flights' || !canEdit.value || editing.value) return
+  deleteError.value = ''
+  deleteDialogOpen.value = true
+  await nextTick()
+  const target = deleteCancelButton.value ?? deleteFocusableElements()[0]
+  target?.focus()
+}
+
+async function dismissDeleteDialog(): Promise<void> {
+  if (deleteBusy.value) return
+  deleteDialogOpen.value = false
+  deleteError.value = ''
+  await nextTick()
+  if (canEdit.value) deleteTrigger.value?.focus()
+}
+
+function deleteFocusableElements(): HTMLElement[] {
+  const root = deleteDialog.value
+  if (!root) return []
+  return [...root.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])')]
+    .filter((element) => !(element as HTMLButtonElement).disabled
+      && element.getAttribute('aria-hidden') !== 'true'
+      && (element as HTMLInputElement).type !== 'hidden')
+}
+
+function trapDeleteFocus(event: KeyboardEvent): void {
+  if (event.key !== 'Tab') return
+  const items = deleteFocusableElements()
+  if (!items.length) {
+    event.preventDefault()
+    return
+  }
+  const first = items[0]
+  const last = items[items.length - 1]
+  const active = document.activeElement
+  if (event.shiftKey) {
+    if (active === first || !deleteDialog.value?.contains(active)) {
+      event.preventDefault()
+      last.focus()
+    }
+  } else if (active === last || !deleteDialog.value?.contains(active)) {
+    event.preventDefault()
+    first.focus()
+  }
+}
+
+function handleDeleteDocumentKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Escape' || event.defaultPrevented || !deleteDialogOpen.value) return
+  event.preventDefault()
+  void dismissDeleteDialog()
+}
+
+watch(deleteDialogOpen, (open) => {
+  if (open) document.addEventListener('keydown', handleDeleteDocumentKeydown)
+  else document.removeEventListener('keydown', handleDeleteDocumentKeydown)
+})
+
+async function focusRegisterHeading(): Promise<void> {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const heading = document.querySelector<HTMLElement>('.page-heading h1')
+    if (heading) {
+      heading.setAttribute('tabindex', '-1')
+      heading.focus()
+      return
+    }
+    await nextTick()
+  }
+}
+
+async function confirmDeleteFlight(): Promise<void> {
+  if (deleteBusy.value || kind.value !== 'flights' || !record.value) return
+  const recordId = id.value
+  const visit = visitGeneration
+  const isCurrent = () => visit === visitGeneration && kind.value === 'flights' && id.value === recordId
+  deleteBusy.value = true
+  deleteError.value = ''
+  try {
+    await flightlogApi.flights.delete(recordId)
+    if (!isCurrent()) return
+    deleteDialogOpen.value = false
+    await router.push({ name: 'flights', query: route.query })
+    await nextTick()
+    await focusRegisterHeading()
+  } catch (cause) {
+    if (isCurrent()) {
+      deleteError.value = cause instanceof ApiError ? cause.message : 'Unable to delete this flight.'
+    }
+  } finally {
+    if (isCurrent()) deleteBusy.value = false
+  }
+}
+
 function goBack(): void {
   const routeNames: Record<ResourceKind, string> = { pilots: 'pilots', models: 'models', airfields: 'airfields', flights: 'flights', batteries: 'batteries' }
   router.push({ name: routeNames[kind.value], query: route.query })
@@ -2145,6 +2268,9 @@ watch(() => [kind.value, id.value], () => {
   editTooltipOpen.value = false
   copyTooltipOpen.value = false
   websiteTooltipOpen.value = false
+  deleteDialogOpen.value = false
+  deleteBusy.value = false
+  deleteError.value = ''
   invalidateEditWeatherSuggestion()
   closeAeroclub()
   aeroclubPointerInside.value = false
@@ -2185,6 +2311,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('keydown', handleAeroclubDocumentKeydown)
   document.removeEventListener('keydown', handleAirfieldEditDocumentKeydown)
   document.removeEventListener('keydown', handleEditDocumentKeydown)
+  document.removeEventListener('keydown', handleDeleteDocumentKeydown)
   invalidateEditWeatherSuggestion()
   visitGeneration++
   batteryHealthLoadGeneration++
@@ -2228,6 +2355,7 @@ onBeforeUnmount(() => {
 .detail-icon-wrap { position: relative; display: inline-flex; flex: 0 0 auto; }
 .detail-icon-wrap.aeroclub-control { position: static; }
 .detail-icon-wrap.detail-edit-slot { position: absolute; top: 17px; right: 0; }
+.detail-delete-control { display: inline-flex; margin-left: 8px; }
 .icon-tooltip { position: absolute; z-index: 25; top: calc(100% + 6px); right: 0; width: max-content; max-width: min(320px, 70vw); padding: 6px 8px; color: #f4f4ee; background: #24352d; border-radius: 4px; font-size: 10px; line-height: 1.4; overflow-wrap: anywhere; box-shadow: 0 6px 20px rgb(16 26 20 / 20%); }
 .aeroclub-popover { position: absolute; z-index: 26; top: calc(100% + 6px); left: 0; right: auto; display: grid; width: min(360px, 86vw); gap: 6px; padding: 12px; background: #fff; border: 1px solid #dfe4dc; border-radius: 5px; box-shadow: 0 16px 44px rgb(16 26 20 / 20%); }
 .aeroclub-popover .detail-cell { min-height: 0; padding: 8px; }

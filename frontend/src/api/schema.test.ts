@@ -739,6 +739,33 @@ describe('generated response contract types', () => {
     })).toBe(false)
   })
 
+  it('documents the single-flight delete operation and bodyless 204 contract', () => {
+    type FlightDelete = paths['/api/flights/{id}']['delete']
+    expectTypeOf<FlightDelete['parameters']['path']>().toEqualTypeOf<{ id: number }>()
+    expectTypeOf<keyof FlightDelete['responses']>().toEqualTypeOf<204 | 400 | 401 | 403 | 404>()
+    expectTypeOf<FlightDelete['responses'][204]['content']>().toEqualTypeOf<undefined>()
+    for (const status of [400, 401, 403, 404] as const) {
+      expectTypeOf<FlightDelete['responses'][typeof status]['content']['application/json']>()
+        .toEqualTypeOf<Schemas['ApiErrorResponse']>()
+    }
+    const del = openApi.paths['/api/flights/{id}'].delete
+    expect(del?.summary).toBe('Delete a single flight')
+    expect(del?.description).toContain('ADMIN')
+    expect(del?.description).toContain('PILOT')
+    expect(del?.description).toContain('actual pilot')
+    expect(del?.description).toContain('comments and audits are retained')
+    expect(del?.description).toContain('stable historical target')
+    expect(del?.description).toContain('FLIGHT_DELETED')
+    expect(Object.keys(del?.responses ?? {}).sort()).toEqual(['204', '400', '401', '403', '404'])
+    expect(del?.responses?.['204']?.content).toBeUndefined()
+    for (const code of ['400', '401', '403', '404']) {
+      expect(del?.responses?.[code]?.content?.['application/json']?.schema)
+        .toEqual({ $ref: '#/components/schemas/ApiErrorResponse' })
+    }
+    const tracked = readFileSync(path.resolve(process.cwd(), 'src/api/schema.d.ts'), 'utf8')
+    expect(tracked).toContain('delete: operations["delete"]')
+  })
+
   it('documents share request, pagination, status and error schemas', () => {
     type ShareList = paths['/api/airfields/{id}/shares']['get']
     type SharePost = paths['/api/airfields/{id}/shares']['post']

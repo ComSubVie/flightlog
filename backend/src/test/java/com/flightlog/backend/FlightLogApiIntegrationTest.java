@@ -373,6 +373,20 @@ class FlightLogApiIntegrationTest {
                 Set.of("200", "400", "401"));
         assertOperationResponses(document, "$.paths['/api/flights/{id}'].put",
                 Set.of("200", "400", "401", "403", "404", "409"));
+        assertOperationResponses(document, "$.paths['/api/flights/{id}'].delete",
+                Set.of("204", "400", "401", "403", "404"));
+        assertEquals("Delete a single flight",
+                JsonPath.read(document, "$.paths['/api/flights/{id}'].delete.summary"));
+        String deleteDescription = JsonPath.read(document, "$.paths['/api/flights/{id}'].delete.description");
+        assertTrue(deleteDescription.contains("ADMIN"));
+        assertTrue(deleteDescription.contains("PILOT"));
+        assertTrue(deleteDescription.contains("actual pilot"));
+        assertTrue(deleteDescription.contains("comments and audits are retained"));
+        assertTrue(deleteDescription.contains("stable historical target"));
+        assertTrue(deleteDescription.contains("FLIGHT_DELETED"));
+        Map<String, Object> noContentResponse = JsonPath.read(document,
+                "$.paths['/api/flights/{id}'].delete.responses['204']");
+        assertFalse(noContentResponse.containsKey("content"), "delete 204 has no response body");
     }
 
     @Test
@@ -847,6 +861,7 @@ class FlightLogApiIntegrationTest {
                 "GET /api/flight-statistics",
                 "GET /api/pilots/{id}/statistics", "GET /api/models/{id}/statistics",
                 "GET /api/flights", "POST /api/flights", "GET /api/flights/{id}", "PUT /api/flights/{id}",
+                "DELETE /api/flights/{id}",
                 "GET /api/airfields", "POST /api/airfields", "GET /api/airfields/{id}", "PUT /api/airfields/{id}",
                 "GET /api/airfields/{id}/shares", "POST /api/airfields/{id}/shares",
                 "DELETE /api/airfields/{id}/shares/{pilotId}",
@@ -872,7 +887,7 @@ class FlightLogApiIntegrationTest {
                 "POST /api/batteries", "PUT /api/batteries/{id}",
                 "POST /api/batteries/{id}/pilots", "DELETE /api/batteries/{id}/pilots/{pilotId}",
                 "POST /api/batteries/{id}/charges", "POST /api/batteries/{id}/retire",
-                "POST /api/flights", "PUT /api/flights/{id}",
+                "POST /api/flights", "PUT /api/flights/{id}", "DELETE /api/flights/{id}",
                 "POST /api/airfields", "PUT /api/airfields/{id}",
                 "GET /api/airfields/{id}/shares", "POST /api/airfields/{id}/shares",
                 "DELETE /api/airfields/{id}/shares/{pilotId}",
@@ -923,6 +938,7 @@ class FlightLogApiIntegrationTest {
                 Map.entry("POST /api/flights", Set.of("201", "400", "401", "403", "404", "409")),
                 Map.entry("GET /api/flights/{id}", Set.of("200", "400", "401", "404")),
                 Map.entry("PUT /api/flights/{id}", Set.of("200", "400", "401", "403", "404", "409")),
+                Map.entry("DELETE /api/flights/{id}", Set.of("204", "400", "401", "403", "404")),
                 Map.entry("GET /api/flight-transfers/export", Set.of("200", "400", "401", "406")),
                 Map.entry("GET /api/flight-transfers/references", Set.of("200", "400", "401")),
                 Map.entry("POST /api/flight-transfers/preview", Set.of("200", "400", "401", "403", "409")),
