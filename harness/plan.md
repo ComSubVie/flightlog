@@ -180,7 +180,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Feature-T52](tickets/done/Feature-T52.md) | done | Suggest flight weather and wind from GeoSphere Austria | 2026-12-29 |  |
 | [Feature-T53](tickets/done/Feature-T53.md) | done | Add copy-last-flight and clone-flight actions | 2026-12-30 |  |
 | [Feature-T54](tickets/done/Feature-T54.md) | done | Add a single-flight delete endpoint and control | 2026-12-30 |  |
-| [Feature-T55](tickets/Feature-T55.md) | to-do | Add flight and maintenance attachments |  |  |
+| [Feature-T55](tickets/done/Feature-T55.md) | done | Add flight and maintenance attachments | 2026-12-30 |  |
 | [Feature-T56](tickets/Feature-T56.md) | to-do | Add flying-day summaries and a calendar view |  |  |
 
 ### Optimizations
