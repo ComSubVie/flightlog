@@ -4,11 +4,14 @@ import com.flightlog.backend.common.web.PageResponse;
 import com.flightlog.backend.common.web.CreatedResponse;
 import com.flightlog.backend.common.web.ProtectedApi;
 import com.flightlog.backend.common.web.SuccessfulResponse;
+import com.flightlog.backend.common.web.ApiException;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.http.ResponseEntity;
+import org.springframework.util.NumberUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -52,23 +55,23 @@ public class AirfieldController {
     @Operation(summary = "List airfields", tags = {"Airfields"})
     @SuccessfulResponse
     public PageResponse<AirfieldResponse> list(@ParameterObject AirfieldListQuery query) {
-        return airfieldService.list(new AirfieldService.ListQuery(query.getPage(), query.getSize(),
-                query.getPilotId(), query.getSearch(), query.getSort(), query.getOrder()));
+        return airfieldService.list(query.toServiceQuery());
     }
 
     public static class AirfieldListQuery {
         @Schema(type = "integer", format = "int32", minimum = "0", defaultValue = "0")
-        private int page;
+        private String page;
         @Schema(type = "integer", format = "int32", minimum = "1", maximum = "100", defaultValue = "20")
-        private int size = DEFAULT_SIZE;
-        @Schema(description = "ADMIN receives all airfields and pilotId has no effect; VIEWER receives public "
+        private String size;
+        @Parameter(description = "ADMIN receives all airfields and pilotId has no effect; VIEWER receives public "
                 + "airfields and pilotId has no effect. A PILOT receives public airfields plus airfields visible "
                 + "through the selected profile when the PILOT currently manages that profile, including "
                 + "owner-visible and explicitly shared airfields. When pilotId is omitted, unknown, or unmanaged, "
                 + "a PILOT receives public airfields plus airfields visible through all profiles the PILOT "
                 + "currently manages, or public airfields only if no profiles are managed. This parameter does "
                 + "not grant access.")
-        private Long pilotId;
+        @Schema(type = "integer", format = "int64")
+        private String pilotId;
         @Schema(description = SEARCH_DESCRIPTION)
         private String search;
         @Schema(description = SORT_DESCRIPTION, allowableValues = {"name", "latitude", "longitude",
@@ -77,27 +80,27 @@ public class AirfieldController {
         @Schema(description = ORDER_DESCRIPTION, allowableValues = {"asc", "desc"})
         private String order;
 
-        public int getPage() {
+        public String getPage() {
             return page;
         }
 
-        public void setPage(int page) {
+        public void setPage(String page) {
             this.page = page;
         }
 
-        public int getSize() {
+        public String getSize() {
             return size;
         }
 
-        public void setSize(int size) {
+        public void setSize(String size) {
             this.size = size;
         }
 
-        public Long getPilotId() {
+        public String getPilotId() {
             return pilotId;
         }
 
-        public void setPilotId(Long pilotId) {
+        public void setPilotId(String pilotId) {
             this.pilotId = pilotId;
         }
 
@@ -123,6 +126,25 @@ public class AirfieldController {
 
         public void setOrder(String order) {
             this.order = order;
+        }
+
+        public AirfieldService.ListQuery toServiceQuery() {
+            Integer parsedPage = parseNumber(page, Integer.class);
+            Integer parsedSize = parseNumber(size, Integer.class);
+            return new AirfieldService.ListQuery(parsedPage == null ? 0 : parsedPage,
+                    parsedSize == null ? DEFAULT_SIZE : parsedSize,
+                    parseNumber(pilotId, Long.class), search, sort, order);
+        }
+
+        private static <T extends Number> T parseNumber(String raw, Class<T> type) {
+            if (raw == null || raw.isEmpty()) {
+                return null;
+            }
+            try {
+                return NumberUtils.parseNumber(raw, type);
+            } catch (IllegalArgumentException exception) {
+                throw ApiException.badRequest("Request could not be parsed");
+            }
         }
     }
 

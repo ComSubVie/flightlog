@@ -282,6 +282,35 @@ class RegisterSearchApiTest {
     }
 
     @Test
+    void registerSearchApiAirfieldExistingQueryParametersKeepBaselineBindingAndErrors() throws Exception {
+        for (Map<String, String> blank : List.of(Map.of("page", ""), Map.of("size", ""),
+                Map.of("page", "", "size", ""))) {
+            MockHttpServletRequestBuilder request = get("/api/airfields");
+            blank.forEach(request::param);
+            request.header("Authorization", "Bearer " + adminToken);
+            var response = mockMvc.perform(request).andReturn().getResponse();
+            response.setCharacterEncoding("UTF-8");
+            assertEquals(200, response.getStatus(), blank + " response " + response.getContentAsString());
+            JsonNode page = tree(response.getContentAsString());
+            assertEquals(0, page.path("page").intValue(), blank + " default page");
+            assertEquals(20, page.path("size").intValue(), blank + " default size");
+        }
+        for (Map<String, String> invalid : List.of(Map.of("page", "abc"), Map.of("size", "abc"),
+                Map.of("pilotId", "abc"))) {
+            MockHttpServletRequestBuilder request = get("/api/airfields");
+            invalid.forEach(request::param);
+            request.header("Authorization", "Bearer " + adminToken);
+            var response = mockMvc.perform(request).andReturn().getResponse();
+            response.setCharacterEncoding("UTF-8");
+            assertEquals(400, response.getStatus(), invalid + " response " + response.getContentAsString());
+            JsonNode error = tree(response.getContentAsString());
+            assertEquals(400, error.path("status").intValue(), invalid + " status");
+            assertEquals("Request could not be parsed", error.path("message").asText(), invalid + " message");
+            assertEquals(0, error.path("fieldErrors").size(), invalid + " empty fieldErrors");
+        }
+    }
+
+    @Test
     void registerSearchApiFlightSearchMatchesFieldsHiddenAirfieldAndCombinesFilters() throws Exception {
         var state = snapshotState();
         List<Long> adminBaseline = listIds(adminToken, "/api/flights", Map.of());
