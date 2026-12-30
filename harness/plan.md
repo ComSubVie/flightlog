@@ -183,6 +183,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Feature-T55](tickets/done/Feature-T55.md) | done | Add flight and maintenance attachments | 2026-12-30 | 90207248 |
 | [Feature-T56](tickets/done/Feature-T56.md) | done | Add flying-day summaries and a calendar view | 2026-12-30 | 86121974 |
 | [Feature-T57](tickets/Feature-T57.md) | to-do | Add text search to pilot, airfield, and flight registers |  |  |
+| [Feature-T58](tickets/Feature-T58.md) | to-do | Add global search |  |  |
 
 ### Optimizations
 
