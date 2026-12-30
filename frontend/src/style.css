@@ -71,6 +71,9 @@ button {
 .breadcrumbs strong { color: #2a352e; font-weight: 700; }
 .crumb-slash { color: #c2cac1; }
 .topbar-right { display: flex; align-items: center; gap: 21px; }
+.topbar-search { display: flex; flex: 1 1 280px; max-width: 380px; min-width: 0; align-items: center; gap: 6px; margin: 0 18px; }
+.topbar-search-input { flex: 1 1 auto; min-width: 0; min-height: 36px; }
+.topbar-search-submit { flex: 0 0 auto; min-height: 36px; }
 .live-status { display: inline-flex; align-items: center; gap: 8px; color: #67816d; font-size: 9px; }
 .live-status .signal-dot { width: 6px; height: 6px; }
 .topbar-date { color: #849188; font-family: 'DM Mono', monospace; font-size: 10px; }
@@ -212,6 +215,7 @@ textarea.form-control { min-height: 86px; resize: vertical; }
   .topbar { height: 56px; justify-content: flex-start; gap: 10px; padding: 0 13px; }
   .mobile-menu-button { display: inline-grid; }
   .breadcrumbs { flex: 1; font-size: 11px; }
+  .topbar-search { display: none; }
   .topbar-right { gap: 0; }
   .live-status { display: none; }
   .topbar-date { font-size: 9px; }

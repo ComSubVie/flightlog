@@ -4,7 +4,7 @@ A modal with its own scrolling body needs both the dialog and the inner body scr
 
 ## What Happened
 
-In FlightLog Feature-T28 run `Feature-T28-20261216-072655`, after a tall detail edit modal had scrolled its own `.modal-body`, the shared `checkDialogContent` helper in `frontend/tools/browser-check.mjs` reset `dialog.scrollTop` when scrolling a modal body. Feature-T28 run `Feature-T28-20261216-0911` and its Evaluator verified that the helper now resets both the dialog and its `.modal-body` scroll position before re-measuring the title and first field (`frontend/tools/browser-check.mjs:20822-20824`), with the detail modal scenario also resetting the body (`frontend/tools/browser-check.mjs:36846`) and `ADMIN: resource-detail-dialogs` passing. Related rules are in `frontend/src/features/resources/ResourceDetailView.vue` `.resource-edit-modal .modal-body`.
+In FlightLog Feature-T28 run `Feature-T28-20261216-072655`, after a tall detail edit modal had scrolled its own `.modal-body`, the shared `checkDialogContent` helper in `frontend/tools/browser-check.mjs` reset `dialog.scrollTop` when scrolling a modal body. Feature-T28 run `Feature-T28-20261216-0911` and its Evaluator verified that the helper now resets both the dialog and its `.modal-body` scroll position before re-measuring the title and first field (`frontend/tools/browser-check.mjs:21442-21444`), with the detail modal scenario also resetting the body (`frontend/tools/browser-check.mjs:37467`) and `ADMIN: resource-detail-dialogs` passing. Related rules are in `frontend/src/features/resources/ResourceDetailView.vue` `.resource-edit-modal .modal-body`.
 
 ## Takeaway
 

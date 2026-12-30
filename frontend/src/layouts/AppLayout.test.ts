@@ -85,6 +85,53 @@ describe('AppLayout role navigation', () => {
   })
 })
 
+describe('AppLayout search navigation and topbar search', () => {
+  it.each(['ADMIN', 'PILOT', 'VIEWER'] as const)(
+    '%s sees Search after Overview and before FLIGHT LOG with the Search page label', (role) => {
+      mocks.role = role
+      const wrapper = trackedMount()
+      const nav = wrapper.get('nav[aria-label="Main navigation"]')
+      const items = [...nav.element.children].map((child) => (child.textContent ?? '').trim())
+      const overviewIndex = items.indexOf('Overview')
+      const searchIndex = items.indexOf('Search')
+      const flightLogIndex = items.indexOf('FLIGHT LOG')
+      expect(overviewIndex).toBeGreaterThan(-1)
+      expect(searchIndex).toBe(overviewIndex + 1)
+      expect(flightLogIndex).toBe(searchIndex + 1)
+      expect(nav.findAll('a').map((link) => link.text().trim())).toContain('Search')
+
+      mocks.route = { name: 'search' }
+      const searchWrapper = trackedMount()
+      expect(searchWrapper.get('.breadcrumbs strong').text()).toBe('Search')
+    },
+  )
+
+  it('renders the desktop Global search form with accessible label and input', () => {
+    const wrapper = trackedMount()
+    const form = wrapper.get('form[role="search"][aria-label="Global search"]')
+    expect(form.find('label[for="global-search-input"]').text()).toBe('Search FlightLog')
+    const input = form.get('#global-search-input')
+    expect(input.attributes('placeholder')).toBe('Search FlightLog')
+    expect(form.get('button[type="submit"]').text()).toBe('Search')
+  })
+
+  it('submits trimmed nonblank terms and blank terms without an API request', async () => {
+    const wrapper = trackedMount()
+    const form = wrapper.get('form[role="search"][aria-label="Global search"]')
+    await form.get('#global-search-input').setValue('  Dawn Patrol  ')
+    await form.trigger('submit')
+    expect(mocks.push).toHaveBeenCalledTimes(1)
+    expect(mocks.push).toHaveBeenCalledWith({ path: '/search', query: { q: 'Dawn Patrol' } })
+    expect((form.get('#global-search-input').element as HTMLInputElement).value).toBe('Dawn Patrol')
+
+    mocks.push.mockReset()
+    await form.get('#global-search-input').setValue('   ')
+    await form.trigger('submit')
+    expect(mocks.push).toHaveBeenCalledTimes(1)
+    expect(mocks.push).toHaveBeenCalledWith({ path: '/search' })
+  })
+})
+
 describe('AppLayout statistics navigation', () => {
   it.each(['ADMIN', 'PILOT', 'VIEWER'] as const)('%s sees Statistics after Batteries and before ADMINISTRATION', (role) => {
     mocks.role = role

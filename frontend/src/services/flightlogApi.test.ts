@@ -6,7 +6,7 @@ import type {
   BatteryListSort, BatteryTransferExportQuery, FlightDayListQuery, FlightDayResponse, FlightFilters,
   FlightListQuery, FlightStatisticsQuery, FlightStatisticsResponse, FlightTransferExportQuery, ModelListQuery,
   ModelStatisticsResponse,
-  PilotListQuery, PilotStatisticsResponse, WeatherSuggestionQuery, WeatherSuggestionResponse,
+  PilotListQuery, PilotStatisticsResponse, SearchResponse, WeatherSuggestionQuery, WeatherSuggestionResponse,
 } from '../api/types'
 import { flightlogApi } from './flightlogApi'
 
@@ -1000,6 +1000,34 @@ describe('pilot and model statistics client', () => {
     expectTypeOf(modelResult).toEqualTypeOf<ModelStatisticsResponse>()
     expect(pilotResult.footprint.mostUsedModel?.id).toBe(2)
     expect(modelResult.summary.pilotFlights[0].name).toBe('Synthetic pilot')
+  })
+})
+
+describe('global search client', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('requests GET /api/search with the exact q parameter and returns the generated response type', async () => {
+    const response: SearchResponse = {
+      query: 'Dawn',
+      pilots: [{ id: 7, label: 'Dawn Pilot', context: 'D-DAWN' }],
+      models: [],
+      airfields: [],
+      flights: [],
+      batteries: [],
+    }
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(response), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const result = await flightlogApi.search.query('Dawn')
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/search?q=Dawn')
+    expect(fetchMock.mock.calls[0][1].method ?? 'GET').toBe('GET')
+    const url = new URL(String(fetchMock.mock.calls[0][0]), 'http://localhost')
+    expect([...url.searchParams.entries()]).toEqual([['q', 'Dawn']])
+    expectTypeOf(result).toEqualTypeOf<SearchResponse>()
+    expectTypeOf<Parameters<typeof flightlogApi.search.query>[0]>().toEqualTypeOf<string>()
+    expect(result.pilots[0]?.label).toBe('Dawn Pilot')
   })
 })
 

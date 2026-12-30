@@ -703,6 +703,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search readable records
+         * @description Returns grouped readable pilots, models, airfields, flights, and batteries matching the trimmed case-insensitive query, with at most 10 results per group and no pagination. Airfields the caller cannot read are excluded, and flight results never reveal hidden airfield identity. All authenticated roles can read it, and the read writes no row or audit entry.
+         */
+        get: operations["search"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/pilots/{id}/statistics": {
         parameters: {
             query?: never;
@@ -1734,6 +1754,31 @@ export interface components {
             totalElements: number;
             /** Format: int32 */
             totalPages: number;
+        };
+        SearchResponse: {
+            /** @description Trimmed search text used for this response. */
+            query: string;
+            /** @description Up to 10 readable pilot matches ordered by name case-insensitive ascending, then ID ascending; empty when none match. */
+            pilots: components["schemas"]["SearchResultResponse"][];
+            /** @description Up to 10 readable model matches ordered by name case-insensitive ascending, then ID ascending; empty when none match. */
+            models: components["schemas"]["SearchResultResponse"][];
+            /** @description Up to 10 readable airfield matches ordered by name case-insensitive ascending, then ID ascending; empty when none match. */
+            airfields: components["schemas"]["SearchResultResponse"][];
+            /** @description Up to 10 visible flight matches ordered by takeoff time descending, then ID ascending; empty when none match. Hidden airfield names never match or appear. */
+            flights: components["schemas"]["SearchResultResponse"][];
+            /** @description Up to 10 readable battery matches ordered by name case-insensitive ascending, then ID ascending; empty when none match. */
+            batteries: components["schemas"]["SearchResultResponse"][];
+        };
+        SearchResultResponse: {
+            /**
+             * Format: int64
+             * @description Numeric record identifier for the result link.
+             */
+            id: number;
+            /** @description Primary display label for this result. */
+            label: string;
+            /** @description Secondary display context for this result, or an empty string when none applies. */
+            context: string;
         };
         PageResponsePilotResponse: {
             content: components["schemas"]["PilotResponse"][];
@@ -6131,6 +6176,47 @@ export interface operations {
             };
             /** @description Insufficient authorization */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    search: {
+        parameters: {
+            query: {
+                /** @description Required search text. Surrounding whitespace is trimmed and matching is a case-insensitive substring match. A missing parameter returns 400; a present blank or whitespace-only value returns 400 with message 'q must not be blank' and field error q. */
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchResponse"];
+                };
+            };
+            /** @description Invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

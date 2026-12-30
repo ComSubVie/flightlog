@@ -44,6 +44,8 @@ export type ModelStatus = NonNullable<ModelResponse['status']>
 export type ModelType = ModelRequest['type']
 export type BatteryStatus = NonNullable<BatteryResponse['status']>
 export type UserRole = NonNullable<AuthResponse['role']>
+export type SearchResultResponse = components['schemas']['SearchResultResponse']
+export type SearchResponse = components['schemas']['SearchResponse']
 
 export type PageResponse<T> = Omit<Required<components['schemas']['PageResponsePilotResponse']>, 'content'> & {
   content: T[]

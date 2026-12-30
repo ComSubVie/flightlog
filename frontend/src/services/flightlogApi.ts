@@ -53,6 +53,7 @@ import type {
   PilotStatisticsResponse,
   RegisterRequest,
   RoleChangeRequest,
+  SearchResponse,
   UserResponse,
   UserUpdateRequest,
   WeatherSuggestionQuery,
@@ -197,6 +198,10 @@ function batteryImportBody(file: File, assignments: Record<string, number[]> = {
 export const flightlogApi = {
   login: (data: LoginRequest) => http.post<AuthResponse>('/api/auth/login', data),
   register: (data: RegisterRequest) => http.post<AuthResponse>('/api/auth/register', data),
+
+  search: {
+    query: (q: string) => http.get<SearchResponse>(`/api/search${http.queryString({ q })}`),
+  },
 
   pilots: {
     list: (page = 0, size = 20, filters: ListSortFilterValues = {}) =>

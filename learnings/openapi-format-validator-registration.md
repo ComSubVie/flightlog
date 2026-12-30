@@ -6,7 +6,7 @@ OpenAPI format keywords do not prove that a runtime schema validator registers e
 
 In FlightLog Bug-T15 run `Bug-T15-20261205-2103`, Evaluator 1 found that `frontend/src/api/schema.test.ts` used `@redocly/ajv` with `strict: false`. A synthetic `FlightImportScope` probe accepted `not-a-date`, rejected a numeric date, and reported the unknown `date` format. The generated scope source is `backend/src/main/java/com/flightlog/backend/flight/FlightImportScope.java:8`, and the locked validator is AJV 8.11.2 in `frontend/package-lock.json`.
 
-In FlightLog Dev-T35 run `Dev-T35-20261212-180013`, a predicate-only numeric format registration accepted `2_147_483_648` for a generated `int32` schema. The first check recorded the mismatch in `harness/runs/Dev-T35-20261212-180013/check-1/02-frontend-test.log:78-98`. Registering numeric formats as number-typed fixed the assertion in `frontend/src/api/schema.test.ts:97-104,178-202`; Evaluators verified the correction in the original run and its expanded-scope continuation `Dev-T35-20261212-1848`.
+In FlightLog Dev-T35 run `Dev-T35-20261212-180013`, a predicate-only numeric format registration accepted `2_147_483_648` for a generated `int32` schema. The first check recorded the mismatch in `harness/runs/Dev-T35-20261212-180013/check-1/02-frontend-test.log:78-98`. Registering numeric formats as number-typed fixed the assertion in `frontend/src/api/schema.test.ts:99-106,182-206`; Evaluators verified the correction in the original run and its expanded-scope continuation `Dev-T35-20261212-1848`.
 
 ## Takeaway
 

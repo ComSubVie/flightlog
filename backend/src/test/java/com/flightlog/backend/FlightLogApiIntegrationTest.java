@@ -863,6 +863,7 @@ class FlightLogApiIntegrationTest {
                 "GET /api/flight-statistics",
                 "GET /api/pilots/{id}/statistics", "GET /api/models/{id}/statistics",
                 "GET /api/flight-days",
+                "GET /api/search",
                 "GET /api/flights", "POST /api/flights", "GET /api/flights/{id}", "PUT /api/flights/{id}",
                 "DELETE /api/flights/{id}",
                 "GET /api/airfields", "POST /api/airfields", "GET /api/airfields/{id}", "PUT /api/airfields/{id}",
