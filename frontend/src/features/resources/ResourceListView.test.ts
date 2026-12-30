@@ -21,6 +21,8 @@ const mocks = vi.hoisted(() => {
     exportFlights: vi.fn(),
     previewFlightImport: vi.fn(),
     importFlightHistory: vi.fn(),
+    backfillPreview: vi.fn(),
+    backfill: vi.fn(),
     role: 'VIEWER',
     route: { meta: { resource: 'flights' }, query: {} as Record<string, string>, fullPath: '/flights' },
     replace,
@@ -45,6 +47,7 @@ vi.mock('../../services/flightlogApi', () => ({
     models: { list: mocks.listModels, image: mocks.modelImage },
     airfields: { list: mocks.listAirfields },
     batteries: { list: mocks.listBatteries, health: mocks.health },
+    weather: { backfillPreview: mocks.backfillPreview, backfill: mocks.backfill },
     flightTransfers: {
       export: mocks.exportFlights,
       references: mocks.listFlightReferences,
@@ -133,6 +136,8 @@ beforeEach(() => {
   mocks.importFlightHistory.mockReset().mockResolvedValue({
     flights: { create: 2, update: 1, noOp: 3, remove: 0 },
   })
+  mocks.backfillPreview.mockReset()
+  mocks.backfill.mockReset()
 })
 
 describe('battery metadata register', () => {
@@ -3186,5 +3191,298 @@ describe('flight-copy-register', () => {
     expect(wrapper.get('.flight-copy [role="status"]').text()).toBe(
       'Copied the flight. Review the draft before saving.',
     )
+  })
+})
+
+
+describe('flight weather backfill register', () => {
+  function backfillButton(wrapper: ReturnType<typeof trackedMount>) {
+    return wrapper.findAll('button').find((button) => button.text().trim() === 'Fill missing flight weather')
+  }
+
+  function dialog(wrapper: ReturnType<typeof trackedMount>) {
+    return wrapper.find('[role="alertdialog"]')
+  }
+
+  function dialogButton(wrapper: ReturnType<typeof trackedMount>, label: string) {
+    return dialog(wrapper).findAll('button').find((button) => button.text().trim() === label)
+  }
+
+  function openDialog(wrapper: ReturnType<typeof trackedMount>) {
+    return backfillButton(wrapper)!.trigger('click')
+  }
+
+  function deferredWithReject<T>() {
+    let resolve!: (value: T) => void
+    let reject!: (cause: unknown) => void
+    const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+      resolve = resolvePromise
+      reject = rejectPromise
+    })
+    return { promise, resolve, reject }
+  }
+
+  async function settle(): Promise<void> {
+    await flushPromises()
+    await nextTick()
+    await flushPromises()
+  }
+
+  it('renders the ADMIN-only button beside Add Flight and hides it for PILOT and VIEWER', async () => {
+    mocks.role = 'ADMIN'
+    const admin = trackedMount()
+    await settle()
+    expect(backfillButton(admin)?.text().trim()).toBe('Fill missing flight weather')
+    expect(admin.get('.page-heading button.button-primary').text()).toContain('Add flight')
+    admin.unmount()
+    mounted.splice(mounted.indexOf(admin), 1)
+
+    for (const role of ['PILOT', 'VIEWER']) {
+      mocks.role = role
+      const wrapper = trackedMount()
+      await settle()
+      expect(backfillButton(wrapper), role).toBeUndefined()
+      wrapper.unmount()
+      mounted.splice(mounted.indexOf(wrapper), 1)
+    }
+
+    mocks.role = 'ADMIN'
+    route.meta.resource = 'pilots'
+    route.fullPath = '/pilots'
+    const pilots = trackedMount()
+    await settle()
+    expect(backfillButton(pilots)).toBeUndefined()
+  })
+
+  it('sends one preview request, disables the trigger while pending, and shows the zero-count message without an apply request', async () => {
+    mocks.role = 'ADMIN'
+    const preview = deferredWithReject<{ eligibleFlightCount: number }>()
+    mocks.backfillPreview.mockReturnValue(preview.promise)
+    const wrapper = trackedMount()
+    await settle()
+    const loadCalls = mocks.listFlights.mock.calls.length
+    const queryBefore = { ...route.query }
+
+    await openDialog(wrapper)
+    await nextTick()
+    expect(mocks.backfillPreview).toHaveBeenCalledTimes(1)
+    const trigger = backfillButton(wrapper)!
+    expect(trigger.attributes('disabled')).toBeDefined()
+    expect(trigger.attributes('aria-busy')).toBe('true')
+    expect(dialog(wrapper).exists()).toBe(false)
+
+    preview.resolve({ eligibleFlightCount: 0 })
+    await settle()
+
+    expect(trigger.attributes('disabled')).toBeUndefined()
+    expect(trigger.attributes('aria-busy')).toBeUndefined()
+    expect(wrapper.get('[role="status"]').text()).toBe('No flights are missing weather values.')
+    expect(dialog(wrapper).exists()).toBe(false)
+    expect(mocks.backfill).not.toHaveBeenCalled()
+    expect(mocks.listFlights).toHaveBeenCalledTimes(loadCalls)
+    expect(route.query).toEqual(queryBefore)
+  })
+
+  it('opens the alertdialog for a positive count with Cancel focused, traps Tab, and cancels without an apply request', async () => {
+    mocks.role = 'ADMIN'
+    mocks.backfillPreview.mockResolvedValue({ eligibleFlightCount: 2 })
+    const wrapper = trackedMount(true)
+    await settle()
+    const trigger = backfillButton(wrapper)!
+
+    await openDialog(wrapper)
+    await settle()
+
+    const panel = dialog(wrapper)
+    expect(panel.exists()).toBe(true)
+    expect(panel.attributes('role')).toBe('alertdialog')
+    expect(panel.attributes('aria-modal')).toBe('true')
+    const titleId = panel.attributes('aria-labelledby')
+    const descriptionId = panel.attributes('aria-describedby')
+    expect(titleId).toBeTruthy()
+    expect(descriptionId).toBeTruthy()
+    expect(wrapper.get(`#${titleId}`).text()).toBe('Fill missing flight weather?')
+    expect(wrapper.get(`#${descriptionId}`).text()).toBe(
+      'Fill missing weather values for 2 flights? The backend requests a weather suggestion for each flight, '
+      + 'fills only null fields, and keeps existing values unchanged. The Geosphere service is rate-limited, so '
+      + 'the run can stop early and leave some flights unchanged.')
+    const cancel = dialogButton(wrapper, 'Cancel')!
+    const confirm = dialogButton(wrapper, 'Fill weather values')!
+    expect(cancel).toBeDefined()
+    expect(confirm).toBeDefined()
+    expect(document.activeElement).toBe(cancel.element)
+
+    ;(confirm.element as HTMLButtonElement).focus()
+    await panel.trigger('keydown', { key: 'Tab' })
+    expect(document.activeElement).toBe(cancel.element)
+    ;(cancel.element as HTMLButtonElement).focus()
+    await panel.trigger('keydown', { key: 'Tab', shiftKey: true })
+    expect(document.activeElement).toBe(confirm.element)
+
+    await cancel.trigger('click')
+    await settle()
+    expect(dialog(wrapper).exists()).toBe(false)
+    expect(document.activeElement).toBe(trigger.element)
+    expect(mocks.backfill).not.toHaveBeenCalled()
+
+    await openDialog(wrapper)
+    await settle()
+    await dialog(wrapper).trigger('keydown', { key: 'Escape' })
+    await settle()
+    expect(dialog(wrapper).exists()).toBe(false)
+    expect(document.activeElement).toBe(trigger.element)
+
+    await openDialog(wrapper)
+    await settle()
+    await wrapper.get('.weather-backfill-backdrop').trigger('click')
+    await settle()
+    expect(dialog(wrapper).exists()).toBe(false)
+    expect(document.activeElement).toBe(trigger.element)
+    expect(mocks.backfill).not.toHaveBeenCalled()
+  })
+
+  it('sends one apply request, disables both dialog buttons while pending, and keeps the register unchanged on success', async () => {
+    mocks.role = 'ADMIN'
+    route.query = { pilotId: '7', page: '1', sort: 'takeoffAt', order: 'asc' }
+    route.fullPath = '/flights?pilotId=7&page=1&sort=takeoffAt&order=asc'
+    const row = {
+      id: 44, pilotId: 7, modelId: 70, airfieldId: 90, modelImageUrl: '', batteryIds: [1],
+      takeoffAt: '2025-05-01T09:00:00Z', durationSeconds: 540, takeoffLandingCount: 1,
+      event: 'Keep this row', batteryConnectionMode: null, purpose: null, weather: null,
+      temperatureCelsius: null, windSpeedKmh: null, windGustKmh: null, windDirectionDegrees: null,
+      airPressureHpa: null, humidityPercent: null, sunDurationSeconds: null, energyUsedWh: null,
+      fuelUsedMl: null, motorRunTimeSeconds: null,
+    }
+    mocks.listFlights.mockResolvedValue({
+      ...emptyPage, content: [row], totalElements: 21, totalPages: 2, number: 1, size: 20,
+      first: false, last: false, empty: false, numberOfElements: 1,
+    })
+    const apply = deferredWithReject<{
+      candidateCount: number; attemptedCount: number; updatedCount: number; skippedCount: number
+      rateLimited: boolean
+    }>()
+    mocks.backfillPreview.mockResolvedValue({ eligibleFlightCount: 2 })
+    mocks.backfill.mockReturnValueOnce(apply.promise)
+    const wrapper = trackedMount(true)
+    await settle()
+    const trigger = backfillButton(wrapper)!
+    const loadCalls = mocks.listFlights.mock.calls.length
+    const queryBefore = { ...route.query }
+    const rowBefore = wrapper.get('.data-table tbody tr').text()
+    expect((wrapper.get('select[aria-label="Filter by pilot"]').element as HTMLSelectElement).value).toBe('7')
+
+    await openDialog(wrapper)
+    await settle()
+    await dialogButton(wrapper, 'Fill weather values')!.trigger('click')
+    await nextTick()
+
+    expect(mocks.backfill).toHaveBeenCalledTimes(1)
+    const panel = dialog(wrapper)
+    expect(panel.attributes('aria-busy')).toBe('true')
+    expect(dialogButton(wrapper, 'Cancel')!.attributes('disabled')).toBeDefined()
+    expect(dialogButton(wrapper, 'Fill weather values')!.attributes('disabled')).toBeDefined()
+    expect(panel.exists()).toBe(true)
+
+    apply.resolve({ candidateCount: 2, attemptedCount: 2, updatedCount: 1, skippedCount: 1, rateLimited: false })
+    await settle()
+
+    expect(dialog(wrapper).exists()).toBe(false)
+    expect(wrapper.get('[role="status"]').text()).toBe('Updated 1 of 2 flights; 1 flights had no suggestion.')
+    expect(document.activeElement).toBe(trigger.element)
+    expect(mocks.listFlights).toHaveBeenCalledTimes(loadCalls)
+    expect(route.query).toEqual(queryBefore)
+    expect((wrapper.get('select[aria-label="Filter by pilot"]').element as HTMLSelectElement).value).toBe('7')
+    expect(wrapper.get('.data-table tbody tr').text()).toBe(rowBefore)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+
+    mocks.backfillPreview.mockResolvedValue({ eligibleFlightCount: 3 })
+    mocks.backfill.mockResolvedValueOnce({
+      candidateCount: 3, attemptedCount: 2, updatedCount: 1, skippedCount: 1, rateLimited: true,
+    })
+    await openDialog(wrapper)
+    await settle()
+    await dialogButton(wrapper, 'Fill weather values')!.trigger('click')
+    await settle()
+    expect(wrapper.get('[role="status"]').text()).toBe(
+      'Updated 1 of 3 flights; 1 flights had no suggestion. The weather service rate limit stopped the run; '
+      + 'retry later for the remaining flights.')
+    expect(dialog(wrapper).exists()).toBe(false)
+    expect(document.activeElement).toBe(trigger.element)
+  })
+
+  it('keeps the dialog open with the server alert on apply failure and keeps focus inside the dialog', async () => {
+    mocks.role = 'ADMIN'
+    mocks.backfillPreview.mockResolvedValue({ eligibleFlightCount: 1 })
+    mocks.backfill.mockRejectedValueOnce(new ApiError(500, 'Weather backfill failed.'))
+    const wrapper = trackedMount(true)
+    await settle()
+    await openDialog(wrapper)
+    await settle()
+
+    await dialogButton(wrapper, 'Fill weather values')!.trigger('click')
+    await settle()
+
+    expect(dialog(wrapper).exists()).toBe(true)
+    expect(dialog(wrapper).get('[role="alert"]').text()).toBe('Weather backfill failed.')
+    expect(dialogButton(wrapper, 'Cancel')!.attributes('disabled')).toBeUndefined()
+    expect(dialogButton(wrapper, 'Fill weather values')!.attributes('disabled')).toBeUndefined()
+    expect(document.activeElement).toBe(dialogButton(wrapper, 'Cancel')!.element)
+  })
+
+  it('shows a preview failure in the page alert and leaves the register unchanged', async () => {
+    mocks.role = 'ADMIN'
+    mocks.backfillPreview.mockRejectedValueOnce(new ApiError(500, 'Preview failed.'))
+    const wrapper = trackedMount()
+    await settle()
+    const loadCalls = mocks.listFlights.mock.calls.length
+    const queryBefore = { ...route.query }
+
+    await openDialog(wrapper)
+    await settle()
+
+    expect(wrapper.get('[role="alert"]').text()).toBe('Preview failed.')
+    expect(dialog(wrapper).exists()).toBe(false)
+    expect(mocks.backfill).not.toHaveBeenCalled()
+    expect(mocks.listFlights).toHaveBeenCalledTimes(loadCalls)
+    expect(route.query).toEqual(queryBefore)
+  })
+
+  it('ignores stale preview and apply responses after leaving the Flights register', async () => {
+    mocks.role = 'ADMIN'
+    const preview = deferredWithReject<{ eligibleFlightCount: number }>()
+    mocks.backfillPreview.mockReturnValueOnce(preview.promise)
+    const wrapper = trackedMount()
+    await settle()
+
+    await openDialog(wrapper)
+    await nextTick()
+    route.meta.resource = 'pilots'
+    route.fullPath = '/pilots'
+    await nextTick()
+    preview.resolve({ eligibleFlightCount: 2 })
+    await settle()
+    expect(wrapper.find('[role="alertdialog"]').exists()).toBe(false)
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
+
+    route.meta.resource = 'flights'
+    route.fullPath = '/flights'
+    mocks.backfillPreview.mockResolvedValueOnce({ eligibleFlightCount: 2 })
+    const apply = deferredWithReject<{
+      candidateCount: number; attemptedCount: number; updatedCount: number; skippedCount: number
+      rateLimited: boolean
+    }>()
+    mocks.backfill.mockReturnValueOnce(apply.promise)
+    await settle()
+    await openDialog(wrapper)
+    await settle()
+    await dialogButton(wrapper, 'Fill weather values')!.trigger('click')
+    await nextTick()
+    route.meta.resource = 'batteries'
+    route.fullPath = '/batteries'
+    await nextTick()
+    apply.resolve({ candidateCount: 2, attemptedCount: 2, updatedCount: 2, skippedCount: 0, rateLimited: false })
+    await settle()
+    expect(wrapper.find('[role="alertdialog"]').exists()).toBe(false)
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
   })
 })

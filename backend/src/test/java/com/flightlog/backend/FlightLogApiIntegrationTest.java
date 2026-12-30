@@ -394,6 +394,80 @@ class FlightLogApiIntegrationTest {
     }
 
     @Test
+    void weatherBackfillOpenApiDocumentsExactOperationsAndSchemas() throws Exception {
+        String document = mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String previewPath = "$.paths['/api/flights/weather-backfill/preview'].get";
+        String applyPath = "$.paths['/api/flights/weather-backfill'].post";
+        assertOperationMetadata(document, "/api/flights/weather-backfill/preview", "get", "Flights",
+                "Preview missing flight weather values", "previewFlightWeatherBackfill");
+        assertOperationMetadata(document, "/api/flights/weather-backfill", "post", "Flights",
+                "Fill missing flight weather values", "applyFlightWeatherBackfill");
+        assertEquals("Returns the number of flights with at least one missing weather or wind measurement field. "
+                + "ADMIN only; reads no request body and writes no row, audit entry, or token.",
+                JsonPath.read(document, previewPath + ".description"));
+        assertEquals("Fills only null weather and wind measurement fields on eligible flights from GeoSphere "
+                + "Austria suggestions. ADMIN only; existing non-null values, the free-text weather field, and all "
+                + "other flight fields stay unchanged. Stops without further provider calls when a provider rate "
+                + "limit response is received and reports partial counts.",
+                JsonPath.read(document, applyPath + ".description"));
+        assertOperationResponses(document, previewPath, Set.of("200", "400", "401", "403"));
+        assertOperationResponses(document, applyPath, Set.of("200", "400", "401", "403"));
+        assertEquals("#/components/schemas/FlightWeatherBackfillPreviewResponse",
+                JsonPath.read(document, previewPath
+                        + ".responses['200'].content['application/json'].schema['$ref']"));
+        assertEquals("#/components/schemas/FlightWeatherBackfillResponse",
+                JsonPath.read(document, applyPath
+                        + ".responses['200'].content['application/json'].schema['$ref']"));
+        for (String operationPath : List.of(previewPath, applyPath)) {
+            Map<String, Object> operation = JsonPath.read(document, operationPath);
+            assertFalse(operation.containsKey("requestBody"), operationPath + " documents no request body");
+            assertFalse(operation.containsKey("parameters"), operationPath + " documents no parameters");
+        }
+
+        Map<String, Object> schemas = JsonPath.read(document, "$.components.schemas");
+        Map<String, Object> preview = (Map<String, Object>) schemas.get("FlightWeatherBackfillPreviewResponse");
+        Map<String, Object> previewProperties = (Map<String, Object>) preview.get("properties");
+        assertEquals(Set.of("eligibleFlightCount"), previewProperties.keySet());
+        assertEquals(Set.of("eligibleFlightCount"), Set.copyOf((List<?>) preview.get("required")));
+        assertLongField(previewProperties.get("eligibleFlightCount"),
+                "Number of flights with at least one missing weather or wind measurement field at the time of the "
+                        + "request.");
+
+        Map<String, Object> apply = (Map<String, Object>) schemas.get("FlightWeatherBackfillResponse");
+        Map<String, Object> applyProperties = (Map<String, Object>) apply.get("properties");
+        Set<String> applyNames = Set.of("candidateCount", "attemptedCount", "updatedCount", "skippedCount",
+                "rateLimited");
+        assertEquals(applyNames, applyProperties.keySet());
+        assertEquals(applyNames, Set.copyOf((List<?>) apply.get("required")));
+        assertLongField(applyProperties.get("candidateCount"),
+                "Number of eligible flights selected when the run started.");
+        assertLongField(applyProperties.get("attemptedCount"),
+                "Number of flights for which a weather suggestion request was started.");
+        assertLongField(applyProperties.get("updatedCount"),
+                "Number of flights where at least one missing weather or wind measurement field was filled.");
+        assertLongField(applyProperties.get("skippedCount"),
+                "Number of attempted flights left unchanged because no usable suggestion value was available.");
+        Map<String, Object> rateLimited = (Map<String, Object>) applyProperties.get("rateLimited");
+        assertEquals("boolean", rateLimited.get("type"));
+        assertFalse(rateLimited.containsKey("format"));
+        assertFalse(rateLimited.containsKey("minimum"));
+        assertEquals("True when the provider rate limit stopped the run before all candidates were attempted.",
+                rateLimited.get("description"));
+    }
+
+    private void assertLongField(Object value, String description) {
+        assertTrue(value instanceof Map<?, ?>, "field must be an object schema");
+        Map<?, ?> property = (Map<?, ?>) value;
+        assertEquals("integer", property.get("type"));
+        assertEquals("int64", property.get("format"));
+        assertEquals(0, ((Number) property.get("minimum")).intValue());
+        assertFalse(property.containsKey("maximum"));
+        assertFalse(property.containsKey("nullable"));
+        assertEquals(description, property.get("description"));
+    }
+
+    @Test
     void airfieldMetadataOpenApiSchemasMatchPublicRequestAndResponse() throws Exception {
         String document = mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
@@ -884,7 +958,8 @@ class FlightLogApiIntegrationTest {
                 "GET /api/flight-days",
                 "GET /api/search",
                 "GET /api/flights", "POST /api/flights", "GET /api/flights/{id}", "PUT /api/flights/{id}",
-                "DELETE /api/flights/{id}",
+                "DELETE /api/flights/{id}", "GET /api/flights/weather-backfill/preview",
+                "POST /api/flights/weather-backfill",
                 "GET /api/airfields", "POST /api/airfields", "GET /api/airfields/{id}", "PUT /api/airfields/{id}",
                 "GET /api/airfields/{id}/shares", "POST /api/airfields/{id}/shares",
                 "DELETE /api/airfields/{id}/shares/{pilotId}",
@@ -914,6 +989,7 @@ class FlightLogApiIntegrationTest {
                 "POST /api/batteries/{id}/pilots", "DELETE /api/batteries/{id}/pilots/{pilotId}",
                 "POST /api/batteries/{id}/charges", "POST /api/batteries/{id}/retire",
                 "POST /api/flights", "PUT /api/flights/{id}", "DELETE /api/flights/{id}",
+                "GET /api/flights/weather-backfill/preview", "POST /api/flights/weather-backfill",
                 "POST /api/airfields", "PUT /api/airfields/{id}",
                 "GET /api/airfields/{id}/shares", "POST /api/airfields/{id}/shares",
                 "DELETE /api/airfields/{id}/shares/{pilotId}",

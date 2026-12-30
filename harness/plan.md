@@ -187,7 +187,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Feature-T59](tickets/Feature-T59.md) | to-do | Add saved register and statistics views |  |  |
 | [Feature-T60](tickets/Feature-T60.md) | to-do | Add user theme and timezone preferences |  |  |
 | [Feature-T61](tickets/done/Feature-T61.md) | done | Use klima-v2-10min weather data and add pressure, humidity, and sun duration | 2026-12-30 |  |
-| [Feature-T62](tickets/Feature-T62.md) | to-do | Fill missing flight weather values from GeoSphere Austria |  |  |
+| [Feature-T62](tickets/done/Feature-T62.md) | done | Fill missing flight weather values from GeoSphere Austria | 2026-12-30 |  |
 | [Feature-T63](tickets/Feature-T63.md) | to-do | Add a SYNOP weather category to flight suggestions |  |  |
 
 ### Optimizations

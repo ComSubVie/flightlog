@@ -21823,6 +21823,7 @@ async function runRealScenarios(
   const featureScenarioNames = new Set([
     "flight-context-admin",
     "flight-weather-suggestion-admin",
+    "flight-weather-backfill-admin",
     "flight-editor-permission-and-refresh",
     "flight-editor-pending-navigation",
     "flight-editor-keyboard-cancel",
@@ -35462,6 +35463,12 @@ async function runRealScenarios(
     await signIn(cdp, FRONTEND_URL, setup.pilot, signal);
     await visit(cdp, `${FRONTEND_URL}/flights`, signal);
     await waitHeading("Flights");
+    await waitForBrowser(
+      cdp,
+      `!([...document.querySelectorAll(".page-heading button")].some((button) => button.innerText.trim() === "Fill missing flight weather"))`,
+      signal,
+      "The PILOT Flights register unexpectedly showed the ADMIN weather backfill button.",
+    );
     await selectOption(
       cdp,
       'select[aria-label="Filter by pilot"]',
@@ -47517,6 +47524,555 @@ async function runRealScenarios(
         geosphereRequests,
       });
     } finally {
+      removeListener();
+      removeGeosphereListener();
+      await cdp.send("Fetch.disable").catch(() => {});
+      await Promise.all(pending);
+      if (fulfillError) throw fulfillError;
+    }
+  });
+
+
+  await scenario("ADMIN", "flight-weather-backfill-admin", async () => {
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal);
+    await visit(cdp, `${FRONTEND_URL}/flights`, signal);
+    await waitHeading("Flights");
+
+    const triggerSelector = ".page-heading-actions button.button-secondary";
+    const buttonLabel = "Fill missing flight weather";
+    const emptyMessage = "No flights are missing weather values.";
+    const failedMessage = "Weather backfill failed";
+    const rateLimitSuffix =
+      "The weather service rate limit stopped the run; retry later for the remaining flights.";
+    const previewRequests = [];
+    const applyRequests = [];
+    const geosphereRequests = [];
+    const pending = new Set();
+    let previewMode = "zero";
+    let applyMode = "success";
+    let heldRequest = null;
+    let fulfillError = null;
+    const errorBody = (message) => ({
+      timestamp: "2035-06-16T12:00:00Z",
+      status: 500,
+      error: "Internal Server Error",
+      message,
+      fieldErrors: {},
+    });
+    const removeGeosphereListener = cdp.on("Network.requestWillBeSent", ({ request }) => {
+      try {
+        const host = new URL(request.url).hostname;
+        if (host === "dataset.api.hub.geosphere.at" || host.endsWith(".geosphere.at")) {
+          geosphereRequests.push(request.url);
+        }
+      } catch {
+        // Non-URL requests are not GeoSphere requests.
+      }
+    });
+    const fulfillBackfill = async (event, status, payload) => {
+      await cdp.send("Fetch.fulfillRequest", {
+        requestId: event.requestId,
+        responseCode: status,
+        responseHeaders: [{ name: "Content-Type", value: "application/json" }],
+        body: Buffer.from(JSON.stringify(payload), "utf8").toString("base64"),
+      });
+    };
+    const listener = (event) => {
+      const task = (async () => {
+        try {
+          const url = new URL(event.request.url);
+          if (url.pathname === "/api/flights/weather-backfill/preview") {
+            previewRequests.push({
+              method: event.request.method,
+              pathname: url.pathname,
+              body: event.request.postData ?? null,
+            });
+            if (previewMode === "paused-zero") {
+              await new Promise((resolve) => {
+                heldRequest = {
+                  event,
+                  status: 200,
+                  payload: { eligibleFlightCount: 0 },
+                  resolve,
+                };
+              });
+              return;
+            }
+            await fulfillBackfill(event, 200, {
+              eligibleFlightCount: previewMode === "zero" ? 0 : 2,
+            });
+            return;
+          }
+          if (url.pathname === "/api/flights/weather-backfill") {
+            applyRequests.push({
+              method: event.request.method,
+              pathname: url.pathname,
+              body: event.request.postData ?? null,
+            });
+            if (applyMode === "error") {
+              await fulfillBackfill(event, 500, errorBody(failedMessage));
+              return;
+            }
+            if (applyMode === "paused-success") {
+              await new Promise((resolve) => {
+                heldRequest = {
+                  event,
+                  status: 200,
+                  payload: {
+                    candidateCount: 2,
+                    attemptedCount: 2,
+                    updatedCount: 2,
+                    skippedCount: 0,
+                    rateLimited: false,
+                  },
+                  resolve,
+                };
+              });
+              return;
+            }
+            if (applyMode === "rate-limited") {
+              await fulfillBackfill(event, 200, {
+                candidateCount: 3,
+                attemptedCount: 2,
+                updatedCount: 1,
+                skippedCount: 1,
+                rateLimited: true,
+              });
+              return;
+            }
+            await fulfillBackfill(event, 200, {
+              candidateCount: 2,
+              attemptedCount: 2,
+              updatedCount: 2,
+              skippedCount: 0,
+              rateLimited: false,
+            });
+            return;
+          }
+          await cdp.send("Fetch.continueRequest", { requestId: event.requestId });
+        } catch (error) {
+          fulfillError = error instanceof Error ? error : new Error(String(error));
+          try {
+            await cdp.send("Fetch.failRequest", {
+              requestId: event.requestId,
+              errorReason: "Failed",
+            });
+          } catch {
+            // The synthetic request is already aborted.
+          }
+        }
+      })();
+      pending.add(task);
+      task.finally(() => pending.delete(task));
+    };
+    const waitForHeldRequest = async () => {
+      const deadline = Date.now() + 15_000;
+      while (!heldRequest && Date.now() < deadline) {
+        checkAborted(signal);
+        await delay(50, signal);
+      }
+      if (!heldRequest) {
+        throw new Error("The paused weather backfill request did not reach the interceptor.");
+      }
+      return heldRequest;
+    };
+    const releaseHeldRequest = async () => {
+      const held = heldRequest;
+      heldRequest = null;
+      if (!held) throw new Error("No paused weather backfill request to release.");
+      try {
+        await fulfillBackfill(held.event, held.status, held.payload);
+      } finally {
+        held.resolve();
+      }
+    };
+    const readRegisterState = () =>
+      browserEvaluate(
+        cdp,
+        `(() => {
+          const rows = [...document.querySelectorAll(".data-table tbody tr")]
+            .map((row) => row.innerText.trim());
+          const filterValues = [...document.querySelectorAll(".filter-row select, .filter-row input")]
+            .map((control) => ({
+              label: control.getAttribute("aria-label"),
+              value: control.value,
+            }));
+          return { rows, filterValues, search: location.search };
+        })()`,
+      );
+    const readDialog = () =>
+      browserEvaluate(
+        cdp,
+        `(() => {
+          const dialog = document.querySelector('[role="alertdialog"]');
+          if (!dialog) return null;
+          const buttons = [...dialog.querySelectorAll("button")];
+          const cancel = buttons.find((button) => button.innerText.trim() === "Cancel");
+          return {
+            role: dialog.getAttribute("role"),
+            modal: dialog.getAttribute("aria-modal"),
+            title: dialog.querySelector("h2")?.innerText.trim() ?? null,
+            description: dialog.querySelector("#weather-backfill-description")?.innerText.trim() ?? null,
+            buttons: buttons.map((button) => button.innerText.trim()),
+            cancelFocused: Boolean(cancel && document.activeElement === cancel),
+            busy: dialog.getAttribute("aria-busy"),
+          };
+        })()`,
+      );
+    const removeListener = cdp.on("Fetch.requestPaused", listener);
+    await cdp.send("Fetch.enable", {
+      patterns: [
+        {
+          urlPattern: `${FRONTEND_URL}/api/flights/weather-backfill*`,
+          requestStage: "Request",
+        },
+      ],
+    });
+    try {
+      await waitForBrowser(
+        cdp,
+        `(() => {
+          const button = document.querySelector(${JSON.stringify(triggerSelector)});
+          if (!button || !button.getClientRects().length) return false;
+          const name = button.getAttribute("aria-label") ?? button.innerText.trim();
+          return name === ${JSON.stringify(buttonLabel)};
+        })()`,
+        signal,
+        "The ADMIN Flights register did not show the Fill missing flight weather button.",
+      );
+
+      await waitForBrowser(
+        cdp,
+        `!document.querySelector(".async-state[role='status']")`,
+        signal,
+        "The Flights register did not finish loading before the weather backfill check.",
+      );
+      const stateBefore = await readRegisterState();
+      const registerLoadsBefore = apiEvents.filter(
+        (event) =>
+          event.type === "request"
+          && event.method === "GET"
+          && event.pathname === "/api/flights",
+      ).length;
+
+      previewMode = "paused-zero";
+      await clickWithBrowserInput(cdp, triggerSelector, signal);
+      await waitForBrowser(
+        cdp,
+        `(() => {
+          const button = document.querySelector(${JSON.stringify(triggerSelector)});
+          return Boolean(
+            button && button.disabled && button.getAttribute("aria-busy") === "true"
+          );
+        })()`,
+        signal,
+        "The weather backfill button was not disabled while the preview was pending.",
+      );
+      await waitForHeldRequest();
+      await releaseHeldRequest();
+      await waitForBrowser(
+        cdp,
+        `[...document.querySelectorAll('[role="status"]')].some(
+          (element) => element.innerText.trim() === ${JSON.stringify(emptyMessage)}
+        )`,
+        signal,
+        "The zero-count weather backfill preview did not show its status message.",
+      );
+      const zeroState = await browserEvaluate(
+        cdp,
+        `(() => {
+          const button = document.querySelector(${JSON.stringify(triggerSelector)});
+          return {
+            disabled: Boolean(button?.disabled),
+            ariaBusy: button?.getAttribute("aria-busy") ?? null,
+            dialog: Boolean(document.querySelector('[role="alertdialog"]')),
+          };
+        })()`,
+      );
+      if (
+        zeroState.disabled
+        || zeroState.ariaBusy === "true"
+        || zeroState.dialog
+        || previewRequests.length !== 1
+        || applyRequests.length !== 0
+      ) {
+        throw new Error(
+          `The zero-count weather backfill preview did not stay read-only: ${JSON.stringify({
+            zeroState,
+            previewRequests,
+            applyRequests,
+          })}.`,
+        );
+      }
+
+      previewMode = "positive";
+      await clickWithBrowserInput(cdp, triggerSelector, signal);
+      await waitForBrowser(
+        cdp,
+        `Boolean(document.querySelector('[role="alertdialog"]'))`,
+        signal,
+        "The positive weather backfill preview did not open the confirmation dialog.",
+      );
+      const dialogBeforeCancel = await readDialog();
+      const expectedDescription =
+        "Fill missing weather values for 2 flights? The backend requests a weather suggestion for each "
+        + "flight, fills only null fields, and keeps existing values unchanged. The Geosphere service is "
+        + "rate-limited, so the run can stop early and leave some flights unchanged.";
+      if (
+        dialogBeforeCancel?.role !== "alertdialog"
+        || dialogBeforeCancel?.modal !== "true"
+        || dialogBeforeCancel?.title !== "Fill missing flight weather?"
+        || dialogBeforeCancel?.description !== expectedDescription
+        || !dialogBeforeCancel?.cancelFocused
+        || JSON.stringify(dialogBeforeCancel?.buttons) !== JSON.stringify(["Cancel", "Fill weather values"])
+      ) {
+        throw new Error(
+          `The weather backfill dialog content or initial focus was unexpected: ${JSON.stringify(dialogBeforeCancel)}.`,
+        );
+      }
+      await clickWithBrowserInput(
+        cdp,
+        ".weather-backfill-dialog button.button-secondary",
+        signal,
+      );
+      await waitForBrowser(
+        cdp,
+        `!document.querySelector('[role="alertdialog"]')
+          && document.activeElement === document.querySelector(${JSON.stringify(triggerSelector)})`,
+        signal,
+        "Cancel did not close the weather backfill dialog and return focus to the register trigger.",
+      );
+      if (applyRequests.length !== 0) {
+        throw new Error(`Cancel sent a weather backfill apply request: ${JSON.stringify(applyRequests)}.`);
+      }
+
+      applyMode = "paused-success";
+      await clickWithBrowserInput(cdp, triggerSelector, signal);
+      await waitForBrowser(
+        cdp,
+        `Boolean(document.querySelector('[role="alertdialog"]'))`,
+        signal,
+        "The weather backfill dialog did not open for the success run.",
+      );
+      await clickWithBrowserInput(
+        cdp,
+        ".weather-backfill-dialog button.button-primary",
+        signal,
+      );
+      await waitForBrowser(
+        cdp,
+        `(() => {
+          const dialog = document.querySelector('[role="alertdialog"]');
+          if (!dialog) return false;
+          const buttons = [...dialog.querySelectorAll("button")];
+          return dialog.getAttribute("aria-busy") === "true"
+            && buttons.length === 2
+            && buttons.every((button) => button.disabled);
+        })()`,
+        signal,
+        "The weather backfill dialog did not disable both buttons while apply was pending.",
+      );
+      await waitForHeldRequest();
+      await releaseHeldRequest();
+      const successMessage = "Updated 2 of 2 flights; 0 flights had no suggestion.";
+      await waitForBrowser(
+        cdp,
+        `(() => {
+          const dialogGone = !document.querySelector('[role="alertdialog"]');
+          const status = [...document.querySelectorAll('[role="status"]')].some(
+            (element) => element.innerText.trim() === ${JSON.stringify(successMessage)}
+          );
+          const trigger = document.querySelector(${JSON.stringify(triggerSelector)});
+          return dialogGone && status && Boolean(trigger && document.activeElement === trigger);
+        })()`,
+        signal,
+        "The weather backfill success did not close the dialog, show the counts, and return focus.",
+      );
+      if (applyRequests.length !== 1) {
+        throw new Error(
+          `Confirming the weather backfill did not send exactly one apply request: ${JSON.stringify(applyRequests)}.`,
+        );
+      }
+      if (applyRequests[0].method !== "POST" || applyRequests[0].body !== null) {
+        throw new Error(
+          `The weather backfill apply request used the wrong method or body: ${JSON.stringify(applyRequests[0])}.`,
+        );
+      }
+      const stateAfterSuccess = await readRegisterState();
+      const registerLoadsAfterSuccess = apiEvents.filter(
+        (event) =>
+          event.type === "request"
+          && event.method === "GET"
+          && event.pathname === "/api/flights",
+      ).length;
+      if (
+        JSON.stringify(stateAfterSuccess) !== JSON.stringify(stateBefore)
+        || registerLoadsAfterSuccess !== registerLoadsBefore
+      ) {
+        throw new Error(
+          `The weather backfill success changed the Flights register state or reloaded it: ${JSON.stringify({
+            stateBefore,
+            stateAfterSuccess,
+            registerLoadsBefore,
+            registerLoadsAfterSuccess,
+          })}.`,
+        );
+      }
+
+      applyMode = "rate-limited";
+      await clickWithBrowserInput(cdp, triggerSelector, signal);
+      await waitForBrowser(
+        cdp,
+        `Boolean(document.querySelector('[role="alertdialog"]'))`,
+        signal,
+        "The weather backfill dialog did not open for the rate-limited run.",
+      );
+      await clickWithBrowserInput(
+        cdp,
+        ".weather-backfill-dialog button.button-primary",
+        signal,
+      );
+      const rateLimitedMessage =
+        `Updated 1 of 3 flights; 1 flights had no suggestion. ${rateLimitSuffix}`;
+      await waitForBrowser(
+        cdp,
+        `(() => {
+          const dialogGone = !document.querySelector('[role="alertdialog"]');
+          const status = [...document.querySelectorAll('[role="status"]')].some(
+            (element) => element.innerText.trim() === ${JSON.stringify(rateLimitedMessage)}
+          );
+          const trigger = document.querySelector(${JSON.stringify(triggerSelector)});
+          return dialogGone && status && Boolean(trigger && document.activeElement === trigger);
+        })()`,
+        signal,
+        "The rate-limited weather backfill did not show the partial result with its suffix.",
+      );
+      if (applyRequests.length !== 2 || applyRequests[1].method !== "POST"
+        || applyRequests[1].body !== null) {
+        throw new Error(
+          `The rate-limited run sent an unexpected apply request: ${JSON.stringify(applyRequests)}.`,
+        );
+      }
+
+      applyMode = "error";
+      await clickWithBrowserInput(cdp, triggerSelector, signal);
+      await waitForBrowser(
+        cdp,
+        `Boolean(document.querySelector('[role="alertdialog"]'))`,
+        signal,
+        "The weather backfill dialog did not open for the failed apply run.",
+      );
+      await clickWithBrowserInput(
+        cdp,
+        ".weather-backfill-dialog button.button-primary",
+        signal,
+      );
+      await waitForBrowser(
+        cdp,
+        `(() => {
+          const dialog = document.querySelector('[role="alertdialog"]');
+          if (!dialog) return false;
+          const alert = [...dialog.querySelectorAll('[role="alert"]')].some(
+            (element) => element.innerText.includes(${JSON.stringify(failedMessage)})
+          );
+          const buttons = [...dialog.querySelectorAll("button")];
+          return alert
+            && buttons.length === 2
+            && buttons.every((button) => !button.disabled)
+            && dialog.getAttribute("aria-busy") !== "true"
+            && dialog.contains(document.activeElement);
+        })()`,
+        signal,
+        "A failed weather backfill did not stay open with the server alert, enabled buttons, and focus inside the dialog.",
+      );
+      const failedDialog = await browserEvaluate(
+        cdp,
+        `(() => {
+          const dialog = document.querySelector('[role="alertdialog"]');
+          return {
+            alert: [...dialog.querySelectorAll('[role="alert"]')]
+              .map((element) => element.innerText.trim()).join(" | "),
+            focusInside: dialog.contains(document.activeElement),
+            buttons: [...dialog.querySelectorAll("button")].map((button) => ({
+              label: button.innerText.trim(),
+              disabled: button.disabled,
+            })),
+            busy: dialog.getAttribute("aria-busy"),
+          };
+        })()`,
+      );
+      const expectedFailedIssue = "500 /api/flights/weather-backfill";
+      const failedIssueIndex = issues.indexOf(expectedFailedIssue);
+      if (failedIssueIndex < 0) {
+        throw new Error(
+          "The expected failed weather backfill HTTP 500 was not recorded as a browser request issue.",
+        );
+      }
+      issues.splice(failedIssueIndex, 1);
+      if (applyRequests.length !== 3 || applyRequests[2].method !== "POST"
+        || applyRequests[2].body !== null) {
+        throw new Error(
+          `The failed apply sent an unexpected request: ${JSON.stringify(applyRequests)}.`,
+        );
+      }
+      await clickWithBrowserInput(
+        cdp,
+        ".weather-backfill-dialog button.button-secondary",
+        signal,
+      );
+      await waitForBrowser(
+        cdp,
+        `!document.querySelector('[role="alertdialog"]')
+          && document.activeElement === document.querySelector(${JSON.stringify(triggerSelector)})`,
+        signal,
+        "Cancel did not close the failed weather backfill dialog and restore trigger focus.",
+      );
+      if (previewRequests.some((request) => request.method !== "GET" || request.body !== null)) {
+        throw new Error(
+          `A weather backfill preview used a method or body: ${JSON.stringify(previewRequests)}.`,
+        );
+      }
+      if (geosphereRequests.length !== 0) {
+        throw new Error(
+          `The browser called the GeoSphere host directly: ${JSON.stringify(geosphereRequests)}.`,
+        );
+      }
+      const stateAfterAll = await readRegisterState();
+      if (JSON.stringify(stateAfterAll) !== JSON.stringify(stateBefore)) {
+        throw new Error(
+          `The weather backfill dialog changed the Flights register state: ${JSON.stringify({
+            stateBefore,
+            stateAfterAll,
+          })}.`,
+        );
+      }
+      if (fulfillError) throw fulfillError;
+      featureEvidence.push({
+        name: "flight-weather-backfill-admin",
+        buttonLabel,
+        previewRequests,
+        applyRequests,
+        zeroCountMessage: emptyMessage,
+        dialog: dialogBeforeCancel,
+        successMessage,
+        rateLimitedMessage,
+        failedDialog,
+        failedIssueConsumed: expectedFailedIssue,
+        registerState: { before: stateBefore, afterSuccess: stateAfterSuccess, afterAll: stateAfterAll },
+        registerLoadsBefore,
+        registerLoadsAfterSuccess,
+        geosphereRequests,
+      });
+    } finally {
+      if (heldRequest) {
+        const held = heldRequest;
+        heldRequest = null;
+        await cdp.send("Fetch.failRequest", {
+          requestId: held.event.requestId,
+          errorReason: "Aborted",
+        }).catch(() => {});
+        held.resolve();
+      }
       removeListener();
       removeGeosphereListener();
       await cdp.send("Fetch.disable").catch(() => {});

@@ -4,7 +4,8 @@ import type {
   AirfieldListQuery, AirfieldListSort, AttachmentKind, AttachmentResponse, BatteryImportCommitQuery,
   BatteryImportQuery, BatteryListQuery,
   BatteryListSort, BatteryTransferExportQuery, FlightDayListQuery, FlightDayResponse, FlightFilters,
-  FlightListQuery, FlightStatisticsQuery, FlightStatisticsResponse, FlightTransferExportQuery, ModelListQuery,
+  FlightListQuery, FlightStatisticsQuery, FlightStatisticsResponse, FlightTransferExportQuery,
+  FlightWeatherBackfillPreviewResponse, FlightWeatherBackfillResponse, ModelListQuery,
   ModelStatisticsResponse,
   PilotListQuery, PilotStatisticsResponse, SearchResponse, WeatherSuggestionQuery, WeatherSuggestionResponse,
 } from '../api/types'
@@ -1065,6 +1066,47 @@ describe('weather suggestion client', () => {
     expect(suggestion.airPressureHpa).toBe(1013.3)
     expect(suggestion.humidityPercent).toBe(55.6)
     expect(suggestion.sunDurationSeconds).toBe(124)
+  })
+})
+
+describe('flight weather backfill client', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('requests preview and apply with exact methods, no request body, and typed responses', async () => {
+    const preview: FlightWeatherBackfillPreviewResponse = { eligibleFlightCount: 3 }
+    const apply: FlightWeatherBackfillResponse = {
+      candidateCount: 3,
+      attemptedCount: 3,
+      updatedCount: 2,
+      skippedCount: 1,
+      rateLimited: false,
+    }
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify(preview), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(apply), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const previewResult = await flightlogApi.weather.backfillPreview()
+    const applyResult = await flightlogApi.weather.backfill()
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/flights/weather-backfill/preview')
+    expect(fetchMock.mock.calls[0][1].method ?? 'GET').toBe('GET')
+    expect(fetchMock.mock.calls[0][1].body).toBeUndefined()
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/flights/weather-backfill')
+    expect(fetchMock.mock.calls[1][1].method).toBe('POST')
+    expect(fetchMock.mock.calls[1][1].body).toBeUndefined()
+    expectTypeOf(previewResult).toEqualTypeOf<FlightWeatherBackfillPreviewResponse>()
+    expectTypeOf(applyResult).toEqualTypeOf<FlightWeatherBackfillResponse>()
+    expectTypeOf<FlightWeatherBackfillPreviewResponse>()
+      .toEqualTypeOf<components['schemas']['FlightWeatherBackfillPreviewResponse']>()
+    expectTypeOf<FlightWeatherBackfillResponse>()
+      .toEqualTypeOf<components['schemas']['FlightWeatherBackfillResponse']>()
+    expectTypeOf<FlightWeatherBackfillPreviewResponse['eligibleFlightCount']>().toEqualTypeOf<number>()
+    expectTypeOf<FlightWeatherBackfillResponse['rateLimited']>().toEqualTypeOf<boolean>()
+    expect(previewResult.eligibleFlightCount).toBe(3)
+    expect(applyResult.updatedCount).toBe(2)
+    expect(applyResult.skippedCount).toBe(1)
   })
 })
 

@@ -4,7 +4,7 @@ A non-exposure assertion on a serialized response body must use the fixture iden
 
 ## What Happened
 
-In FlightLog Feature-T52 run `Feature-T52-20261229-2131`, Evaluator pass 1 found that [WeatherSuggestionApiTest.java](../backend/src/test/java/com/flightlog/backend/WeatherSuggestionApiTest.java:156) asserts the response body does not contain `station-1`, while the local stub in that test uses the station ID `normal-station`. The assertion is therefore vacuous; the non-exposure claim is instead proved by the same test's exact response property-set equality and exact value assertions. This is a test-source observation from `harness/runs/Feature-T52-20261229-2131/evaluation-1.md`, not a claimed run failure, and the finding is advisory.
+In FlightLog Feature-T52 run `Feature-T52-20261229-2131`, Evaluator pass 1 found that [WeatherSuggestionApiTest.java](../backend/src/test/java/com/flightlog/backend/WeatherSuggestionApiTest.java:159) asserts the response body does not contain `station-1`, while the local stub in that test uses the station ID `normal-station`. The assertion is therefore vacuous; the non-exposure claim is instead proved by the same test's exact response property-set equality and exact value assertions. This is a test-source observation from `harness/runs/Feature-T52-20261229-2131/evaluation-1.md`, not a claimed run failure, and the finding is advisory.
 
 ## Takeaway
 

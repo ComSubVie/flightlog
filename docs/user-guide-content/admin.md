@@ -98,6 +98,14 @@ On a flight record, the **Attachments** section lists the flight's photos, video
 
 The same takeoff-and-landing count is shown in the flight register, dashboard, detail, and related-flight views. A flight occupies the half-open interval `[takeoffAt, takeoffAt + durationSeconds)`; flights for the same model cannot overlap, even across pilots, airfields, or battery selections. Endpoint-adjacent intervals are valid. The server reports overlap as an accessible `409` conflict; the recorder and correction editor retain the draft so you can adjust it and retry.
 
+## Fill missing flight weather values
+
+Use this task to fill missing weather and wind measurement values on existing flights. You need an `ADMIN` account. Only null measurement fields are filled; existing values, the free-text **Weather** field, and all other flight fields stay unchanged.
+
+1. Select **Flights** in the sidebar and select **Fill missing flight weather** in the page heading. If no flights are missing values, the page shows `No flights are missing weather values.` and sends no apply request.
+2. Review the confirmation count, then select **Fill weather values** to run the backfill or **Cancel** to keep the flights unchanged. The Geosphere Austria service is rate-limited, so the run can stop early.
+3. Confirm the dialog closes and the status message shows the updated and skipped counts. When the rate limit stops the run, the message says to retry later for the remaining flights.
+
 ## Calendar
 
 Open **Calendar** in the sidebar to review flying days by UTC month. Use **Previous month**, **Next month**, and **Today** to change the displayed month, and the page saves the selected `YYYY-MM` month in the page address. The month grid uses UTC dates; each day with flights shows the total flight count and duration and links to the filtered flight register. The **Flying days** section lists one row for each UTC date and readable airfield group with its flight count and duration. Rows for airfields you cannot read appear as one combined `Hidden airfield` row with no name, ID, link, or coordinates. The page is read-only for every role and shows no create, edit, delete, import, export, charge, retire, correction, or association control.

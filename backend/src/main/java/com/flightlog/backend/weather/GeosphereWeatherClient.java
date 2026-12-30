@@ -47,52 +47,88 @@ public class GeosphereWeatherClient {
     private static final int FULL_CIRCLE_DEGREES = 360;
     private static final int DECIMAL_SCALE = 1;
     private static final int HTTP_OK = 200;
+    private static final int HTTP_RATE_LIMITED = 429;
     private static final Duration STATION_CACHE_DURATION = Duration.ofHours(1);
 
     private final String baseUrl;
     private final long timeoutMillis;
     private final Clock clock;
+    private final long backfillRequestIntervalMillis;
+    private final Runnable sleeper;
     private final HttpClient httpClient;
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final DateTimeFormatter timestampFormatter = DateTimeFormatter.ofPattern(TIMESTAMP_PATTERN)
             .withZone(ZoneOffset.UTC);
     private JsonNode cachedStations;
     private Instant stationCacheExpiry;
+    private Long lastBackfillRequestMillis;
 
     @Autowired
     public GeosphereWeatherClient(
             @Value("${flightlog.weather.geosphere.base-url:https://dataset.api.hub.geosphere.at/v1}")
             String baseUrl,
-            @Value("${flightlog.weather.geosphere.timeout-millis:5000}") long timeoutMillis) {
-        this(baseUrl, timeoutMillis, Clock.systemUTC());
+            @Value("${flightlog.weather.geosphere.timeout-millis:5000}") long timeoutMillis,
+            @Value("${flightlog.weather.geosphere.backfill-request-interval-millis:200}")
+            long backfillRequestIntervalMillis) {
+        this(baseUrl, timeoutMillis, Clock.systemUTC(), backfillRequestIntervalMillis, null);
     }
 
     public GeosphereWeatherClient(String baseUrl, long timeoutMillis, Clock clock) {
+        this(baseUrl, timeoutMillis, clock, 0L, null);
+    }
+
+    public GeosphereWeatherClient(String baseUrl, long timeoutMillis, Clock clock,
+            long backfillRequestIntervalMillis, Runnable sleeper) {
         String trimmed = baseUrl.trim();
         this.baseUrl = trimmed.endsWith("/") ? trimmed.substring(0, trimmed.length() - 1) : trimmed;
         this.timeoutMillis = timeoutMillis;
         this.clock = clock;
+        this.backfillRequestIntervalMillis = backfillRequestIntervalMillis;
+        this.sleeper = sleeper;
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofMillis(timeoutMillis))
                 .build();
     }
 
     public WeatherSuggestionResponse suggest(double latitude, double longitude, Instant takeoffAt) {
-        JsonNode station = nearestStation(activeStations(), latitude, longitude);
+        return lookup(latitude, longitude, takeoffAt, false).suggestion();
+    }
+
+    public WeatherLookupResult suggestForBackfill(double latitude, double longitude, Instant takeoffAt) {
+        return lookup(latitude, longitude, takeoffAt, true);
+    }
+
+    private WeatherLookupResult lookup(double latitude, double longitude, Instant takeoffAt, boolean backfill) {
+        boolean[] rateLimited = new boolean[1];
+        JsonNode stations = activeStations(backfill, rateLimited);
+        if (rateLimited[0]) {
+            return WeatherLookupResult.rateLimitedLookup();
+        }
+        JsonNode station = nearestStation(stations, latitude, longitude);
         if (station == null) {
-            return WeatherSuggestionResponse.unavailable();
+            return WeatherLookupResult.unavailable();
         }
         Instant boundary = truncateToTenMinutes(takeoffAt);
         String url = observationUrl(station.path("id").asText(), boundary);
-        return observationResponse(getJson(url), station.path("name").asText(), boundary);
+        JsonNode fetched = getJson(url, backfill, rateLimited);
+        if (rateLimited[0]) {
+            return WeatherLookupResult.rateLimitedLookup();
+        }
+        WeatherSuggestionResponse response = observationResponse(fetched,
+                station.path("name").asText(), boundary);
+        return new WeatherLookupResult(response, false);
     }
 
-    private synchronized JsonNode activeStations() {
+    private synchronized JsonNode activeStations(boolean backfill, boolean[] rateLimited) {
         Instant now = clock.instant();
         if (cachedStations != null && now.isBefore(stationCacheExpiry)) {
             return cachedStations;
         }
-        JsonNode loaded = loadStations();
+        JsonNode root = getJson(baseUrl + STATION_FILTER_PATH, backfill, rateLimited);
+        if (rateLimited[0]) {
+            return null;
+        }
+        JsonNode loaded = loadStations(root);
         if (loaded == null) {
             return null;
         }
@@ -101,8 +137,7 @@ public class GeosphereWeatherClient {
         return loaded;
     }
 
-    private JsonNode loadStations() {
-        JsonNode root = getJson(baseUrl + STATION_FILTER_PATH);
+    private static JsonNode loadStations(JsonNode root) {
         if (root == null) {
             return null;
         }
@@ -169,7 +204,11 @@ public class GeosphereWeatherClient {
                 + "&start=" + minute + "&end=" + minute + "&station_ids=" + stationId;
     }
 
-    private JsonNode getJson(String url) {
+    private JsonNode getJson(String url, boolean backfill, boolean[] rateLimited) {
+        rateLimited[0] = false;
+        if (backfill) {
+            paceBackfillRequest();
+        }
         HttpRequest request = HttpRequest.newBuilder(URI.create(url))
                 .timeout(Duration.ofMillis(timeoutMillis))
                 .header("Accept", ACCEPT_HEADER)
@@ -177,6 +216,10 @@ public class GeosphereWeatherClient {
                 .build();
         try {
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() == HTTP_RATE_LIMITED) {
+                rateLimited[0] = true;
+                return null;
+            }
             if (response.statusCode() != HTTP_OK) {
                 return null;
             }
@@ -186,6 +229,30 @@ public class GeosphereWeatherClient {
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             return null;
+        }
+    }
+
+    private void paceBackfillRequest() {
+        long now = clock.millis();
+        if (lastBackfillRequestMillis != null && backfillRequestIntervalMillis > 0) {
+            long waitMillis = backfillRequestIntervalMillis - (now - lastBackfillRequestMillis);
+            if (waitMillis > 0) {
+                sleep(waitMillis);
+                now = clock.millis();
+            }
+        }
+        lastBackfillRequestMillis = now;
+    }
+
+    private void sleep(long millis) {
+        try {
+            if (sleeper == null) {
+                Thread.sleep(millis);
+            } else {
+                sleeper.run();
+            }
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
         }
     }
 

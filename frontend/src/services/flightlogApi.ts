@@ -33,6 +33,8 @@ import type {
   FlightStatisticsResponse,
   FlightTransferExportQuery,
   FlightTransferReferenceQuery,
+  FlightWeatherBackfillPreviewResponse,
+  FlightWeatherBackfillResponse,
   LoginRequest,
   MaintenanceRequest,
   MaintenanceResponse,
@@ -304,6 +306,10 @@ export const flightlogApi = {
     suggestion: ({ airfieldId, takeoffAt }: WeatherSuggestionQuery) =>
       http.get<WeatherSuggestionResponse>(
         `/api/weather/suggestion${http.queryString({ airfieldId, takeoffAt })}`),
+    backfillPreview: () =>
+      http.get<FlightWeatherBackfillPreviewResponse>('/api/flights/weather-backfill/preview'),
+    backfill: () =>
+      http.post<FlightWeatherBackfillResponse>('/api/flights/weather-backfill'),
   },
 
   flightTransfers: {
