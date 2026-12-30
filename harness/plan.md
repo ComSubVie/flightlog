@@ -120,7 +120,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Dev-T55](tickets/done/Dev-T55.md) | done | Restore the ADMIN JSON merge preview guide capture identity | 2026-12-28 | 14349569 |
 | [Dev-T56](tickets/done/Dev-T56.md) | done | Fit the VIEWER battery record guide capture within the viewport | 2026-12-28 | 10745784 |
 | [Dev-T57](tickets/done/Dev-T57.md) | done | Document the English-locale user-guide command and host-locale rendering | 2026-12-29 | 564034 |
-| [Dev-T58](tickets/done/Dev-T58.md) | done | Document the flight context properties in the backup field lists | 2026-12-29 |  |
+| [Dev-T58](tickets/done/Dev-T58.md) | done | Document the flight context properties in the backup field lists | 2026-12-29 | 8439176 |
 
 ### Features
 
@@ -176,12 +176,12 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Feature-T48](tickets/done/Feature-T48.md) | done | Add page number navigation to paginated lists | 2026-12-27 | 26529393 |
 | [Feature-T49](tickets/done/Feature-T49.md) | done | Add sorting to the flights, batteries, and airfields registers | 2026-12-27 | 59748268 |
 | [Feature-T50](tickets/done/Feature-T50.md) | done | Show hours in long flight durations | 2026-12-26 | 18567593 |
-| [Feature-T51](tickets/done/Feature-T51.md) | done | Add optional flight context fields | 2026-12-29 |  |
-| [Feature-T52](tickets/done/Feature-T52.md) | done | Suggest flight weather and wind from GeoSphere Austria | 2026-12-29 |  |
-| [Feature-T53](tickets/done/Feature-T53.md) | done | Add copy-last-flight and clone-flight actions | 2026-12-30 |  |
-| [Feature-T54](tickets/done/Feature-T54.md) | done | Add a single-flight delete endpoint and control | 2026-12-30 |  |
-| [Feature-T55](tickets/done/Feature-T55.md) | done | Add flight and maintenance attachments | 2026-12-30 |  |
-| [Feature-T56](tickets/done/Feature-T56.md) | done | Add flying-day summaries and a calendar view | 2026-12-30 |  |
+| [Feature-T51](tickets/done/Feature-T51.md) | done | Add optional flight context fields | 2026-12-29 | 86073596 |
+| [Feature-T52](tickets/done/Feature-T52.md) | done | Suggest flight weather and wind from GeoSphere Austria | 2026-12-29 | 51235415 |
+| [Feature-T53](tickets/done/Feature-T53.md) | done | Add copy-last-flight and clone-flight actions | 2026-12-30 | 60715919 |
+| [Feature-T54](tickets/done/Feature-T54.md) | done | Add a single-flight delete endpoint and control | 2026-12-30 | 57674201 |
+| [Feature-T55](tickets/done/Feature-T55.md) | done | Add flight and maintenance attachments | 2026-12-30 | 90207248 |
+| [Feature-T56](tickets/done/Feature-T56.md) | done | Add flying-day summaries and a calendar view | 2026-12-30 | 86121974 |
 
 ### Optimizations
 
@@ -276,8 +276,8 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 | Group         | Recorded tickets | Tokens     |
 | ------------- | ---------------- | ---------- |
 | Bugs          | 16               | 269501550  |
-| Development   | 28               | 425259635  |
-| Features      | 23               | 1645973974 |
+| Development   | 29               | 433698811  |
+| Features      | 29               | 2078002327 |
 | Optimizations | 3                | 52345683   |
 | Agents        | 32               | 499314764  |
-| Total         | 102              | 2892395606 |
+| Total         | 109              | 3332863135 |

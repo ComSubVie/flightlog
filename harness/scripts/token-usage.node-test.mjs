@@ -146,6 +146,18 @@ function subagentCompleted({
   return { type: "subagent.completed", id, agentId, data };
 }
 
+function subagentFailed({
+  id = autoId("sf"),
+  agentId,
+  toolCallId,
+  totalTokens,
+  error = "Failed to get response from the AI model",
+}) {
+  const data = { toolCallId, error };
+  if (totalTokens !== undefined) data.totalTokens = totalTokens;
+  return { type: "subagent.failed", id, agentId, data };
+}
+
 function toolExecutionStart({ id = autoId("tx"), agentId, toolCallId, parentId }) {
   const event = { type: "tool.execution_start", id, data: { toolCallId } };
   if (agentId !== undefined) event.agentId = agentId;
@@ -1570,6 +1582,124 @@ test("final-response-and-completeness", () => {
   );
   assertFailure(
     run(["report", "--session", noFinalSubLog, "--interaction", "x"]),
+  );
+});
+
+test("subagent-failed-terminal-event", () => {
+  const dir = tmpDir();
+  const failedEvents = () => {
+    const events = [sessionStart()];
+    const mainStart = turnStart({ turnId: 0, interactionId: "main-F" });
+    events.push(mainStart);
+    events.push(
+      usageEvent({
+        parentId: mainStart.id,
+        source: "src-main",
+        usageId: "f-main-1",
+        model: "model-main",
+        input: 1,
+        output: 1,
+      }),
+    );
+    const toolMessage = assistantMessage({
+      turnId: 0,
+      toolRequests: [{ name: "task" }],
+    });
+    events.push(toolMessage);
+    events.push(
+      toolExecutionStart({
+        toolCallId: "tc-f",
+        parentId: toolMessage.id,
+      }),
+    );
+    events.push(subagentStarted({ agentId: "sub-f", toolCallId: "tc-f" }));
+    const subStart = turnStart({
+      turnId: 0,
+      interactionId: "sub-local-f",
+      agentId: "sub-f",
+      parentToolCallId: "tc-f",
+    });
+    events.push(subStart);
+    events.push(
+      usageEvent({
+        parentId: subStart.id,
+        agentId: "sub-f",
+        source: "src-sub-f",
+        usageId: "f-sub-1",
+        model: "model-sub",
+        input: 50,
+        output: 10,
+      }),
+    );
+    events.push(
+      assistantMessage({
+        turnId: 0,
+        agentId: "sub-f",
+        toolRequests: [{ name: "bash" }],
+      }),
+    );
+    events.push(turnEnd({ turnId: 0, agentId: "sub-f" }));
+    events.push(
+      subagentFailed({
+        agentId: "sub-f",
+        toolCallId: "tc-f",
+        totalTokens: 60,
+      }),
+    );
+    events.push(assistantMessage({ turnId: 0, toolRequests: [] }));
+    events.push(turnEnd({ turnId: 0 }));
+    return events;
+  };
+
+  const failedLog = writeEvents(dir, "failed.jsonl", failedEvents());
+  const report = assertSuccess(
+    run(["report", "--session", failedLog, "--interaction", "main-F"]),
+  );
+  assert.equal(report.requestCount, 2);
+  assert.equal(report.totalTokens, 62);
+
+  const mismatchEvents = failedEvents();
+  mismatchEvents.splice(
+    mismatchEvents.findIndex((event) => event.type === "subagent.failed"),
+    1,
+    subagentFailed({ agentId: "sub-f", toolCallId: "tc-f", totalTokens: 61 }),
+  );
+  const mismatchLog = writeEvents(dir, "failed-mismatch.jsonl", mismatchEvents);
+  assertFailure(
+    run(["report", "--session", mismatchLog, "--interaction", "main-F"]),
+  );
+
+  const openTurnEvents = failedEvents().filter(
+    (event) =>
+      !(
+        event.type === "assistant.turn_end" &&
+        event.agentId === "sub-f"
+      ),
+  );
+  const openTurnLog = writeEvents(
+    dir,
+    "failed-open-turn.jsonl",
+    openTurnEvents,
+  );
+  assertFailure(
+    run(["report", "--session", openTurnLog, "--interaction", "main-F"]),
+  );
+
+  const duplicateEvents = failedEvents();
+  duplicateEvents.push(
+    subagentCompleted({
+      agentId: "sub-f",
+      toolCallId: "tc-f",
+      totalTokens: 60,
+    }),
+  );
+  const duplicateLog = writeEvents(
+    dir,
+    "failed-duplicate.jsonl",
+    duplicateEvents,
+  );
+  assertFailure(
+    run(["report", "--session", duplicateLog, "--interaction", "main-F"]),
   );
 });
 

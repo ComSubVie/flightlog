@@ -453,6 +453,7 @@ function processSessionFile(filePath, fileIndex) {
           contextMainInteractionId: mainTurn ? mainTurn.interactionId : null,
           contextActiveSubagentKeys: activeSubagentKeys,
           completed: false,
+          failed: false,
           completedOrder: null,
           expectedTotal: null,
         });
@@ -515,6 +516,59 @@ function processSessionFile(filePath, fileIndex) {
         }
         sub.expectedTotal = expected;
         sub.completed = true;
+        sub.completedOrder = order;
+        break;
+      }
+      case "subagent.failed": {
+        if (!isNonEmptyString(event.agentId)) {
+          at("subagent.failed requires a nonempty event.agentId string");
+        }
+        if (!isObject(data) || !isNonEmptyString(data.toolCallId)) {
+          at("subagent.failed requires nonempty data.toolCallId string");
+        }
+        const agentKey = `sub:${event.agentId}`;
+        const sub = subagents.get(agentKey);
+        if (!sub) {
+          at(`subagent.failed without subagent.started for agent ${event.agentId}`);
+        }
+        if (sub.toolCallId !== data.toolCallId) {
+          at(`subagent.failed toolCallId does not match started toolCallId for agent ${event.agentId}`);
+        }
+        if (sub.completed) {
+          at(`duplicate subagent.failed for agent ${event.agentId}`);
+        }
+        let reportedTotal;
+        if (data.totalTokens !== undefined) {
+          reportedTotal = requireNonNegativeInt(
+            data.totalTokens,
+            ctx,
+            "subagent.failed data.totalTokens",
+          );
+        }
+        const agentTurns = turnsByAgent.get(agentKey) || [];
+        for (const turn of agentTurns) {
+          if (!turn.closed) {
+            at(`subagent.failed for agent ${event.agentId} has an open turn`);
+          }
+        }
+        const expected = agentUsageSum.get(agentKey) || 0;
+        for (const child of subagents.values()) {
+          if (child === sub) continue;
+          const toolExec = toolExecs.get(child.toolCallId);
+          if (toolExec && toolExec.ownerAgentKey === agentKey && !child.completed) {
+            at(
+              `subagent.failed for agent ${event.agentId} has an incomplete direct child subagent ${child.agentId}`,
+            );
+          }
+        }
+        if (reportedTotal !== undefined && reportedTotal !== expected) {
+          at(
+            `subagent.failed totalTokens mismatch for agent ${event.agentId}: reported ${reportedTotal}, expected ${expected}`,
+          );
+        }
+        sub.expectedTotal = expected;
+        sub.completed = true;
+        sub.failed = true;
         sub.completedOrder = order;
         break;
       }
@@ -674,7 +728,9 @@ function processSessionFile(filePath, fileIndex) {
 
   for (const sub of subagents.values()) {
     if (!sub.completed) {
-      fail(`${filePath}: subagent ${sub.agentId} has no subagent.completed`);
+      fail(
+        `${filePath}: subagent ${sub.agentId} has no subagent.completed or subagent.failed`,
+      );
     }
     const continuationTurns = (turnsByAgent.get(sub.agentKey) || []).filter(
       (turn) => turn.startOrder > sub.completedOrder,
