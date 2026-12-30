@@ -870,6 +870,7 @@ function buildLayoutRouter() {
         component: AppLayout,
         children: [
           { path: '', name: 'dashboard', component: StubPage('dashboard') },
+          { path: 'search', name: 'search', component: StubPage('search') },
           { path: 'pilots', name: 'pilots', component: StubPage('pilots') },
           { path: 'pilots/:id', name: 'pilot-detail', component: DetailProbe },
           { path: 'models', name: 'models', component: StubPage('models') },

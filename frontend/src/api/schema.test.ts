@@ -39,6 +39,8 @@ type OpenApiOperation = {
   operationId?: string
   summary?: string
   description?: string
+  tags?: string[]
+  security?: Array<Record<string, unknown>>
 }
 type OpenApiDocument = {
   components: { schemas: Record<string, OpenApiSchema> }
@@ -158,6 +160,8 @@ type FlightContextField = 'purpose' | 'weather' | 'temperatureCelsius' | 'windSp
   | 'windDirectionDegrees' | 'energyUsedWh' | 'fuelUsedMl' | 'motorRunTimeSeconds'
 type FlightImportPreviewResponse = Schemas['FlightImportPreviewResponse']
 type FlightImportScope = Schemas['FlightImportScope']
+type SearchResponseSchema = Schemas['SearchResponse']
+type SearchResultResponseSchema = Schemas['SearchResultResponse']
 
 describe('generated response contract types', () => {
   beforeAll(() => {
@@ -3079,6 +3083,133 @@ describe('generated response contract types', () => {
     expect(declaredTypes).toContain('export type AttachmentResponse')
     expect(declaredTypes).toContain('export type AttachmentKind')
     const temporaryDirectory = mkdtempSync(path.join(os.tmpdir(), 'flightlog-attachment-schema-repeat-'))
+    try {
+      const output = path.join(temporaryDirectory, 'schema.d.ts')
+      execFileSync(process.execPath, [
+        'node_modules/openapi-typescript/bin/cli.js',
+        '../contracts/openapi.yaml',
+        '--default-non-nullable', 'false',
+        '-o', output,
+      ], { cwd: process.cwd(), stdio: 'pipe' })
+      expect(readFileSync(output, 'utf8')).toBe(tracked)
+    } finally {
+      rmSync(temporaryDirectory, { recursive: true, force: true })
+    }
+  })
+
+  it('documents the global search operation and exact response schemas', () => {
+    type SearchOperation = paths['/api/search']['get']
+    expectTypeOf<SearchOperation['parameters']['query']>().toEqualTypeOf<{ q: string }>()
+    expectTypeOf<SearchOperation['responses'][200]['content']['application/json']>()
+      .toEqualTypeOf<SearchResponseSchema>()
+    expectTypeOf<keyof SearchOperation['responses']>().toEqualTypeOf<200 | 400 | 401>()
+    expectTypeOf<SearchResponseSchema['query']>().toEqualTypeOf<string>()
+    expectTypeOf<SearchResponseSchema['pilots']>().toEqualTypeOf<SearchResultResponseSchema[]>()
+    expectTypeOf<SearchResponseSchema['models']>().toEqualTypeOf<SearchResultResponseSchema[]>()
+    expectTypeOf<SearchResponseSchema['airfields']>().toEqualTypeOf<SearchResultResponseSchema[]>()
+    expectTypeOf<SearchResponseSchema['flights']>().toEqualTypeOf<SearchResultResponseSchema[]>()
+    expectTypeOf<SearchResponseSchema['batteries']>().toEqualTypeOf<SearchResultResponseSchema[]>()
+    expectTypeOf<SearchResultResponseSchema['id']>().toEqualTypeOf<number>()
+    expectTypeOf<SearchResultResponseSchema['label']>().toEqualTypeOf<string>()
+    expectTypeOf<SearchResultResponseSchema['context']>().toEqualTypeOf<string>()
+
+    const operation = openApi.paths['/api/search'].get
+    expect(operation?.tags).toEqual(['Search'])
+    expect(operation?.operationId).toBe('search')
+    expect(operation?.summary).toBe('Search readable records')
+    expect(operation?.description).toBe(
+      'Returns grouped readable pilots, models, airfields, flights, and batteries matching the trimmed '
+      + 'case-insensitive query, with at most 10 results per group and no pagination. Airfields the caller '
+      + 'cannot read are excluded, and flight results never reveal hidden airfield identity. All authenticated '
+      + 'roles can read it, and the read writes no row or audit entry.')
+    expect(operation?.security).toEqual([{ bearerAuth: [] }])
+    expect(operation?.parameters.map((parameter) => [parameter.name, parameter.in, parameter.required]))
+      .toEqual([['q', 'query', true]])
+    const parameter = operation?.parameters[0]
+    expect(parameter?.description ?? '').toMatch(/\S/u)
+    expect(parameter?.schema).toEqual({ type: 'string' })
+    expect(parameter?.schema).not.toHaveProperty('format')
+    expect(parameter?.schema).not.toHaveProperty('enum')
+    expect(parameter?.schema).not.toHaveProperty('pattern')
+    expect(parameter?.schema).not.toHaveProperty('allowableValues')
+    expect(Object.keys(operation?.responses ?? {}).sort()).toEqual(['200', '400', '401'])
+    expect(operation?.responses['200']?.content?.['application/json']?.schema)
+      .toEqual({ $ref: '#/components/schemas/SearchResponse' })
+    for (const status of ['400', '401']) {
+      expect(operation?.responses[status]?.content?.['application/json']?.schema, status)
+        .toEqual({ $ref: '#/components/schemas/ApiErrorResponse' })
+    }
+    expect(operation?.responses['403']).toBeUndefined()
+    expect(operation?.responses['404']).toBeUndefined()
+    expect(operation?.responses['409']).toBeUndefined()
+
+    const searchSchema = openApi.components.schemas.SearchResponse
+    expect(Object.keys(searchSchema.properties ?? {}).sort())
+      .toEqual(['airfields', 'batteries', 'flights', 'models', 'pilots', 'query'])
+    expect([...(searchSchema.required ?? [])].sort())
+      .toEqual(['airfields', 'batteries', 'flights', 'models', 'pilots', 'query'])
+    expect(searchSchema.properties?.query).toEqual({
+      type: 'string',
+      description: 'Trimmed search text used for this response.',
+    })
+    const groupDescriptions: Record<string, string> = {
+      pilots: 'Up to 10 readable pilot matches ordered by name case-insensitive ascending, then ID ascending; empty when none match.',
+      models: 'Up to 10 readable model matches ordered by name case-insensitive ascending, then ID ascending; empty when none match.',
+      airfields: 'Up to 10 readable airfield matches ordered by name case-insensitive ascending, then ID ascending; empty when none match.',
+      flights: 'Up to 10 visible flight matches ordered by takeoff time descending, then ID ascending; empty when none match. Hidden airfield names never match or appear.',
+      batteries: 'Up to 10 readable battery matches ordered by name case-insensitive ascending, then ID ascending; empty when none match.',
+    }
+    for (const [group, description] of Object.entries(groupDescriptions)) {
+      expect(searchSchema.properties?.[group], group).toEqual({
+        type: 'array',
+        description,
+        items: { $ref: '#/components/schemas/SearchResultResponse' },
+      })
+    }
+
+    const resultSchema = openApi.components.schemas.SearchResultResponse
+    expect(Object.keys(resultSchema.properties ?? {}).sort()).toEqual(['context', 'id', 'label'])
+    expect([...(resultSchema.required ?? [])].sort()).toEqual(['context', 'id', 'label'])
+    expect(resultSchema.properties?.id).toEqual({
+      type: 'integer',
+      format: 'int64',
+      description: 'Numeric record identifier for the result link.',
+    })
+    expect(resultSchema.properties?.label).toEqual({
+      type: 'string',
+      description: 'Primary display label for this result.',
+    })
+    expect(resultSchema.properties?.context).toEqual({
+      type: 'string',
+      description: 'Secondary display context for this result, or an empty string when none applies.',
+    })
+
+    const validateSearch = validateComponent('SearchResponse')
+    const valid = {
+      query: 'Dawn',
+      pilots: [{ id: 1, label: 'Dawn Pilot', context: 'D-DAWN' }],
+      models: [],
+      airfields: [],
+      flights: [],
+      batteries: [],
+    }
+    expect(validateSearch(valid)).toBe(true)
+    expect(validateSearch({ ...valid, query: 5 })).toBe(false)
+    const missingGroups = { ...valid } as Partial<typeof valid>
+    delete missingGroups.batteries
+    expect(validateSearch(missingGroups)).toBe(false)
+    expect(validateSearch({ ...valid, pilots: [{ id: 1, label: 'Dawn Pilot', context: null }] })).toBe(false)
+    expect(validateSearch({ ...valid, pilots: [{ id: 1, label: 'Dawn Pilot' }] })).toBe(false)
+
+    const tracked = readFileSync(path.resolve(process.cwd(), 'src/api/schema.d.ts'), 'utf8')
+    expect(tracked).toContain('SearchResponse: {')
+    expect(tracked).toContain('SearchResultResponse: {')
+    expect(tracked).toContain('"/api/search"')
+    expect(tracked).toContain('get: operations["search"]')
+    const declaredTypes = readFileSync(path.resolve(process.cwd(), 'src/api/types.ts'), 'utf8')
+    expect(declaredTypes).toContain('export type SearchResponse')
+    expect(declaredTypes).toContain('export type SearchResultResponse')
+    const temporaryDirectory = mkdtempSync(path.join(os.tmpdir(), 'flightlog-search-schema-repeat-'))
     try {
       const output = path.join(temporaryDirectory, 'schema.d.ts')
       execFileSync(process.execPath, [

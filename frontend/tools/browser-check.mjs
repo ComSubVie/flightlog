@@ -16136,6 +16136,626 @@ async function verifyRegisterSearchAdmin({ cdp, browser, signal, credentials, fi
   await setBrowserViewport(cdp, 1280, 900, signal);
 }
 
+async function createGlobalSearchFixture(setup) {
+  const nonce = randomBytes(6).toString("hex");
+  const login = await authenticatedRequest("/api/auth/login", {
+    method: "POST",
+    body: { username: setup.admin.username, password: setup.admin.password },
+  });
+  const token = login.token;
+  const prefix = `T58 ${nonce}`;
+  const visibleTerm = `${prefix} Visible`;
+  const visiblePilot = await authenticatedRequest("/api/pilots", {
+    method: "POST", token,
+    body: {
+      name: `${visibleTerm} Pilot`,
+      description: `${prefix} Search fixture pilot`,
+      registration: `D-${nonce}`,
+    },
+  });
+  const visibleAirfield = await authenticatedRequest("/api/airfields", {
+    method: "POST", token,
+    body: {
+      name: `${visibleTerm} Field`,
+      latitude: 47.5,
+      longitude: 11.25,
+      visibility: "PUBLIC",
+    },
+  });
+  const visibleModel = await authenticatedRequest("/api/models", {
+    method: "POST", token,
+    body: { pilotId: visiblePilot.id, name: `${visibleTerm} Model`, status: "READY", type: "PLANE" },
+  });
+  const visibleBattery = await authenticatedRequest("/api/batteries", {
+    method: "POST", token,
+    body: { pilotId: visiblePilot.id, name: `${visibleTerm} Pack`, cellCount: 2, capacity: 1500, cRating: 20 },
+  });
+  const visibleFlight = await authenticatedRequest("/api/flights", {
+    method: "POST", token,
+    body: {
+      pilotId: visiblePilot.id, modelId: visibleModel.id, airfieldId: visibleAirfield.id,
+      batteryIds: [visibleBattery.id], takeoffAt: "2043-06-15T10:00:00Z", durationSeconds: 600,
+      takeoffLandingCount: 1, event: `${visibleTerm} Flight`, weather: "Clear",
+    },
+  });
+  const hiddenOwner = await authenticatedRequest("/api/pilots", {
+    method: "POST", token,
+    body: { name: `${prefix} Hidden Owner`, description: `${prefix} Hidden owner` },
+  });
+  const hiddenField = await authenticatedRequest("/api/airfields", {
+    method: "POST", token,
+    body: {
+      name: `${prefix} Hidden Field`, latitude: 48.5, longitude: 12.25,
+      visibility: "PRIVATE", ownerPilotId: hiddenOwner.id,
+    },
+  });
+  const hiddenModel = await authenticatedRequest("/api/models", {
+    method: "POST", token,
+    body: { pilotId: hiddenOwner.id, name: `${prefix} Hidden Model`, status: "READY", type: "PLANE" },
+  });
+  const hiddenFlight = await authenticatedRequest("/api/flights", {
+    method: "POST", token,
+    body: {
+      pilotId: hiddenOwner.id, modelId: hiddenModel.id, airfieldId: hiddenField.id, batteryIds: [],
+      takeoffAt: "2044-06-15T10:00:00Z", durationSeconds: 300, takeoffLandingCount: 1,
+      event: `${prefix} Hidden Flight`, weather: "Clear",
+    },
+  });
+  return {
+    nonce, prefix, visibleTerm,
+    differentTerm: `${visibleTerm} Pilot`,
+    noMatchTerm: `T58 nomatch ${nonce}`,
+    failTerm: `${prefix} Failure`,
+    visiblePilot, visibleAirfield, visibleModel, visibleBattery, visibleFlight,
+    hiddenOwner, hiddenField, hiddenModel, hiddenFlight,
+    hiddenFieldName: hiddenField.name,
+  };
+}
+
+function assertSingleGlobalSearchRequest(browser, startedAt, expectedQuery, label) {
+  const requests = browser.apiEvents.filter(
+    (event) => event.type === "request" && event.method === "GET" && event.pathname === "/api/search"
+      && event.startedAtSequence > startedAt,
+  );
+  if (requests.length !== 1) {
+    throw new Error(
+      `${label} expected exactly one GET /api/search, observed ${requests.length}: ${JSON.stringify(
+        requests.map((request) => ({ query: request.query, sequence: request.startedAtSequence })),
+      )}.`,
+    );
+  }
+  assertEqualJson(requests[0].query, { q: expectedQuery }, `${label} query`);
+  return requests[0];
+}
+
+async function readGlobalSearchPage(cdp) {
+  return browserEvaluate(
+    cdp,
+    `(() => {
+      const query = new URLSearchParams(location.search);
+      const topbarForm = document.querySelector('form[role="search"][aria-label="Global search"]');
+      const topbarRect = topbarForm?.getBoundingClientRect();
+      const topbarStyle = topbarForm ? getComputedStyle(topbarForm) : null;
+      const pageForm = document.querySelector('form[role="search"][aria-label="Search FlightLog"]');
+      const pageInput = document.querySelector("#global-search-page-input");
+      const pageSubmit = pageForm?.querySelector('button[type="submit"]');
+      return {
+        pathname: location.pathname,
+        q: query.get("q"),
+        heading: document.querySelector(".page-heading h1")?.innerText.trim() ?? null,
+        note: document.querySelector(".search-note")?.innerText.trim() ?? null,
+        empty: document.querySelector(".search-empty")?.innerText.trim() ?? null,
+        prompt: document.querySelector(".search-prompt")?.innerText.trim() ?? null,
+        loading: document.querySelector(".search-loading")?.innerText.trim() ?? null,
+        error: document.querySelector(".search-error")?.innerText.trim() ?? null,
+        errorRole: document.querySelector(".search-error")?.getAttribute("role") ?? null,
+        retry: document.querySelector(".search-error button")?.innerText.trim() ?? null,
+        formTag: pageForm?.tagName ?? null,
+        formRole: pageForm?.getAttribute("role") ?? null,
+        formLabel: pageForm?.getAttribute("aria-label") ?? null,
+        fieldLabel: document.querySelector('label[for="global-search-page-input"]')?.innerText.trim() ?? null,
+        inputId: pageInput?.id ?? null,
+        inputPlaceholder: pageInput?.getAttribute("placeholder") ?? null,
+        inputValue: pageInput?.value ?? null,
+        inputDisabled: Boolean(pageInput?.disabled),
+        submitText: pageSubmit?.innerText.trim() ?? null,
+        submitType: pageSubmit?.getAttribute("type") ?? null,
+        submitDisabled: Boolean(pageSubmit?.disabled),
+        pageFormVisible: Boolean(pageForm && pageForm.getClientRects().length
+          && pageForm.getBoundingClientRect().width > 0
+          && getComputedStyle(pageForm).display !== "none"),
+        topbarVisible: Boolean(topbarForm && topbarRect.width > 0 && topbarRect.height > 0
+          && topbarStyle.display !== "none" && topbarStyle.visibility !== "hidden"),
+        topbarLabel: topbarForm?.querySelector("label")?.innerText.trim() ?? null,
+        topbarLabelFor: topbarForm?.querySelector("label")?.getAttribute("for") ?? null,
+        topbarInputId: topbarForm?.querySelector("input")?.id ?? null,
+        topbarPlaceholder: topbarForm?.querySelector("input")?.placeholder ?? null,
+        topbarSubmit: topbarForm?.querySelector('button[type="submit"]')?.innerText.trim() ?? null,
+        pagesOverflow: document.documentElement.scrollWidth > innerWidth + 1
+          || document.body.scrollWidth > innerWidth + 1,
+        viewport: { width: innerWidth, height: innerHeight },
+        groups: [...document.querySelectorAll(".search-group")].map((section) => ({
+          heading: section.querySelector("h2")?.innerText.trim() ?? null,
+          links: [...section.querySelectorAll(".search-result-link")].map((link) => ({
+            href: link.getAttribute("href"),
+            label: link.querySelector(".search-result-label")?.innerText.trim() ?? null,
+            context: link.querySelector(".search-result-context")?.innerText.trim() ?? "",
+          })),
+        })),
+        resultLinks: [...document.querySelectorAll(".search-result-link")].map((link) => ({
+          href: link.getAttribute("href"),
+          text: link.innerText.trim(),
+        })),
+      };
+    })()`,
+  );
+}
+
+async function readFocusedControlState(cdp) {
+  return browserEvaluate(
+    cdp,
+    `(() => {
+      const active = document.activeElement;
+      if (!active) return null;
+      const style = getComputedStyle(active);
+      return {
+        tagName: active.tagName,
+        id: active.id || null,
+        text: (active.innerText || active.value || "").trim(),
+        href: active.getAttribute("href"),
+        formLabel: active.closest("form")?.getAttribute("aria-label") ?? null,
+        focusVisible: Boolean(active.matches?.(":focus-visible")),
+        outlineStyle: style.outlineStyle,
+        outlineWidth: style.outlineWidth,
+      };
+    })()`,
+  );
+}
+
+async function verifyGlobalSearchAdmin({
+  cdp,
+  browser,
+  signal,
+  credentials,
+  viewerCredentials,
+  fixture,
+  evidenceDir,
+  issues,
+}) {
+  const visibleTerm = fixture.visibleTerm;
+  const pageFormSelector = 'form[role="search"][aria-label="Search FlightLog"]';
+  await signIn(cdp, FRONTEND_URL, credentials, signal);
+  await setBrowserViewport(cdp, 1280, 900, signal);
+
+  let state = await readGlobalSearchPage(cdp);
+  if (!state.topbarVisible || state.topbarLabel !== "Search FlightLog"
+    || state.topbarLabelFor !== "global-search-input"
+    || state.topbarInputId !== "global-search-input"
+    || state.topbarPlaceholder !== "Search FlightLog"
+    || state.topbarSubmit !== "Search") {
+    throw new Error(`The desktop Global search form was wrong: ${JSON.stringify(state)}.`);
+  }
+
+  await typeTextWithBrowserKeyboard(cdp, "#global-search-input", `  ${visibleTerm}  `);
+  const topbarSearchStart = browser.apiEventSequence;
+  await clickWithBrowserInput(cdp, 'form[role="search"][aria-label="Global search"] button[type="submit"]', signal);
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/search"
+      && event.status === 200 && event.startedAtSequence > topbarSearchStart
+      && event.query.q === visibleTerm,
+    signal,
+    "The ADMIN topbar global search did not request the trimmed term.",
+  );
+  assertSingleGlobalSearchRequest(browser, topbarSearchStart, visibleTerm, "ADMIN topbar global search");
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const query = new URLSearchParams(location.search);
+      return location.pathname === "/search" && query.get("q") === ${JSON.stringify(visibleTerm)}
+        && document.querySelector(".page-heading h1")?.innerText.trim() === "Search"
+        && document.querySelector("#global-search-page-input")?.value === ${JSON.stringify(visibleTerm)}
+        && document.querySelectorAll(".search-group").length === 5
+        && !document.querySelector(".search-loading")
+        && document.documentElement.scrollWidth <= innerWidth + 1
+        && document.body.scrollWidth <= innerWidth + 1;
+    })()`,
+    signal,
+    "The ADMIN topbar global search did not show the grouped search page.",
+  );
+  state = await readGlobalSearchPage(cdp);
+  assertEqualJson(state.groups.map((group) => group.heading),
+    ["Pilots", "Models", "Airfields", "Flights", "Batteries"], "ADMIN global search group headings");
+  assertEqualJson(state.groups, [
+    {
+      heading: "Pilots",
+      links: [{
+        href: `/pilots/${fixture.visiblePilot.id}`,
+        label: fixture.visiblePilot.name,
+        context: fixture.visiblePilot.registration,
+      }],
+    },
+    {
+      heading: "Models",
+      links: [{
+        href: `/models/${fixture.visibleModel.id}`,
+        label: fixture.visibleModel.name,
+        context: fixture.visiblePilot.name,
+      }],
+    },
+    {
+      heading: "Airfields",
+      links: [{
+        href: `/airfields/${fixture.visibleAirfield.id}`,
+        label: fixture.visibleAirfield.name,
+        context: `${fixture.visibleAirfield.latitude}, ${fixture.visibleAirfield.longitude}`,
+      }],
+    },
+    {
+      heading: "Flights",
+      links: [{
+        href: `/flights/${fixture.visibleFlight.id}`,
+        label: `${fixture.visiblePilot.name} · ${fixture.visibleModel.name}`,
+        context: fixture.visibleFlight.event,
+      }],
+    },
+    {
+      heading: "Batteries",
+      links: [{
+        href: `/batteries/${fixture.visibleBattery.id}`,
+        label: fixture.visibleBattery.name,
+        context: `${fixture.visiblePilot.name} · ACTIVE`,
+      }],
+    },
+  ], "ADMIN global search grouped results");
+  if (state.formTag !== "FORM" || state.formRole !== "search" || state.formLabel !== "Search FlightLog"
+    || state.fieldLabel !== "Search FlightLog" || state.inputId !== "global-search-page-input"
+    || state.inputPlaceholder !== "Search FlightLog" || state.inputValue !== visibleTerm
+    || state.submitText !== "Search" || state.submitType !== "submit" || !state.pageFormVisible
+    || state.note !== "Showing up to 10 matches per group." || state.heading !== "Search"
+    || state.pagesOverflow) {
+    throw new Error(`The ADMIN global search page controls or state were wrong: ${JSON.stringify(state)}.`);
+  }
+
+  await waitForPageEntryAnimation(cdp, signal, "ADMIN global search desktop evidence");
+  await browserEvaluate(cdp, "window.scrollTo(0, 0); true");
+  await captureTicketEvidence(cdp, evidenceDir, "global-search-desktop");
+
+  await clickWithBrowserInput(
+    cdp, '.search-group[aria-labelledby="search-group-pilots"] .search-result-link', signal,
+  );
+  await waitForBrowser(
+    cdp,
+    `location.pathname === ${JSON.stringify(`/pilots/${fixture.visiblePilot.id}`)}
+      && Boolean(document.querySelector(".detail-grid"))`,
+    signal,
+    "The pilot detail did not open from the global search result.",
+  );
+  const backStart = browser.apiEventSequence;
+  await browserEvaluate(cdp, "history.back(); true");
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/search"
+      && event.status === 200 && event.startedAtSequence > backStart && event.query.q === visibleTerm,
+    signal,
+    "Browser Back did not reload the global search results.",
+  );
+  assertSingleGlobalSearchRequest(browser, backStart, visibleTerm, "ADMIN global search Back");
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const query = new URLSearchParams(location.search);
+      return location.pathname === "/search" && query.get("q") === ${JSON.stringify(visibleTerm)}
+        && document.querySelector(".page-heading h1")?.innerText.trim() === "Search"
+        && document.querySelector("#global-search-page-input")?.value === ${JSON.stringify(visibleTerm)}
+        && document.querySelectorAll(".search-result-link").length === 5;
+    })()`,
+    signal,
+    "Browser Back did not restore the global search input and grouped results.",
+  );
+
+  const differentTerm = fixture.differentTerm;
+  await typeTextWithBrowserKeyboard(cdp, "#global-search-page-input", `  ${differentTerm}  `);
+  const differentStart = browser.apiEventSequence;
+  await clickWithBrowserInput(cdp, `${pageFormSelector} button[type="submit"]`, signal);
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/search"
+      && event.status === 200 && event.startedAtSequence > differentStart && event.query.q === differentTerm,
+    signal,
+    "The ADMIN page search did not request the different trimmed term.",
+  );
+  assertSingleGlobalSearchRequest(browser, differentStart, differentTerm, "ADMIN page global search different term");
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const query = new URLSearchParams(location.search);
+      return location.pathname === "/search" && query.get("q") === ${JSON.stringify(differentTerm)}
+        && document.querySelector("#global-search-page-input")?.value === ${JSON.stringify(differentTerm)}
+        && document.querySelectorAll(".search-group").length === 2
+        && !document.querySelector(".search-loading");
+    })()`,
+    signal,
+    "The ADMIN page search did not show the different term results.",
+  );
+  state = await readGlobalSearchPage(cdp);
+  assertEqualJson(state.groups, [
+    {
+      heading: "Pilots",
+      links: [{
+        href: `/pilots/${fixture.visiblePilot.id}`,
+        label: fixture.visiblePilot.name,
+        context: fixture.visiblePilot.registration,
+      }],
+    },
+    {
+      heading: "Flights",
+      links: [{
+        href: `/flights/${fixture.visibleFlight.id}`,
+        label: `${fixture.visiblePilot.name} · ${fixture.visibleModel.name}`,
+        context: fixture.visibleFlight.event,
+      }],
+    },
+  ], "ADMIN global search different term groups");
+
+  const noMatchTerm = fixture.noMatchTerm;
+  await typeTextWithBrowserKeyboard(cdp, "#global-search-page-input", `  ${noMatchTerm}  `);
+  const emptyStart = browser.apiEventSequence;
+  await clickWithBrowserInput(cdp, `${pageFormSelector} button[type="submit"]`, signal);
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/search"
+      && event.status === 200 && event.startedAtSequence > emptyStart && event.query.q === noMatchTerm,
+    signal,
+    "The ADMIN empty global search did not request the non-matching term.",
+  );
+  assertSingleGlobalSearchRequest(browser, emptyStart, noMatchTerm, "ADMIN page global search empty term");
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const query = new URLSearchParams(location.search);
+      return location.pathname === "/search" && query.get("q") === ${JSON.stringify(noMatchTerm)}
+        && document.querySelector("#global-search-page-input")?.value === ${JSON.stringify(noMatchTerm)}
+        && document.querySelector(".search-empty")?.innerText.trim() === "No results match your search."
+        && document.querySelector(".search-note")?.innerText.trim() === "Showing up to 10 matches per group."
+        && !document.querySelector(".search-group")
+        && document.documentElement.scrollWidth <= innerWidth + 1
+        && document.body.scrollWidth <= innerWidth + 1;
+    })()`,
+    signal,
+    "The ADMIN empty global search did not show the empty state and note.",
+  );
+  await waitForPageEntryAnimation(cdp, signal, "ADMIN global search empty evidence");
+  await browserEvaluate(cdp, "window.scrollTo(0, 0); true");
+  await captureTicketEvidence(cdp, evidenceDir, "global-search-empty");
+
+  await typeTextWithBrowserKeyboard(cdp, "#global-search-page-input", "   ");
+  const clearStart = browser.apiEventSequence;
+  await clickWithBrowserInput(cdp, `${pageFormSelector} button[type="submit"]`, signal);
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const query = new URLSearchParams(location.search);
+      return location.pathname === "/search" && !query.has("q")
+        && document.querySelector("#global-search-page-input")?.value === ""
+        && document.querySelector(".search-prompt")?.innerText.trim() === "Enter a search term."
+        && !document.querySelector(".search-result-link");
+    })()`,
+    signal,
+    "Clearing the global search query did not show the blank prompt.",
+  );
+  const clearRequests = browser.apiEvents.filter(
+    (event) => event.type === "request" && event.method === "GET" && event.pathname === "/api/search"
+      && event.startedAtSequence > clearStart,
+  );
+  if (clearRequests.length !== 0) {
+    throw new Error(`Clearing the global search query started requests: ${JSON.stringify(clearRequests)}.`);
+  }
+
+  const failTerm = fixture.failTerm;
+  await typeTextWithBrowserKeyboard(cdp, "#global-search-page-input", `  ${failTerm}  `);
+  const failure = {};
+  const removeListener = cdp.on("Fetch.requestPaused", (request) => {
+    const url = new URL(request.request.url);
+    if (url.pathname === "/api/search" && url.searchParams.get("q") === failTerm) {
+      failure.request = request;
+      return;
+    }
+    void cdp.send("Fetch.continueRequest", { requestId: request.requestId }).catch(() => {});
+  });
+  await cdp.send("Fetch.enable", {
+    patterns: [{ urlPattern: `${FRONTEND_URL}/api/search*`, requestStage: "Request" }],
+  });
+  try {
+    const failureStart = browser.apiEventSequence;
+    await clickWithBrowserInput(cdp, `${pageFormSelector} button[type="submit"]`, signal);
+    const paused = await waitForFetchPause("/api/search", failure, signal);
+    const body = Buffer.from(JSON.stringify({
+      timestamp: new Date().toISOString(),
+      status: 500,
+      error: "Internal Server Error",
+      message: "Synthetic global search failure.",
+      fieldErrors: {},
+    })).toString("base64");
+    await cdp.send("Fetch.fulfillRequest", {
+      requestId: paused.requestId,
+      responseCode: 500,
+      responseHeaders: [{ name: "Content-Type", value: "application/json" }],
+      body,
+    });
+    await waitForBrowser(
+      cdp,
+      `(() => {
+        const query = new URLSearchParams(location.search);
+        const error = document.querySelector(".search-error");
+        const input = document.querySelector("#global-search-page-input");
+        return location.pathname === "/search" && query.get("q") === ${JSON.stringify(failTerm)}
+          && Boolean(error) && error.getAttribute("role") === "alert"
+          && error.innerText.includes("Synthetic global search failure.")
+          && error.querySelector("button")?.innerText.trim() === "Retry"
+          && input?.disabled === false && !document.querySelector(".search-result-link");
+      })()`,
+      signal,
+      "The ADMIN global search failure did not show the server message with Retry.",
+    );
+    const failedResponse = await waitForApiEvent(
+      browser,
+      (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/search"
+        && event.status === 500 && event.startedAtSequence > failureStart,
+      signal,
+      "The synthetic global search failure response was not observed.",
+    );
+    if (failedResponse.status !== 500) throw new Error("The global search failure status changed.");
+    const expectedIssue = "500 /api/search";
+    const issueIndex = issues.indexOf(expectedIssue);
+    if (issueIndex < 0) {
+      throw new Error("The expected global search 500 response was not recorded as a browser issue.");
+    }
+    issues.splice(issueIndex, 1);
+  } finally {
+    removeListener();
+    await cdp.send("Fetch.disable").catch(() => {});
+  }
+  const retryStart = browser.apiEventSequence;
+  await clickWithBrowserInput(cdp, ".search-error button", signal);
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/search"
+      && event.status === 200 && event.startedAtSequence > retryStart && event.query.q === failTerm,
+    signal,
+    "The ADMIN global search Retry did not repeat the active query.",
+  );
+  assertSingleGlobalSearchRequest(browser, retryStart, failTerm, "ADMIN global search Retry");
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const query = new URLSearchParams(location.search);
+      return location.pathname === "/search" && query.get("q") === ${JSON.stringify(failTerm)}
+        && !document.querySelector(".search-error")
+        && document.querySelector(".search-empty")?.innerText.trim() === "No results match your search."
+        && document.querySelector("#global-search-page-input")?.value === ${JSON.stringify(failTerm)};
+    })()`,
+    signal,
+    "The ADMIN global search Retry did not replace the error with the empty result state.",
+  );
+
+  await setBrowserViewport(cdp, 390, 844, signal);
+  await typeTextWithBrowserKeyboard(cdp, "#global-search-page-input", `  ${visibleTerm}  `);
+  const narrowStart = browser.apiEventSequence;
+  await clickWithBrowserInput(cdp, `${pageFormSelector} button[type="submit"]`, signal);
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/search"
+      && event.status === 200 && event.startedAtSequence > narrowStart && event.query.q === visibleTerm,
+    signal,
+    "The 390x844 ADMIN global search did not request the trimmed term.",
+  );
+  assertSingleGlobalSearchRequest(browser, narrowStart, visibleTerm, "ADMIN 390x844 global search");
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const query = new URLSearchParams(location.search);
+      const topbar = document.querySelector('form[aria-label="Global search"]');
+      const topbarHidden = !topbar || getComputedStyle(topbar).display === "none"
+        || topbar.getBoundingClientRect().width === 0;
+      const navSearch = document.querySelector('nav[aria-label="Main navigation"] a[href="/search"]');
+      return innerWidth === 390 && innerHeight === 844
+        && location.pathname === "/search" && query.get("q") === ${JSON.stringify(visibleTerm)}
+        && topbarHidden && Boolean(navSearch)
+        && document.querySelectorAll(".search-group").length === 5
+        && document.documentElement.scrollWidth <= innerWidth + 1
+        && document.body.scrollWidth <= innerWidth + 1;
+    })()`,
+    signal,
+    "The 390x844 global search page did not hide the topbar form or overflow the page.",
+  );
+  await clickWithBrowserInput(cdp, ".mobile-menu-button", signal);
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const sidebar = document.querySelector(".sidebar");
+      const link = document.querySelector('nav[aria-label="Main navigation"] a[href="/search"]');
+      if (!sidebar?.classList.contains("sidebar-open") || !link) return false;
+      const rect = link.getBoundingClientRect();
+      const style = getComputedStyle(link);
+      return rect.width > 0 && rect.height > 0 && style.display !== "none" && style.visibility !== "hidden"
+        && rect.left >= 0 && rect.right <= innerWidth;
+    })()`,
+    signal,
+    "The narrow mobile menu did not show the Search navigation link.",
+  );
+  await click(cdp, ".mobile-scrim");
+  await waitForBrowser(
+    cdp,
+    '!document.querySelector(".sidebar")?.classList.contains("sidebar-open")',
+    signal,
+    "The narrow mobile menu did not close.",
+  );
+
+  const inputFocus = await focusControlByKeyboard(
+    cdp,
+    (focus) => focus?.id === "global-search-page-input",
+    "global search page input",
+    signal,
+  );
+  if (inputFocus.focus?.id !== "global-search-page-input") {
+    throw new Error(`Keyboard focus did not reach the global search input: ${JSON.stringify(inputFocus)}.`);
+  }
+  const focusedInput = await readFocusedControlState(cdp);
+  if (!focusedInput || focusedInput.id !== "global-search-page-input" || !focusedInput.focusVisible
+    || focusedInput.outlineStyle === "none") {
+    throw new Error(`The global search input lacked visible keyboard focus: ${JSON.stringify(focusedInput)}.`);
+  }
+  await pressBrowserKey(cdp, "Tab", 9);
+  const focusedSubmit = await readFocusedControlState(cdp);
+  if (!focusedSubmit || focusedSubmit.tagName !== "BUTTON" || focusedSubmit.text !== "Search"
+    || focusedSubmit.formLabel !== "Search FlightLog" || !focusedSubmit.focusVisible
+    || focusedSubmit.outlineStyle === "none") {
+    throw new Error(`Keyboard Tab did not reach the page Search button with visible focus: ${JSON.stringify(focusedSubmit)}.`);
+  }
+  await pressBrowserKey(cdp, "Tab", 9);
+  const focusedLink = await readFocusedControlState(cdp);
+  if (!focusedLink || focusedLink.tagName !== "A" || focusedLink.href !== `/pilots/${fixture.visiblePilot.id}`
+    || !focusedLink.focusVisible || focusedLink.outlineStyle === "none") {
+    throw new Error(`Keyboard Tab did not reach the first result link with visible focus: ${JSON.stringify(focusedLink)}.`);
+  }
+
+  await waitForPageEntryAnimation(cdp, signal, "ADMIN global search narrow evidence");
+  await browserEvaluate(cdp, "window.scrollTo(0, 0); true");
+  await captureTicketEvidence(cdp, evidenceDir, "global-search-narrow");
+
+  await setBrowserViewport(cdp, 1280, 900, signal);
+  await signIn(cdp, FRONTEND_URL, viewerCredentials, signal);
+  const viewerStart = browser.apiEventSequence;
+  await visit(cdp, `${FRONTEND_URL}/search?q=${encodeURIComponent(fixture.hiddenFieldName)}`, signal);
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET" && event.pathname === "/api/search"
+      && event.status === 200 && event.startedAtSequence > viewerStart
+      && event.query.q === fixture.hiddenFieldName,
+    signal,
+    "The VIEWER hidden-airfield search did not request the hidden airfield name.",
+  );
+  assertSingleGlobalSearchRequest(browser, viewerStart, fixture.hiddenFieldName,
+    "VIEWER hidden airfield term search");
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const query = new URLSearchParams(location.search);
+      const hiddenName = ${JSON.stringify(fixture.hiddenFieldName)};
+      return location.pathname === "/search" && query.get("q") === hiddenName
+        && document.querySelector("#global-search-page-input")?.value === hiddenName
+        && !document.querySelector(".search-loading")
+        && document.querySelector(".search-empty")?.innerText.trim() === "No results match your search."
+        && !document.querySelector(".search-result-link")
+        && !document.body.innerText.includes(hiddenName)
+        && !document.body.innerText.includes("Hidden Field");
+    })()`,
+    signal,
+    "The VIEWER hidden-airfield search revealed the hidden airfield or its matching flight.",
+  );
+}
+
 async function readRegisterSortingControls(cdp) {
   return browserEvaluate(
     cdp,
@@ -21248,6 +21868,7 @@ async function runRealScenarios(
     "flight-attachments-admin",
     "maintenance-attachments-admin",
     "register-search-admin",
+    "global-search-admin",
   ]);
   const scenario = async (role, name, run) => {
     checkAborted(signal);
@@ -48596,6 +49217,14 @@ async function runRealScenarios(
     const fixture = await createRegisterSearchFixture(setup);
     await verifyRegisterSearchAdmin({
       cdp, browser, signal, credentials: setup.admin, fixture, evidenceDir,
+    });
+  });
+
+  await scenario("ADMIN", "global-search-admin", async () => {
+    const fixture = await createGlobalSearchFixture(setup);
+    await verifyGlobalSearchAdmin({
+      cdp, browser, signal, credentials: setup.admin, viewerCredentials: setup.viewer,
+      fixture, evidenceDir, issues,
     });
   });
 

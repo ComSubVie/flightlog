@@ -12,6 +12,9 @@
         <RouterLink class="nav-link" :to="{ name: 'dashboard' }" @click="menuOpen = false">
           <LayoutDashboard :size="18" /> <span>Overview</span>
         </RouterLink>
+        <RouterLink class="nav-link" :to="{ name: 'search' }" @click="menuOpen = false">
+          <Search :size="18" /> <span>Search</span>
+        </RouterLink>
         <div class="nav-group-label">FLIGHT LOG</div>
         <RouterLink v-for="item in resourceLinks" :key="item.name" class="nav-link" :to="{ name: item.name }"
           @click="menuOpen = false">
@@ -53,6 +56,12 @@
           <Menu :size="20" />
         </button>
         <div class="breadcrumbs"><span>FlightLog</span><span class="crumb-slash">/</span><strong>{{ pageLabel }}</strong></div>
+        <form class="topbar-search" role="search" aria-label="Global search" @submit.prevent="submitGlobalSearch">
+          <label class="sr-only" for="global-search-input">Search FlightLog</label>
+          <input id="global-search-input" v-model="globalSearchInput" class="filter-input topbar-search-input"
+            type="text" placeholder="Search FlightLog" />
+          <button class="button button-secondary topbar-search-submit" type="submit">Search</button>
+        </form>
         <div class="topbar-right">
           <span class="live-status"><span class="signal-dot" /> ALL SYSTEMS READY</span>
           <span class="topbar-date">{{ today }}</span>
@@ -64,8 +73,8 @@
           <RouterLink to="/login">Sign in</RouterLink>
         </div>
         <RouterView v-slot="{ Component, route }">
-          <!-- Statistics and Calendar load state from the route query, so a query change must keep the mounted view. -->
-          <component :is="Component" :key="route.name === 'statistics' || route.name === 'calendar' ? route.path : route.fullPath" />
+          <!-- Statistics, Calendar, and Search load state from the route query, so a query change must keep the mounted view. -->
+          <component :is="Component" :key="route.name === 'statistics' || route.name === 'calendar' || route.name === 'search' ? route.path : route.fullPath" />
         </RouterView>
       </main>
     </div>
@@ -85,6 +94,7 @@ import {
   MapPinned,
   Menu,
   Plane,
+  Search,
   UsersRound,
   Wrench,
 } from '@lucide/vue'
@@ -96,6 +106,7 @@ const buildMetadataLabel = computed(() => (buildMetadata.kind === 'version' ? 'V
 const route = useRoute()
 const router = useRouter()
 const menuOpen = ref(false)
+const globalSearchInput = ref('')
 const resourceLinks = [
   { name: 'pilots', label: 'Pilots', icon: UsersRound },
   { name: 'models', label: 'Models', icon: Plane },
@@ -106,7 +117,7 @@ const resourceLinks = [
   { name: 'statistics', label: 'Statistics', icon: ChartColumn },
 ]
 const labels: Record<string, string> = {
-  dashboard: 'Overview', pilots: 'Pilots', 'pilot-detail': 'Pilot profile', models: 'Models',
+  dashboard: 'Overview', search: 'Search', pilots: 'Pilots', 'pilot-detail': 'Pilot profile', models: 'Models',
   'model-detail': 'Model record', airfields: 'Airfields', 'airfield-detail': 'Airfield record',
   flights: 'Flights', 'flight-detail': 'Flight record', calendar: 'Calendar', batteries: 'Batteries',
   'battery-detail': 'Battery record', statistics: 'Statistics', users: 'Users & access',
@@ -123,6 +134,16 @@ function onSessionExpired(): void {
 function signOut(): void {
   auth.clearSession()
   router.push({ name: 'login' })
+}
+
+function submitGlobalSearch(): void {
+  const trimmed = globalSearchInput.value.trim()
+  globalSearchInput.value = trimmed
+  if (trimmed) {
+    router.push({ path: '/search', query: { q: trimmed } })
+  } else {
+    router.push({ path: '/search' })
+  }
 }
 
 onMounted(() => window.addEventListener('flightlog:session-expired', onSessionExpired))

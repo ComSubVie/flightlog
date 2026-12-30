@@ -27,6 +27,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('../layouts/AppLayout.vue'),
     children: [
       { path: '', name: 'dashboard', component: () => import('../features/dashboard/DashboardView.vue') },
+      { path: 'search', name: 'search', component: () => import('../features/search/SearchView.vue') },
       { path: 'pilots', name: 'pilots', component: () => import('../features/resources/ResourceListView.vue'), meta: { resource: 'pilots' } },
       { path: 'pilots/:id', name: 'pilot-detail', component: () => import('../features/resources/ResourceDetailView.vue'), meta: { resource: 'pilots' } },
       { path: 'models', name: 'models', component: () => import('../features/resources/ResourceListView.vue'), meta: { resource: 'models' } },
