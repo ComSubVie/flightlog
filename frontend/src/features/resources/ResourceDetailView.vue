@@ -143,6 +143,8 @@
             <strong v-else>{{ item.value }}</strong>
           </div>
         </div>
+        <AttachmentSection v-if="kind === 'flights' && record" target-type="flights"
+          :target-id="Number(record.id)" :can-manage="canEdit" />
         <ResourceStatisticsSection v-if="kind === 'pilots' || kind === 'models'"
           :kind="kind === 'pilots' ? 'pilots' : 'models'" :record-id="id" />
         <section v-if="kind === 'batteries'" class="detail-section battery-detail-health"
@@ -323,7 +325,7 @@
             </div>
             <div class="detail-panel">
               <AsyncState :busy="maintenanceBusy" :empty="maintenanceEntries.length === 0" empty-title="No maintenance recorded" empty-message="Maintenance entries can be recorded by an assigned pilot manager." @retry="loadMaintenance">
-                <div class="maintenance-list"><MaintenanceHistoryItem v-for="entry in maintenanceEntries" :key="entry.id" :entry="entry" :can-correct="auth.hasRole('ADMIN')" @correct="correctMaintenance" /></div>
+                <div class="maintenance-list"><MaintenanceHistoryItem v-for="entry in maintenanceEntries" :key="entry.id" :entry="entry" :can-correct="auth.hasRole('ADMIN')" :can-manage="canManage" @correct="correctMaintenance" /></div>
               </AsyncState>
               <PaginationBar v-if="maintenancePageData && maintenancePageData.totalPages > 1" :page="maintenancePage" :total-pages="maintenancePageData.totalPages" :total-elements="maintenancePageData.totalElements" @change="loadMaintenance($event)" />
             </div>
@@ -728,6 +730,7 @@ import {
   type BatteryHealthBattery,
 } from '../batteries/batteryHealth'
 import MaintenanceHistoryItem from '../maintenance/MaintenanceHistoryItem.vue'
+import AttachmentSection from '../attachments/AttachmentSection.vue'
 import ModelImageField from './ModelImageField.vue'
 import ResourceStatisticsSection from './ResourceStatisticsSection.vue'
 import { formatDuration } from '../statistics/flightStatistics'

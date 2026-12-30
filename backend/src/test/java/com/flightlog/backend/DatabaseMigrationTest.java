@@ -46,7 +46,7 @@ class DatabaseMigrationTest {
             Flyway flyway = context.getBean(Flyway.class);
             assertEquals(0, flyway.info().pending().length);
             assertEquals(flyway.info().all().length, flyway.info().applied().length);
-            assertEquals("10", flyway.info().current().getVersion().getVersion());
+            assertEquals("11", flyway.info().current().getVersion().getVersion());
             assertEquals("validate", context.getEnvironment().getProperty("spring.jpa.hibernate.ddl-auto"));
             JdbcTemplate jdbc = context.getBean(JdbcTemplate.class);
             assertEquals(1, jdbc.queryForObject(
@@ -111,8 +111,40 @@ class DatabaseMigrationTest {
         assertEquals("Synthetic flight", before.get("EVENT"));
         assertEquals(6L, ((Number) before.get("FLIGHT_ID")).longValue());
         assertEquals(4L, ((Number) before.get("BATTERY_ID")).longValue());
-        assertEquals(9, migrations(dataSource, null).migrate().migrationsExecuted);
+        assertEquals(10, migrations(dataSource, null).migrate().migrationsExecuted);
         assertEquals(before, representativeState(jdbc));
+        assertEquals(java.util.Set.of("ID", "VERSION", "TRANSFER_KEY", "TARGET_TYPE", "TARGET_ID", "KIND",
+                "FILENAME", "CONTENT_TYPE", "SIZE_BYTES", "CONTENT"),
+                new java.util.HashSet<>(jdbc.queryForList(
+                        "select column_name from information_schema.columns where table_name = 'ATTACHMENTS'",
+                        String.class)),
+                "attachments table exposes the required columns");
+        assertEquals(java.util.List.of("TARGET_TYPE", "TARGET_ID"), jdbc.queryForList(
+                "select column_name from information_schema.index_columns where table_name = 'ATTACHMENTS'"
+                        + " and index_name = 'IDX_ATTACHMENTS_TARGET' order by ordinal_position",
+                String.class), "attachments target index covers target_type and target_id");
+        java.util.Set<String> tables = new java.util.HashSet<>(jdbc.queryForList(
+                "select lower(table_name) from information_schema.tables where table_schema = 'PUBLIC'",
+                String.class));
+        assertTrue(tables.containsAll(java.util.List.of("users", "pilots", "pilot_managers", "models",
+                "model_pilots", "batteries", "airfields", "airfield_types", "airfield_shared_pilots", "flights",
+                "flight_batteries", "charges", "charge_cell_voltages", "charge_cell_resistances",
+                "maintenance_entries", "model_images", "comments", "audit_entries", "pilot_images",
+                "battery_pilots", "attachments")), "migration preserves every existing table and adds attachments");
+        jdbc.update("insert into attachments (id, version, transfer_key, target_type, target_id, kind, filename,"
+                + " content_type, size_bytes, content) values (91, 0, 'attachment-key', 'FLIGHT', 6, 'TELEMETRY',"
+                + " 'log.txt', 'text/plain', 2, X'0102')");
+        assertTrue(java.util.Arrays.equals(new byte[] {1, 2}, jdbc.queryForObject(
+                "select content from attachments where id = 91", byte[].class)));
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+                "insert into attachments (id, version, transfer_key, target_type, target_id, kind, filename,"
+                        + " content_type, size_bytes, content) values (92, 0, 'bad-target', 'PILOT', 6,"
+                        + " 'TELEMETRY', 'log.txt', 'text/plain', 1, X'01')"));
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+                "insert into attachments (id, version, transfer_key, target_type, target_id, kind, filename,"
+                        + " content_type, size_bytes, content) values (93, 0, 'bad-kind', 'FLIGHT', 6,"
+                        + " 'DOCUMENT', 'log.txt', 'text/plain', 1, X'01')"));
+        jdbc.update("delete from attachments where id = 91");
         for (String column : java.util.List.of("health_score", "health_status", "health_trend",
                 "health_algorithm_version")) {
             assertEquals("YES", jdbc.queryForObject(
@@ -179,7 +211,7 @@ class DatabaseMigrationTest {
         assertNull(jdbc.queryForObject(
                 "select aeroclub_baseline_latitude from airfields where id = 5", Double.class));
         assertEquals("pending", jdbc.queryForObject("select review_marker from flights where id = 6", String.class));
-        assertEquals(10, jdbc.queryForObject(
+        assertEquals(11, jdbc.queryForObject(
                 "select count(*) from \"flyway_schema_history\" where \"version\" is not null and \"success\" = true",
                 Integer.class));
         assertEquals(0L, jdbc.queryForObject("select count(*) from pilot_images", Long.class));
@@ -234,7 +266,7 @@ class DatabaseMigrationTest {
                 + " values (1, 0, 'legacy-normal', 'legacy-normal', 'synthetic-hash', 'PILOT', 0)");
         jdbc.update("insert into users (id, version, transfer_key, username, password_hash, role, session_epoch)"
                 + " values (2, 0, 'legacy-email', 'legacy@example.org', 'synthetic-hash', 'ADMIN', 0)");
-        assertEquals(9, migrations(dataSource, null).migrate().migrationsExecuted);
+        assertEquals(10, migrations(dataSource, null).migrate().migrationsExecuted);
         assertEquals("legacy-normal", jdbc.queryForObject(
                 "select name from users where username = 'legacy-normal'", String.class));
         assertNull(jdbc.queryForObject("select email from users where username = 'legacy-normal'", String.class));

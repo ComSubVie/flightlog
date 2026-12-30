@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -24,6 +25,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -233,6 +235,50 @@ class FlightDeletionApiTest {
         assertTrue(description.contains("comments and audits"));
         assertTrue(description.contains("stable historical target"));
         assertTrue(description.contains("FLIGHT_DELETED"));
+    }
+
+    @Test
+    void singleFlightDeleteRemovesOnlyThatFlightsAttachments() throws Exception {
+        String admin = loginToken("test-admin", "StrongTestPassword123!");
+        Registered manager = registerUser();
+        String managerToken = loginToken(manager.username(), "PilotPassword123!");
+        long pilotId = createPilot(managerToken, "Attachment cleanup pilot " + UUID.randomUUID());
+        long modelId = createModel(admin, pilotId, "Attachment cleanup model");
+        long airfieldId = createAirfield(admin, "Attachment cleanup field");
+        long batteryId = createBattery(admin, pilotId, "Attachment cleanup battery");
+        Instant takeoff = Instant.parse("2033-01-10T10:00:00Z");
+        long flightId = createFlight(admin, pilotId, modelId, airfieldId, List.of(batteryId),
+                takeoff, 300, "Attachment cleanup flight " + UUID.randomUUID());
+        long otherFlightId = createFlight(admin, pilotId, modelId, airfieldId, List.of(batteryId),
+                takeoff.plusSeconds(3600), 300, "Kept attachment flight " + UUID.randomUUID());
+        String maintenanceResponse = mockMvc.perform(authenticated(post("/api/models/{id}/maintenance", modelId), admin)
+                        .content(json(Map.of("date", "2026-05-01", "testEntry", false))))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        long maintenanceId = ((Number) JsonPath.read(maintenanceResponse, "$.id")).longValue();
+        uploadAttachment(admin, "flights", flightId, "removed.txt");
+        uploadAttachment(admin, "flights", otherFlightId, "kept.txt");
+        uploadAttachment(admin, "maintenance", maintenanceId, "maintenance.txt");
+        assertEquals(1, count("select count(*) from attachments where target_type = 'FLIGHT' and target_id = ?",
+                flightId));
+
+        mockMvc.perform(authenticated(delete("/api/flights/{id}", flightId), admin))
+                .andExpect(status().isNoContent());
+
+        assertEquals(0, count("select count(*) from attachments where target_type = 'FLIGHT' and target_id = ?",
+                flightId));
+        assertEquals(1, count("select count(*) from attachments where target_type = 'FLIGHT' and target_id = ?",
+                otherFlightId), "other flight attachments remain");
+        assertEquals(1, count("select count(*) from attachments where target_type = 'MAINTENANCE' and target_id = ?",
+                maintenanceId), "maintenance attachments remain");
+    }
+
+    private void uploadAttachment(String token, String entityType, long entityId, String filename) throws Exception {
+        mockMvc.perform(multipart("/api/{entityType}/{entityId}/attachments", entityType, entityId)
+                        .param("kind", "TELEMETRY")
+                        .file(new MockMultipartFile("file", filename, "text/plain",
+                                "attachment bytes".getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+                        .header("Authorization", bearer(token)))
+                .andExpect(status().isCreated());
     }
 
     private void assertStandardError(ResultActions actions, int status) throws Exception {

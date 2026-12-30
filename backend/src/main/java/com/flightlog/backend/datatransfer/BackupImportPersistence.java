@@ -1,5 +1,6 @@
 package com.flightlog.backend.datatransfer;
 
+import com.flightlog.backend.attachment.AttachmentRepository;
 import com.flightlog.backend.audit.AuditEntryRepository;
 import com.flightlog.backend.battery.ChargeRepository;
 import com.flightlog.backend.comment.CommentRepository;
@@ -13,15 +14,16 @@ class BackupImportPersistence {
     private final MaintenanceRepository maintenance;
     private final ModelImageRepository modelImages;
     private final CommentRepository comments;
-    private final AuditEntryRepository audits;
+    private final AuditAndAttachmentRepositories auditAndAttachments;
 
     BackupImportPersistence(ChargeRepository charges, MaintenanceRepository maintenance,
-            ModelImageRepository modelImages, CommentRepository comments, AuditEntryRepository audits) {
+            ModelImageRepository modelImages, CommentRepository comments,
+            AuditAndAttachmentRepositories auditAndAttachments) {
         this.charges = charges;
         this.maintenance = maintenance;
         this.modelImages = modelImages;
         this.comments = comments;
-        this.audits = audits;
+        this.auditAndAttachments = auditAndAttachments;
     }
 
     ChargeRepository charges() {
@@ -41,6 +43,29 @@ class BackupImportPersistence {
     }
 
     AuditEntryRepository audits() {
-        return audits;
+        return auditAndAttachments.audits();
+    }
+
+    AttachmentRepository attachments() {
+        return auditAndAttachments.attachments();
+    }
+
+    @Component
+    static final class AuditAndAttachmentRepositories {
+        private final AuditEntryRepository audits;
+        private final AttachmentRepository attachments;
+
+        AuditAndAttachmentRepositories(AuditEntryRepository audits, AttachmentRepository attachments) {
+            this.audits = audits;
+            this.attachments = attachments;
+        }
+
+        AuditEntryRepository audits() {
+            return audits;
+        }
+
+        AttachmentRepository attachments() {
+            return attachments;
+        }
     }
 }

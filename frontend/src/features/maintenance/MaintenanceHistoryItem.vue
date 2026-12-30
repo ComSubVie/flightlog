@@ -30,6 +30,7 @@
         <button class="button button-secondary" type="submit" :disabled="!draft || saving"><Send :size="14" /> Add</button>
       </form>
       <p v-if="actionError" class="field-error" role="alert">{{ actionError }}</p>
+      <AttachmentSection target-type="maintenance" :target-id="Number(entry.id)" :can-manage="canManage" />
     </div>
   </article>
 </template>
@@ -39,11 +40,12 @@ import { ref } from 'vue'
 import { CalendarDays, History, MessageSquare, Pencil, Send } from '@lucide/vue'
 import AsyncState from '../../components/AsyncState.vue'
 import PaginationBar from '../../components/PaginationBar.vue'
+import AttachmentSection from '../attachments/AttachmentSection.vue'
 import { ApiError } from '../../api/client'
 import type { AuditResponse, CommentResponse, MaintenanceResponse, PageResponse } from '../../api/types'
 import { flightlogApi } from '../../services/flightlogApi'
 
-const props = defineProps<{ entry: MaintenanceResponse; canCorrect: boolean }>()
+const props = defineProps<{ entry: MaintenanceResponse; canCorrect: boolean; canManage: boolean }>()
 defineEmits<{ correct: [entry: MaintenanceResponse] }>()
 const expanded = ref(false)
 const busy = ref(false)

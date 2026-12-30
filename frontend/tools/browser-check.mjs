@@ -809,6 +809,36 @@ function createSyntheticMapTile() {
 }
 
 const SYNTHETIC_MAP_TILE = createSyntheticMapTile();
+
+function createSyntheticAttachmentPng() {
+  const width = 4;
+  const height = 4;
+  const rowLength = width * 4 + 1;
+  const pixels = Buffer.alloc(rowLength * height);
+  for (let y = 0; y < height; y += 1) {
+    const row = y * rowLength;
+    pixels[row] = 0;
+    for (let x = 0; x < width; x += 1) {
+      const offset = row + 1 + x * 4;
+      pixels[offset] = 190;
+      pixels[offset + 1] = 120;
+      pixels[offset + 2] = 80;
+      pixels[offset + 3] = 255;
+    }
+  }
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8;
+  header[9] = 6;
+  const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  return Buffer.concat([
+    signature,
+    pngChunk("IHDR", header),
+    pngChunk("IDAT", deflateSync(pixels)),
+    pngChunk("IEND", Buffer.alloc(0)),
+  ]);
+}
 export const FULL_APPLICATION_CAPTURE_NAMES = Object.freeze([
   "admin-users-access-desktop",
   "admin-manager-assignments-desktop",
@@ -19924,6 +19954,8 @@ async function runRealScenarios(
     "pagination-page-numbers",
     "flight-copy-admin",
     "flight-delete-admin",
+    "flight-attachments-admin",
+    "maintenance-attachments-admin",
   ]);
   const scenario = async (role, name, run) => {
     checkAborted(signal);
@@ -46378,6 +46410,877 @@ async function runRealScenarios(
         flightAbsent: true,
       },
     });
+  });
+
+  await scenario("ADMIN", "flight-attachments-admin", async () => {
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal);
+    await visit(cdp, `${FRONTEND_URL}/flights`, signal);
+    await waitHeading("Flights");
+    const flightEvent = `Feature-T55 attachment flight ${setup.pilotName}`;
+    const creationStart = apiEvents.at(-1)?.sequence ?? 0;
+    const created = await createFlightThroughUi(
+      browser,
+      {
+        pilotName: setup.pilotName,
+        modelName: setup.modelName,
+        airfieldName: setup.airfieldName,
+        durationSeconds: 300,
+        takeoffLandingCount: 1,
+        event: flightEvent,
+        takeoffAt: "2051-03-11T10:00:00Z",
+      },
+      signal,
+    );
+    const creationRequests = apiEvents.filter(
+      (event) =>
+        event.type === "request" &&
+        event.method === "POST" &&
+        event.pathname === "/api/flights" &&
+        event.startedAtSequence > creationStart,
+    );
+    if (creationRequests.length !== 1) {
+      throw new Error(
+        `The attachment flight creation did not issue exactly one POST: ${creationRequests.length}.`,
+      );
+    }
+    const createdResponse = await waitForApiEvent(
+      browser,
+      (event) =>
+        event.type === "response" &&
+        event.method === "POST" &&
+        event.pathname === "/api/flights" &&
+        event.startedAtSequence === created.sequence &&
+        event.createdFlightSummary,
+      signal,
+      "The attachment flight creation response was not captured.",
+    );
+    const flightId = createdResponse.createdFlightSummary?.id;
+    if (createdResponse.status !== 201 || !Number.isInteger(flightId)) {
+      throw new Error(
+        `The attachment flight was not created: ${JSON.stringify({
+          status: createdResponse.status,
+          summary: createdResponse.createdFlightSummary ?? null,
+        })}.`,
+      );
+    }
+    await waitForBrowser(
+      cdp,
+      '!document.querySelector("#flight-pilot")',
+      signal,
+      "The attachment flight form did not close after saving.",
+    );
+
+    const directory = await mkdtemp(
+      path.join(os.tmpdir(), "flightlog-attachment-flight-"),
+    );
+    const nonce = randomUUID().slice(0, 8);
+    const photoFilename = `flight-photo-${nonce}.png`;
+    const telemetryFilename = `flight-telemetry-${nonce}.txt`;
+    const badFilename = `flight-bad-photo-${nonce}.txt`;
+    const photoPath = path.join(directory, photoFilename);
+    const telemetryPath = path.join(directory, telemetryFilename);
+    const badPath = path.join(directory, badFilename);
+    const pngBytes = createSyntheticAttachmentPng();
+    const telemetryBytes = Buffer.from(
+      `synthetic flight telemetry ${nonce}\n`,
+      "utf8",
+    );
+    const attachmentPath = `/api/flights/${flightId}/attachments`;
+    try {
+      await writeFile(photoPath, pngBytes, { flag: "wx" });
+      await writeFile(telemetryPath, telemetryBytes, { flag: "wx" });
+      await writeFile(badPath, telemetryBytes, { flag: "wx" });
+
+      await visit(cdp, `${FRONTEND_URL}/flights/${flightId}`, signal);
+      await waitForElementTextIncludes(
+        cdp,
+        ".detail-grid",
+        flightEvent,
+        signal,
+        "the attachment flight detail",
+      );
+      await waitForVisible(
+        cdp,
+        ".attachments-section",
+        "flight attachments section",
+        signal,
+      );
+      await waitForElementTextIncludes(
+        cdp,
+        ".attachments-section",
+        "No attachments.",
+        signal,
+        "empty flight attachments state",
+      );
+      const heading = await browserEvaluate(
+        cdp,
+        'document.querySelector(".attachments-section h2")?.innerText.trim() ?? ""',
+      );
+      if (heading !== "Attachments") {
+        throw new Error(
+          `The flight attachments section did not show the Attachments heading: ${JSON.stringify(heading)}.`,
+        );
+      }
+      const uploadControlState = await browserEvaluate(
+        cdp,
+        `(() => {
+          const section = document.querySelector(".attachments-section");
+          const input = section?.querySelector(".attachments-upload input[type=file]");
+          const select = section?.querySelector(".attachments-upload select");
+          return {
+            fileInputVisible: Boolean(input && input.getClientRects().length && !input.hidden),
+            fileLabel: input?.id ? document.querySelector(\`label[for="\${input.id}"]\`)?.innerText.trim() ?? null : null,
+            kinds: select ? [...select.options].map((option) => option.innerText.trim()) : [],
+          };
+        })()`,
+      );
+      if (
+        !uploadControlState.fileInputVisible ||
+        uploadControlState.fileLabel !== "Choose file" ||
+        JSON.stringify(uploadControlState.kinds) !==
+          JSON.stringify(["Photo", "Video", "Telemetry"])
+      ) {
+        throw new Error(
+          `The flight attachment upload controls were incomplete: ${JSON.stringify(uploadControlState)}.`,
+        );
+      }
+
+      await selectOption(
+        cdp,
+        ".attachments-section .attachments-upload select",
+        "Photo",
+        signal,
+        { exact: true },
+      );
+      await setBrowserFile(
+        cdp,
+        ".attachments-section .attachments-upload input[type=file]",
+        badPath,
+      );
+      await waitForBrowser(
+        cdp,
+        `document.querySelector(".attachments-section .attachments-upload input[type=file]")?.files?.[0]?.name === ${JSON.stringify(badFilename)}`,
+        signal,
+        "The browser did not select the invalid photo upload file.",
+      );
+      const failureStart = browser.apiEventSequence;
+      await clickWithBrowserInput(
+        cdp,
+        ".attachments-section .attachments-upload button",
+        signal,
+      );
+      const failureResponse = await waitForApiEvent(
+        browser,
+        (event) =>
+          event.type === "response" &&
+          event.method === "POST" &&
+          event.pathname === attachmentPath &&
+          event.startedAtSequence > failureStart &&
+          event.status === 400,
+        signal,
+        "The invalid flight attachment upload did not return HTTP 400.",
+      );
+      if (failureResponse.status !== 400) {
+        throw new Error(
+          `The invalid flight attachment upload returned HTTP ${failureResponse.status}.`,
+        );
+      }
+      await waitForBrowser(
+        cdp,
+        'Boolean(document.querySelector(".attachments-section .attachments-upload [role=alert]"))',
+        signal,
+        "The rejected flight attachment upload did not show an error alert.",
+      );
+      const failedUploadState = await browserEvaluate(
+        cdp,
+        `(() => {
+          const input = document.querySelector(".attachments-section .attachments-upload input[type=file]");
+          const alert = document.querySelector(".attachments-section .attachments-upload [role=alert]");
+          return {
+            files: [...(input?.files ?? [])].map((file) => file.name),
+            alert: alert?.innerText.trim() ?? "",
+          };
+        })()`,
+      );
+      if (
+        failedUploadState.files.length !== 1 ||
+        failedUploadState.files[0] !== badFilename ||
+        !failedUploadState.alert.includes(
+          "Unsupported media type for photo attachments",
+        )
+      ) {
+        throw new Error(
+          `The rejected flight attachment upload did not keep the selected file and show its error: ${JSON.stringify(failedUploadState)}.`,
+        );
+      }
+      const failureIssue = `400 ${attachmentPath}`;
+      const failureIssueIndex = issues.indexOf(failureIssue);
+      if (failureIssueIndex < 0) {
+        throw new Error(
+          `The expected invalid attachment HTTP 400 was not recorded as a page issue: ${JSON.stringify([...issues])}.`,
+        );
+      }
+      issues.splice(failureIssueIndex, 1);
+
+      await selectOption(
+        cdp,
+        ".attachments-section .attachments-upload select",
+        "Photo",
+        signal,
+        { exact: true },
+      );
+      await setBrowserFile(
+        cdp,
+        ".attachments-section .attachments-upload input[type=file]",
+        photoPath,
+      );
+      await waitForBrowser(
+        cdp,
+        `document.querySelector(".attachments-section .attachments-upload input[type=file]")?.files?.[0]?.name === ${JSON.stringify(photoFilename)}`,
+        signal,
+        "The browser did not select the synthetic PNG photo.",
+      );
+      const photoStart = browser.apiEventSequence;
+      await clickWithBrowserInput(
+        cdp,
+        ".attachments-section .attachments-upload button",
+        signal,
+      );
+      const photoResponse = await waitForApiEvent(
+        browser,
+        (event) =>
+          event.type === "response" &&
+          event.method === "POST" &&
+          event.pathname === attachmentPath &&
+          event.startedAtSequence > photoStart &&
+          event.status === 201 &&
+          event.query?.kind === "PHOTO",
+        signal,
+        "The photo attachment upload did not complete with kind=PHOTO.",
+      );
+      if (photoResponse.status !== 201) {
+        throw new Error(
+          `The photo attachment upload returned HTTP ${photoResponse.status}.`,
+        );
+      }
+      await waitForElementTextIncludes(
+        cdp,
+        ".attachments-section",
+        photoFilename,
+        signal,
+        "uploaded photo attachment row",
+      );
+      await waitForElementTextIncludes(
+        cdp,
+        ".attachments-section",
+        "Attachment uploaded.",
+        signal,
+        "photo upload success status",
+      );
+      const photoAlt = `${photoFilename} photo`;
+      const photoImage = await assertLoadedImage(
+        cdp,
+        signal,
+        `document.querySelector(${JSON.stringify(`.attachments-section img[alt="${photoAlt}"]`)})`,
+        {
+          label: "flight attachment photo thumbnail",
+          alt: photoAlt,
+          minimumRenderedSize: 1,
+        },
+      );
+
+      await selectOption(
+        cdp,
+        ".attachments-section .attachments-upload select",
+        "Telemetry",
+        signal,
+        { exact: true },
+      );
+      await setBrowserFile(
+        cdp,
+        ".attachments-section .attachments-upload input[type=file]",
+        telemetryPath,
+      );
+      await waitForBrowser(
+        cdp,
+        `document.querySelector(".attachments-section .attachments-upload input[type=file]")?.files?.[0]?.name === ${JSON.stringify(telemetryFilename)}`,
+        signal,
+        "The browser did not select the synthetic telemetry file.",
+      );
+      const telemetryStart = browser.apiEventSequence;
+      await clickWithBrowserInput(
+        cdp,
+        ".attachments-section .attachments-upload button",
+        signal,
+      );
+      const telemetryResponse = await waitForApiEvent(
+        browser,
+        (event) =>
+          event.type === "response" &&
+          event.method === "POST" &&
+          event.pathname === attachmentPath &&
+          event.startedAtSequence > telemetryStart &&
+          event.status === 201 &&
+          event.query?.kind === "TELEMETRY",
+        signal,
+        "The telemetry attachment upload did not complete with kind=TELEMETRY.",
+      );
+      if (telemetryResponse.status !== 201) {
+        throw new Error(
+          `The telemetry attachment upload returned HTTP ${telemetryResponse.status}.`,
+        );
+      }
+      await waitForElementTextIncludes(
+        cdp,
+        ".attachments-section",
+        telemetryFilename,
+        signal,
+        "uploaded telemetry attachment row",
+      );
+      const attachmentRows = await browserEvaluate(
+        cdp,
+        '[...document.querySelectorAll(".attachments-section .attachments-row")].map((row) => row.innerText)',
+      );
+      const photoSizeLabel = `${pngBytes.length} B`;
+      const telemetrySizeLabel = `${telemetryBytes.length} B`;
+      if (
+        !attachmentRows.some(
+          (row) =>
+            row.includes("Photo") &&
+            row.includes(photoFilename) &&
+            row.includes(photoSizeLabel),
+        ) ||
+        !attachmentRows.some(
+          (row) =>
+            row.includes("Telemetry") &&
+            row.includes(telemetryFilename) &&
+            row.includes(telemetrySizeLabel),
+        )
+      ) {
+        throw new Error(
+          `The flight attachment metadata was incomplete: ${JSON.stringify({
+            rows: attachmentRows,
+            photoSizeLabel,
+            telemetrySizeLabel,
+          })}.`,
+        );
+      }
+
+      const photoDownloadStart = browser.downloads.length;
+      await clickWithBrowserInput(
+        cdp,
+        `button[aria-label="Download ${photoFilename}"]`,
+        signal,
+      );
+      const photoDownload = await waitForCompletedDownload(
+        browser,
+        photoDownloadStart,
+        signal,
+      );
+      if (
+        photoDownload.begin.suggestedFilename !== photoFilename ||
+        !photoDownload.bytes.equals(pngBytes)
+      ) {
+        throw new Error(
+          `The saved photo attachment download did not preserve the stored filename and exact bytes: ${JSON.stringify({
+            suggestedFilename: photoDownload.begin.suggestedFilename,
+            expectedFilename: photoFilename,
+            savedBytes: photoDownload.bytes.length,
+            expectedBytes: pngBytes.length,
+          })}.`,
+        );
+      }
+      const telemetryDownloadStart = browser.downloads.length;
+      await clickWithBrowserInput(
+        cdp,
+        `button[aria-label="Download ${telemetryFilename}"]`,
+        signal,
+      );
+      const telemetryDownload = await waitForCompletedDownload(
+        browser,
+        telemetryDownloadStart,
+        signal,
+      );
+      if (
+        telemetryDownload.begin.suggestedFilename !== telemetryFilename ||
+        !telemetryDownload.bytes.equals(telemetryBytes)
+      ) {
+        throw new Error(
+          `The saved telemetry attachment download did not preserve the stored filename and exact bytes: ${JSON.stringify({
+            suggestedFilename: telemetryDownload.begin.suggestedFilename,
+            expectedFilename: telemetryFilename,
+            savedBytes: telemetryDownload.bytes.length,
+            expectedBytes: telemetryBytes.length,
+          })}.`,
+        );
+      }
+
+      const deleteButtonSelector = `button[aria-label="Delete attachment ${telemetryFilename}"]`;
+      const cancelStart = browser.apiEventSequence;
+      await clickWithBrowserInput(cdp, deleteButtonSelector, signal);
+      await waitForVisible(
+        cdp,
+        '.attachments-confirm[role="alertdialog"]',
+        "attachment delete confirmation dialog",
+        signal,
+      );
+      await waitForBrowser(
+        cdp,
+        'document.activeElement?.matches(".attachments-confirm .form-actions button.button-secondary") && document.activeElement?.innerText.trim() === "Cancel"',
+        signal,
+        "Opening the attachment delete confirmation did not focus Cancel.",
+      );
+      const dialogState = await browserEvaluate(
+        cdp,
+        `(() => {
+          const dialog = document.querySelector('.attachments-confirm[role="alertdialog"]');
+          if (!dialog) return null;
+          const labelId = dialog.getAttribute("aria-labelledby");
+          return {
+            role: dialog.getAttribute("role"),
+            ariaModal: dialog.getAttribute("aria-modal"),
+            title: labelId ? document.getElementById(labelId)?.innerText.trim() ?? null : null,
+            text: dialog.innerText,
+          };
+        })()`,
+      );
+      if (
+        dialogState?.role !== "alertdialog" ||
+        dialogState?.ariaModal !== "true" ||
+        dialogState?.title !== "Delete attachment?" ||
+        !dialogState?.text.includes(telemetryFilename)
+      ) {
+        throw new Error(
+          `The attachment delete confirmation did not expose the required alertdialog semantics: ${JSON.stringify(dialogState)}.`,
+        );
+      }
+      await clickWithBrowserInput(
+        cdp,
+        ".attachments-confirm .form-actions button.button-secondary",
+        signal,
+      );
+      await waitForBrowser(
+        cdp,
+        '!document.querySelector(".attachments-confirm[role=alertdialog]")',
+        signal,
+        "The attachment delete confirmation did not close after Cancel.",
+      );
+      await waitForBrowser(
+        cdp,
+        `document.activeElement?.getAttribute("aria-label") === ${JSON.stringify(`Delete attachment ${telemetryFilename}`)}`,
+        signal,
+        "Cancel did not restore focus to the attachment delete control.",
+      );
+      const cancelDeleteRequests = apiEvents.filter(
+        (event) =>
+          event.type === "request" &&
+          event.method === "DELETE" &&
+          event.pathname.startsWith(`${attachmentPath}/`) &&
+          event.sequence > cancelStart,
+      );
+      if (cancelDeleteRequests.length !== 0) {
+        throw new Error(
+          `Cancel of the attachment delete confirmation started a DELETE request: ${JSON.stringify(cancelDeleteRequests)}.`,
+        );
+      }
+
+      const confirmStart = browser.apiEventSequence;
+      await clickWithBrowserInput(cdp, deleteButtonSelector, signal);
+      await waitForVisible(
+        cdp,
+        '.attachments-confirm[role="alertdialog"]',
+        "attachment delete confirmation dialog for confirmation",
+        signal,
+      );
+      await clickWithBrowserInput(
+        cdp,
+        ".attachments-confirm .form-actions button.button-danger",
+        signal,
+      );
+      const deleteResponse = await waitForApiEvent(
+        browser,
+        (event) =>
+          event.type === "response" &&
+          event.method === "DELETE" &&
+          event.pathname.startsWith(`${attachmentPath}/`) &&
+          event.startedAtSequence > confirmStart,
+        signal,
+        "The confirmed attachment DELETE request did not complete.",
+      );
+      if (deleteResponse.status !== 204) {
+        throw new Error(
+          `The confirmed attachment delete returned HTTP ${deleteResponse.status}.`,
+        );
+      }
+      const confirmDeleteRequests = apiEvents.filter(
+        (event) =>
+          event.type === "request" &&
+          event.method === "DELETE" &&
+          event.pathname.startsWith(`${attachmentPath}/`) &&
+          event.sequence > confirmStart,
+      );
+      if (confirmDeleteRequests.length !== 1) {
+        throw new Error(
+          `Confirming the attachment delete did not send exactly one DELETE request: ${JSON.stringify(confirmDeleteRequests)}.`,
+        );
+      }
+      await waitForElementTextIncludes(
+        cdp,
+        ".attachments-section",
+        "Attachment deleted.",
+        signal,
+        "attachment delete success status",
+      );
+      await waitForBrowser(
+        cdp,
+        `(() => {
+          const section = document.querySelector(".attachments-section");
+          return Boolean(section)
+            && section.innerText.includes(${JSON.stringify(photoFilename)})
+            && !section.innerText.includes(${JSON.stringify(telemetryFilename)});
+        })()`,
+        signal,
+        "The refreshed flight attachment list did not remove the deleted telemetry attachment.",
+      );
+      await waitForBrowser(
+        cdp,
+        `document.activeElement === document.querySelector(${JSON.stringify('.attachments-section .attachments-upload input[type="file"]')})`,
+        signal,
+        "The successful attachment deletion did not move focus to the file input.",
+      );
+      featureEvidence.push({
+        name: "flight-attachments-admin",
+        flight: { id: flightId, event: flightEvent },
+        uploadFailure: {
+          issue: failureIssue,
+          fileRetained: failedUploadState.files,
+          alert: failedUploadState.alert,
+        },
+        photo: {
+          filename: photoFilename,
+          sizeBytes: pngBytes.length,
+          query: photoResponse.query,
+          thumbnail: photoImage,
+          downloadedSourceBytes: photoDownload.bytes.length,
+          savedFilename: photoDownload.begin.suggestedFilename,
+        },
+        telemetry: {
+          filename: telemetryFilename,
+          sizeBytes: telemetryBytes.length,
+          query: telemetryResponse.query,
+          downloadedSourceBytes: telemetryDownload.bytes.length,
+          savedFilename: telemetryDownload.begin.suggestedFilename,
+        },
+        cancel: {
+          deleteRequests: cancelDeleteRequests.length,
+          focusRestored: true,
+        },
+        confirm: {
+          status: deleteResponse.status,
+          deleteRequests: confirmDeleteRequests.length,
+          focusOnFileInput: true,
+          deletedRowAbsent: true,
+          photoRowPreserved: true,
+        },
+      });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  await scenario("ADMIN", "maintenance-attachments-admin", async () => {
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal);
+    const adminSession = await browserEvaluate(
+      cdp,
+      `(() => {
+        try { return JSON.parse(localStorage.getItem("flightlog.session") ?? "null"); }
+        catch { return null; }
+      })()`,
+    );
+    if (typeof adminSession?.token !== "string" || adminSession.token.length === 0) {
+      throw new Error(
+        "The maintenance attachment scenario lacked its authenticated ADMIN session.",
+      );
+    }
+    const modelsResponse = await authenticatedRequest("/api/models?size=100", {
+      token: adminSession.token,
+    });
+    const maintenanceModel = (modelsResponse.content ?? []).find(
+      (model) => model.name === setup.modelName,
+    );
+    if (!maintenanceModel) {
+      throw new Error(
+        `The maintenance attachment scenario could not resolve the setup model ${setup.modelName}.`,
+      );
+    }
+    const maintenanceModelId = maintenanceModel.id;
+    const maintenanceDate = "2027-04-12";
+    const maintenanceEntry = await authenticatedRequest(
+      `/api/models/${maintenanceModelId}/maintenance`,
+      {
+        method: "POST",
+        token: adminSession.token,
+        body: { date: maintenanceDate, testEntry: true },
+      },
+    );
+    const maintenanceId = maintenanceEntry.id;
+    if (!Number.isInteger(maintenanceId)) {
+      throw new Error(
+        `The maintenance attachment fixture was not created: ${JSON.stringify(maintenanceEntry)}.`,
+      );
+    }
+    const dateLabel = await browserEvaluate(
+      cdp,
+      `new Intl.DateTimeFormat("en", { dateStyle: "medium" }).format(new Date(${JSON.stringify(maintenanceDate)}))`,
+    );
+    const rowExpression = `(() => [...document.querySelectorAll(".maintenance-entry")].find((entry) => entry.innerText.includes(${JSON.stringify(dateLabel)}) && entry.innerText.includes("Test entry")))()`;
+    await visit(cdp, `${FRONTEND_URL}/models/${maintenanceModelId}`, signal);
+    await waitHeading(setup.modelName);
+    await waitForBrowser(
+      cdp,
+      `Boolean(${rowExpression})`,
+      signal,
+      "The synthetic maintenance entry did not appear on the model detail.",
+    );
+    await browserEvaluate(
+      cdp,
+      `(() => {
+        const entry = ${rowExpression};
+        if (!entry) return false;
+        entry.setAttribute("data-browser-check-attachment-entry", "true");
+        return true;
+      })()`,
+    );
+    const entrySelector =
+      '.maintenance-entry[data-browser-check-attachment-entry="true"]';
+    await clickWithBrowserInput(
+      cdp,
+      `${entrySelector} .notes-toggle`,
+      signal,
+    );
+    await waitForVisible(
+      cdp,
+      `${entrySelector} .attachments-section`,
+      "maintenance attachments section",
+      signal,
+    );
+    await waitForBrowser(
+      cdp,
+      `(() => {
+        const section = document.querySelector(${JSON.stringify(`${entrySelector} .attachments-section`)});
+        return Boolean(section) && section.innerText.includes("Attachments");
+      })()`,
+      signal,
+      "The maintenance attachments section did not show its heading.",
+    );
+
+    const directory = await mkdtemp(
+      path.join(os.tmpdir(), "flightlog-attachment-maintenance-"),
+    );
+    const nonce = randomUUID().slice(0, 8);
+    const telemetryFilename = `maintenance-telemetry-${nonce}.txt`;
+    const telemetryPath = path.join(directory, telemetryFilename);
+    const telemetryBytes = Buffer.from(
+      `synthetic maintenance telemetry ${nonce}\n`,
+      "utf8",
+    );
+    const attachmentPath = `/api/maintenance/${maintenanceId}/attachments`;
+    try {
+      await writeFile(telemetryPath, telemetryBytes, { flag: "wx" });
+      await selectOption(
+        cdp,
+        `${entrySelector} .attachments-upload select`,
+        "Telemetry",
+        signal,
+        { exact: true },
+      );
+      await setBrowserFile(
+        cdp,
+        `${entrySelector} .attachments-upload input[type=file]`,
+        telemetryPath,
+      );
+      await waitForBrowser(
+        cdp,
+        `document.querySelector(${JSON.stringify(`${entrySelector} .attachments-upload input[type="file"]`)})?.files?.[0]?.name === ${JSON.stringify(telemetryFilename)}`,
+        signal,
+        "The browser did not select the maintenance telemetry file.",
+      );
+      const uploadStart = browser.apiEventSequence;
+      await clickWithBrowserInput(
+        cdp,
+        `${entrySelector} .attachments-upload button`,
+        signal,
+      );
+      const uploadResponse = await waitForApiEvent(
+        browser,
+        (event) =>
+          event.type === "response" &&
+          event.method === "POST" &&
+          event.pathname === attachmentPath &&
+          event.startedAtSequence > uploadStart &&
+          event.status === 201 &&
+          event.query?.kind === "TELEMETRY",
+        signal,
+        "The maintenance telemetry attachment upload did not complete with kind=TELEMETRY.",
+      );
+      if (uploadResponse.status !== 201) {
+        throw new Error(
+          `The maintenance telemetry attachment upload returned HTTP ${uploadResponse.status}.`,
+        );
+      }
+      await waitForElementTextIncludes(
+        cdp,
+        `${entrySelector} .attachments-section`,
+        telemetryFilename,
+        signal,
+        "uploaded maintenance telemetry attachment row",
+      );
+      const adminRow = await browserEvaluate(
+        cdp,
+        `(() => {
+          const section = document.querySelector(${JSON.stringify(`${entrySelector} .attachments-section`)});
+          return {
+            rows: [...(section?.querySelectorAll(".attachments-row") ?? [])].map((row) => row.innerText),
+          };
+        })()`,
+      );
+      const sizeLabel = `${telemetryBytes.length} B`;
+      if (
+        !adminRow.rows.some(
+          (row) =>
+            row.includes("Telemetry") &&
+            row.includes(telemetryFilename) &&
+            row.includes(sizeLabel),
+        )
+      ) {
+        throw new Error(
+          `The maintenance attachment metadata was incomplete: ${JSON.stringify({
+            rows: adminRow.rows,
+            sizeLabel,
+          })}.`,
+        );
+      }
+
+      await signIn(cdp, FRONTEND_URL, setup.viewer, signal);
+      await visit(cdp, `${FRONTEND_URL}/models/${maintenanceModelId}`, signal);
+      await waitHeading(setup.modelName);
+      await waitForBrowser(
+        cdp,
+        `Boolean(${rowExpression})`,
+        signal,
+        "The viewer model detail did not show the synthetic maintenance entry.",
+      );
+      await browserEvaluate(
+        cdp,
+        `(() => {
+          const entry = ${rowExpression};
+          if (!entry) return false;
+          entry.setAttribute("data-browser-check-attachment-entry", "true");
+          return true;
+        })()`,
+      );
+      await clickWithBrowserInput(
+        cdp,
+        `${entrySelector} .notes-toggle`,
+        signal,
+      );
+      await waitForVisible(
+        cdp,
+        `${entrySelector} .attachments-section`,
+        "viewer maintenance attachments section",
+        signal,
+      );
+      await waitForElementTextIncludes(
+        cdp,
+        `${entrySelector} .attachments-section`,
+        telemetryFilename,
+        signal,
+        "viewer maintenance telemetry attachment row",
+      );
+      const viewerState = await browserEvaluate(
+        cdp,
+        `(() => {
+          const section = document.querySelector(${JSON.stringify(`${entrySelector} .attachments-section`)});
+          if (!section) return null;
+          const buttons = [...section.querySelectorAll("button")];
+          return {
+            rows: [...section.querySelectorAll(".attachments-row")].map((row) => row.innerText),
+            fileInput: Boolean(section.querySelector(".attachments-upload input[type=file]")),
+            kindSelect: Boolean(section.querySelector(".attachments-upload select")),
+            uploadButton: buttons.some((button) => button.innerText.trim() === "Upload attachment"),
+            deleteButtons: buttons.filter((button) =>
+              (button.getAttribute("aria-label") ?? "").startsWith("Delete attachment ")).length,
+            downloadButtons: buttons
+              .map((button) => button.getAttribute("aria-label") ?? "")
+              .filter((label) => label.startsWith("Download ")),
+          };
+        })()`,
+      );
+      if (
+        !viewerState ||
+        viewerState.fileInput ||
+        viewerState.kindSelect ||
+        viewerState.uploadButton ||
+        viewerState.deleteButtons !== 0 ||
+        !viewerState.downloadButtons.includes(`Download ${telemetryFilename}`) ||
+        !viewerState.rows.some(
+          (row) =>
+            row.includes("Telemetry") &&
+            row.includes(telemetryFilename) &&
+            row.includes(sizeLabel),
+        )
+      ) {
+        throw new Error(
+          `The viewer maintenance attachments section exposed manage controls or missed the readable attachment: ${JSON.stringify(viewerState)}.`,
+        );
+      }
+      const viewerDownloadStart = browser.downloads.length;
+      await clickWithBrowserInput(
+        cdp,
+        `${entrySelector} .attachments-section button[aria-label="Download ${telemetryFilename}"]`,
+        signal,
+      );
+      const viewerDownload = await waitForCompletedDownload(
+        browser,
+        viewerDownloadStart,
+        signal,
+      );
+      if (
+        viewerDownload.begin.suggestedFilename !== telemetryFilename ||
+        !viewerDownload.bytes.equals(telemetryBytes)
+      ) {
+        throw new Error(
+          `The viewer maintenance attachment download did not preserve the stored filename and exact bytes: ${JSON.stringify({
+            suggestedFilename: viewerDownload.begin.suggestedFilename,
+            expectedFilename: telemetryFilename,
+            savedBytes: viewerDownload.bytes.length,
+            expectedBytes: telemetryBytes.length,
+          })}.`,
+        );
+      }
+      featureEvidence.push({
+        name: "maintenance-attachments-admin",
+        maintenance: { id: maintenanceId, modelId: maintenanceModelId, date: maintenanceDate, testEntry: true },
+        adminUpload: {
+          status: uploadResponse.status,
+          query: uploadResponse.query,
+          filename: telemetryFilename,
+          sizeBytes: telemetryBytes.length,
+          rows: adminRow.rows,
+        },
+        viewer: {
+          rows: viewerState.rows,
+          uploadControlsAbsent:
+            !viewerState.fileInput && !viewerState.kindSelect && !viewerState.uploadButton,
+          deleteControlsAbsent: viewerState.deleteButtons === 0,
+          downloadButtons: viewerState.downloadButtons,
+          savedFilename: viewerDownload.begin.suggestedFilename,
+          downloadedSourceBytes: viewerDownload.bytes.length,
+        },
+      });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
 

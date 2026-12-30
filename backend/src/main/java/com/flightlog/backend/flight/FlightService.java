@@ -1,6 +1,7 @@
 package com.flightlog.backend.flight;
 
 import com.flightlog.backend.airfield.Airfield;
+import com.flightlog.backend.attachment.AttachmentRepository;
 import com.flightlog.backend.audit.AuditService;
 import com.flightlog.backend.battery.Battery;
 import com.flightlog.backend.battery.BatteryStatus;
@@ -30,12 +31,14 @@ public class FlightService {
     private final FlightRepository flightRepository;
     private final FlightResourceLookup resourceLookup;
     private final FlightWriteSupport writeSupport;
+    private final AttachmentRepository attachmentRepository;
 
     public FlightService(FlightRepository flightRepository, FlightResourceLookup resourceLookup,
-            FlightWriteSupport writeSupport) {
+            FlightWriteSupport writeSupport, AttachmentRepository attachmentRepository) {
         this.flightRepository = flightRepository;
         this.resourceLookup = resourceLookup;
         this.writeSupport = writeSupport;
+        this.attachmentRepository = attachmentRepository;
     }
 
     @Transactional
@@ -111,6 +114,7 @@ public class FlightService {
         Flight flight = findFlight(id);
         writeSupport.requirePilotManager(flight.getPilot().getId());
         writeSupport.recordFlightAudit(id, "FLIGHT_DELETED", "Flight deleted");
+        attachmentRepository.deleteByTargetTypeAndTargetId(EntityType.FLIGHT, id);
         writeSupport.retainHistory(flight);
         flight.getBatteries().clear();
         flightRepository.delete(flight);

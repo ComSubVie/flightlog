@@ -32,6 +32,10 @@ const mocks = vi.hoisted(() => ({
   charge: vi.fn(),
   listComments: vi.fn(),
   listAudit: vi.fn(),
+  attachmentsList: vi.fn(),
+  attachmentsUpload: vi.fn(),
+  attachmentsRemove: vi.fn(),
+  attachmentsContent: vi.fn(),
   getStatistics: vi.fn(),
   route: { meta: { resource: 'models' }, params: { id: '7' }, query: {} },
 }))
@@ -63,6 +67,10 @@ vi.mock('../../services/flightlogApi', () => ({
     statistics: { get: mocks.getStatistics },
     comments: { list: mocks.listComments },
     audit: { list: mocks.listAudit },
+    attachments: {
+      list: mocks.attachmentsList, upload: mocks.attachmentsUpload,
+      remove: mocks.attachmentsRemove, content: mocks.attachmentsContent,
+    },
   },
 }))
 
@@ -191,6 +199,7 @@ beforeEach(() => {
   mocks.charge.mockResolvedValue({ id: 21, batteryId: 12, chargedAt: '2026-01-01T10:00:00Z',
     capacityCharged: 1250, cellVoltages: [3.71, 3.72, 3.73], cellResistances: null, healthScore: 67 })
   mocks.listComments.mockResolvedValue(emptyPage)
+  mocks.attachmentsList.mockReset().mockResolvedValue(emptyPage)
   mocks.listAudit.mockResolvedValue(emptyPage)
   mocks.getStatistics.mockResolvedValue(emptyStatistics())
   mocks.maintenance.mockResolvedValue(emptyPage)

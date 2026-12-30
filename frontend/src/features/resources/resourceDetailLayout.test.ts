@@ -50,6 +50,10 @@ const mocks = vi.hoisted(() => ({
   listComments: vi.fn(),
   addComment: vi.fn(),
   listAudit: vi.fn(),
+  attachmentsList: vi.fn(),
+  attachmentsUpload: vi.fn(),
+  attachmentsRemove: vi.fn(),
+  attachmentsContent: vi.fn(),
   role: 'ADMIN',
   route: { meta: { resource: 'pilots' }, params: { id: '101' }, query: {} },
   push: vi.fn(),
@@ -94,6 +98,10 @@ vi.mock('../../services/flightlogApi', () => ({
     users: { list: mocks.listUsers },
     comments: { list: mocks.listComments, add: mocks.addComment },
     audit: { list: mocks.listAudit },
+    attachments: {
+      list: mocks.attachmentsList, upload: mocks.attachmentsUpload,
+      remove: mocks.attachmentsRemove, content: mocks.attachmentsContent,
+    },
   },
 }))
 
@@ -260,6 +268,7 @@ beforeEach(() => {
   mocks.listUsers.mockReset().mockResolvedValue(pageOf([{ id: 20, username: 'manager', role: 'PILOT' }]))
   mocks.listComments.mockReset().mockResolvedValue(emptyPage)
   mocks.addComment.mockReset()
+  mocks.attachmentsList.mockReset().mockResolvedValue(emptyPage)
   mocks.listAudit.mockReset().mockResolvedValue(emptyPage)
   URL.createObjectURL = vi.fn(() => 'blob:model-image')
   URL.revokeObjectURL = vi.fn()

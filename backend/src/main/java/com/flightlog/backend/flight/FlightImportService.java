@@ -1,5 +1,6 @@
 package com.flightlog.backend.flight;
 
+import com.flightlog.backend.attachment.AttachmentRepository;
 import com.flightlog.backend.audit.AuditService;
 import com.flightlog.backend.common.engagement.EntityType;
 import com.flightlog.backend.common.web.ApiException;
@@ -8,6 +9,7 @@ import com.flightlog.backend.user.UserAccount;
 import java.util.List;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.stereotype.Component;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,16 +21,15 @@ public class FlightImportService {
     private final AccessPolicy access;
     private final AuditService audit;
     private final FlightImportTokenBinding tokenBinding;
-    private final FlightImportHistoryRetainer historyRetainer;
+    private final FlightImportCleanup cleanup;
 
     public FlightImportService(FlightImportPlanner planner, AccessPolicy access, AuditService audit,
-            FlightImportTokenBinding tokenBinding,
-            FlightImportHistoryRetainer historyRetainer) {
+            FlightImportTokenBinding tokenBinding, FlightImportCleanup cleanup) {
         this.planner = planner;
         this.access = access;
         this.audit = audit;
         this.tokenBinding = tokenBinding;
-        this.historyRetainer = historyRetainer;
+        this.cleanup = cleanup;
     }
 
     @Transactional(readOnly = true, isolation = Isolation.SERIALIZABLE)
@@ -61,8 +62,9 @@ public class FlightImportService {
         }
         for (Flight removed : plan.removed()) {
             audit.record(EntityType.FLIGHT, removed.getId(), "FLIGHT_REMOVED", "Flight removed by scoped replacement");
-            historyRetainer.retain(removed);
+            cleanup.retain(removed);
         }
+        cleanup.removeAttachments(plan.removed());
         planner.remove(plan.removed());
         return new FlightImportResponse(counts);
     }
@@ -135,6 +137,30 @@ public class FlightImportService {
             throw new AccessDeniedException("Authentication is required");
         }
         return actor;
+    }
+
+    @Component
+    static final class FlightImportCleanup {
+        private final FlightImportHistoryRetainer historyRetainer;
+        private final AttachmentRepository attachmentRepository;
+
+        FlightImportCleanup(FlightImportHistoryRetainer historyRetainer,
+                AttachmentRepository attachmentRepository) {
+            this.historyRetainer = historyRetainer;
+            this.attachmentRepository = attachmentRepository;
+        }
+
+        void retain(Flight flight) {
+            historyRetainer.retain(flight);
+        }
+
+        void removeAttachments(List<Flight> removed) {
+            if (removed.isEmpty()) {
+                return;
+            }
+            attachmentRepository.deleteByTargetTypeAndTargetIdIn(EntityType.FLIGHT,
+                    removed.stream().map(Flight::getId).toList());
+        }
     }
 
     record FlightData(String key, String pilotKey, String airfieldKey, String modelKey, List<String> batteryKeys,
