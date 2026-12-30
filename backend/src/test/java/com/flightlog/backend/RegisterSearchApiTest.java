@@ -10,7 +10,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.jayway.jsonpath.JsonPath;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -59,6 +58,10 @@ class RegisterSearchApiTest {
             "modelImageUrl", "batteryIds", "takeoffAt", "durationSeconds", "takeoffLandingCount", "event",
             "batteryConnectionMode", "purpose", "weather", "temperatureCelsius", "windSpeedKmh", "windGustKmh",
             "windDirectionDegrees", "energyUsedWh", "fuelUsedMl", "motorRunTimeSeconds");
+    private static final Set<String> PAGE_PROPERTIES = Set.of("content", "page", "size", "totalElements",
+            "totalPages");
+    private static final Set<String> ERROR_PROPERTIES = Set.of("timestamp", "status", "error", "message",
+            "fieldErrors");
 
     @Autowired
     private MockMvc mockMvc;
@@ -72,6 +75,7 @@ class RegisterSearchApiTest {
     private long managedPilotId;
     private long otherPilotId;
     private long thirdPilotId;
+    private long unmatchedPilotId;
     private long publicAirfieldId;
     private long secondPublicAirfieldId;
     private long ownerPrivateAirfieldId;
@@ -101,6 +105,7 @@ class RegisterSearchApiTest {
         managedPilotId = createPilot("Search Alpha Pilot", "Glider enthusiast", "D-SRCH");
         otherPilotId = createPilot("Bravo Search Pilot", "Tow plane search marker", "D-BRAV");
         thirdPilotId = createPilot("Charlie Delta Pilot", "Search hidden airfield owner", "D-CHAR");
+        unmatchedPilotId = createPilot("Echo Foxtrot Pilot", "Local club member", "D-ECHO");
         addManager(adminToken, managedPilotId, pilotAccount.userId());
 
         publicAirfieldId = createAirfield("Search Meadow", "AT101", "PUBLIC", null);
@@ -133,8 +138,11 @@ class RegisterSearchApiTest {
     void registerSearchApiPilotSearchMatchesFieldsBlankSortPagingAndRoles() throws Exception {
         var state = snapshotState();
         List<Long> baseline = listIds(adminToken, "/api/pilots", Map.of());
-        assertEquals(List.of(managedPilotId, otherPilotId, thirdPilotId), baseline,
+        assertEquals(List.of(managedPilotId, otherPilotId, thirdPilotId, unmatchedPilotId), baseline,
                 "pilot baseline order");
+        JsonNode unfilteredPaged = listPage(adminToken, "/api/pilots", Map.of("size", "2"));
+        assertEquals(4, unfilteredPaged.path("totalElements").longValue(), "unfiltered pilot totalElements");
+        assertEquals(2, unfilteredPaged.path("totalPages").intValue(), "unfiltered pilot totalPages");
         for (Map<String, String> blank : List.of(Map.of("search", ""), Map.of("search", "   "),
                 Map.of("search", "\t  "))) {
             assertEquals(baseline, listIds(adminToken, "/api/pilots", blank),
@@ -156,9 +164,19 @@ class RegisterSearchApiTest {
         assertEquals(0, noMatch.path("totalElements").longValue(), "no match totalElements");
         assertEquals(0, noMatch.path("totalPages").intValue(), "no match totalPages");
 
-        List<Long> defaultFiltered = listIds(adminToken, "/api/pilots", Map.of("search", "search"));
-        assertEquals(List.of(managedPilotId, otherPilotId, thirdPilotId), defaultFiltered,
-                "default filtered pilot order keeps baseline order");
+        JsonNode defaultFiltered = listPage(adminToken, "/api/pilots", Map.of("search", "search"));
+        assertEquals(List.of(managedPilotId, otherPilotId, thirdPilotId), ids(defaultFiltered),
+                "default filtered pilot order keeps baseline order and excludes the unmatched pilot");
+        assertEquals(3, defaultFiltered.path("totalElements").longValue(), "filtered pilot totalElements");
+        assertEquals(1, defaultFiltered.path("totalPages").intValue(), "filtered pilot totalPages");
+        JsonNode narrowed = listPage(adminToken, "/api/pilots", Map.of("search", "glider", "size", "2"));
+        assertEquals(List.of(managedPilotId), ids(narrowed), "narrowed pilot search returns managed pilot");
+        assertEquals(1, narrowed.path("totalElements").longValue(), "narrowed pilot totalElements");
+        assertEquals(1, narrowed.path("totalPages").intValue(), "narrowed pilot totalPages");
+        assertTrue(narrowed.path("totalElements").longValue()
+                < unfilteredPaged.path("totalElements").longValue(), "filtered pilot total smaller than unfiltered");
+        assertTrue(narrowed.path("totalPages").intValue()
+                < unfilteredPaged.path("totalPages").intValue(), "filtered pilot pages smaller than unfiltered");
         JsonNode sortedDesc = listPage(adminToken, "/api/pilots",
                 Map.of("search", "search", "sort", "flightCount", "order", "desc", "size", "2"));
         assertEquals(3, sortedDesc.path("totalElements").longValue(), "sorted filtered totalElements");
@@ -189,6 +207,10 @@ class RegisterSearchApiTest {
         JsonNode viewerResult = listPage(viewerToken, "/api/pilots", Map.of("search", "search", "size", "2"));
         assertEquals(adminResult, pilotResult, "PILOT receives the same filtered pilots as ADMIN");
         assertEquals(adminResult, viewerResult, "VIEWER receives the same filtered pilots as ADMIN");
+        JsonNode pilotNarrow = listPage(pilotToken, "/api/pilots", Map.of("search", "glider", "size", "2"));
+        JsonNode viewerNarrow = listPage(viewerToken, "/api/pilots", Map.of("search", "glider", "size", "2"));
+        assertEquals(narrowed, pilotNarrow, "PILOT receives the same narrowed pilots as ADMIN");
+        assertEquals(narrowed, viewerNarrow, "VIEWER receives the same narrowed pilots as ADMIN");
         assertEquals(PILOT_PROPERTIES, fieldNames(adminResult.path("content").get(0)),
                 "filtered pilot response fields");
 
@@ -292,6 +314,7 @@ class RegisterSearchApiTest {
             response.setCharacterEncoding("UTF-8");
             assertEquals(200, response.getStatus(), blank + " response " + response.getContentAsString());
             JsonNode page = tree(response.getContentAsString());
+            assertPageShape(page, blank + " response");
             assertEquals(0, page.path("page").intValue(), blank + " default page");
             assertEquals(20, page.path("size").intValue(), blank + " default size");
         }
@@ -304,6 +327,7 @@ class RegisterSearchApiTest {
             response.setCharacterEncoding("UTF-8");
             assertEquals(400, response.getStatus(), invalid + " response " + response.getContentAsString());
             JsonNode error = tree(response.getContentAsString());
+            assertErrorShape(error, invalid + " response");
             assertEquals(400, error.path("status").intValue(), invalid + " status");
             assertEquals("Request could not be parsed", error.path("message").asText(), invalid + " message");
             assertEquals(0, error.path("fieldErrors").size(), invalid + " empty fieldErrors");
@@ -368,47 +392,70 @@ class RegisterSearchApiTest {
         assertEquals(searchHits, listIds(adminToken, "/api/flights", Map.of("search", "search")),
                 "flight general search keeps default order");
         assertEquals(List.of(firstFlightId, fourthFlightId),
+                listIds(adminToken, "/api/flights", Map.of("search", "dawn")),
+                "narrowing flight search keeps default order");
+        assertEquals(List.of(fourthFlightId),
                 listIds(adminToken, "/api/flights",
-                        Map.of("search", "search", "pilotId", String.valueOf(managedPilotId))),
-                "search combines with pilotId");
-        assertEquals(List.of(secondFlightId),
-                listIds(adminToken, "/api/flights",
-                        Map.of("search", "search", "modelId", String.valueOf(secondModelId))),
-                "search combines with modelId");
-        assertEquals(List.of(firstFlightId, fourthFlightId),
-                listIds(adminToken, "/api/flights",
-                        Map.of("search", "search", "airfieldId", String.valueOf(publicAirfieldId))),
-                "search combines with airfieldId");
-        assertEquals(List.of(secondFlightId),
-                listIds(adminToken, "/api/flights",
-                        Map.of("search", "search", "batteryId", String.valueOf(secondBatteryId))),
-                "search combines with batteryId");
-        assertEquals(List.of(secondFlightId, thirdFlightId),
-                listIds(adminToken, "/api/flights",
-                        Map.of("search", "search", "fromDate", "2025-02-02", "toDate", "2025-02-03")),
-                "search combines with UTC date filters");
+                        Map.of("search", "flight", "pilotId", String.valueOf(managedPilotId))),
+                "search combines with pilotId by AND");
         assertEquals(List.of(firstFlightId),
                 listIds(adminToken, "/api/flights",
-                        Map.of("search", "search", "pilotId", String.valueOf(managedPilotId),
+                        Map.of("search", "sortie", "pilotId", String.valueOf(managedPilotId))),
+                "search excludes a pilotId filter row when the term does not match");
+        assertEquals(List.of(),
+                listIds(adminToken, "/api/flights",
+                        Map.of("search", "sortie", "modelId", String.valueOf(secondModelId))),
+                "search combines with modelId by AND");
+        assertEquals(List.of(fourthFlightId),
+                listIds(adminToken, "/api/flights",
+                        Map.of("search", "flight", "airfieldId", String.valueOf(publicAirfieldId))),
+                "search combines with airfieldId by AND");
+        assertEquals(List.of(),
+                listIds(adminToken, "/api/flights",
+                        Map.of("search", "sortie", "batteryId", String.valueOf(secondBatteryId))),
+                "search combines with batteryId by AND");
+        assertEquals(List.of(thirdFlightId),
+                listIds(adminToken, "/api/flights",
+                        Map.of("search", "windy", "fromDate", "2025-02-02", "toDate", "2025-02-03")),
+                "search combines with UTC date filters and excludes the other range row");
+        assertEquals(List.of(),
+                listIds(adminToken, "/api/flights",
+                        Map.of("search", "second", "fromDate", "2025-02-02", "toDate", "2025-02-03")),
+                "search excludes every row in the UTC date range when the term matches elsewhere");
+        assertEquals(List.of(firstFlightId),
+                listIds(adminToken, "/api/flights",
+                        Map.of("search", "sortie", "pilotId", String.valueOf(managedPilotId),
                                 "modelId", String.valueOf(firstModelId),
                                 "airfieldId", String.valueOf(publicAirfieldId),
                                 "batteryId", String.valueOf(firstBatteryId),
                                 "fromDate", "2025-02-01", "toDate", "2025-02-01")),
                 "search combines with every filter by AND");
+        assertEquals(List.of(),
+                listIds(adminToken, "/api/flights",
+                        Map.of("search", "second", "pilotId", String.valueOf(managedPilotId),
+                                "modelId", String.valueOf(firstModelId),
+                                "airfieldId", String.valueOf(publicAirfieldId),
+                                "batteryId", String.valueOf(firstBatteryId),
+                                "fromDate", "2025-02-01", "toDate", "2025-02-01")),
+                "search excludes the only all-filter row when the term does not match");
 
         JsonNode ascending = listPage(adminToken, "/api/flights",
-                Map.of("search", "search", "sort", "takeoffAt", "order", "asc", "size", "2"));
-        assertEquals(4, ascending.path("totalElements").longValue(), "filtered flight totalElements");
+                Map.of("search", "dawn", "sort", "takeoffAt", "order", "asc", "size", "1"));
+        assertEquals(2, ascending.path("totalElements").longValue(), "filtered flight totalElements");
         assertEquals(2, ascending.path("totalPages").intValue(), "filtered flight totalPages");
-        assertEquals(List.of(firstFlightId, secondFlightId), ids(ascending), "filtered flight asc first page");
+        assertEquals(List.of(firstFlightId), ids(ascending), "filtered flight asc first page");
         JsonNode secondPage = listPage(adminToken, "/api/flights",
-                Map.of("search", "search", "sort", "takeoffAt", "order", "asc", "size", "2", "page", "1"));
-        assertEquals(List.of(thirdFlightId, fourthFlightId), ids(secondPage),
-                "filtered flight asc second page");
+                Map.of("search", "dawn", "sort", "takeoffAt", "order", "asc", "size", "1", "page", "1"));
+        assertEquals(List.of(fourthFlightId), ids(secondPage), "filtered flight asc second page");
         JsonNode descending = listPage(adminToken, "/api/flights",
-                Map.of("search", "search", "sort", "takeoffAt", "order", "desc"));
-        assertEquals(List.of(fourthFlightId, thirdFlightId, secondFlightId, firstFlightId), ids(descending),
-                "filtered flight desc order");
+                Map.of("search", "dawn", "sort", "takeoffAt", "order", "desc"));
+        assertEquals(List.of(fourthFlightId, firstFlightId), ids(descending), "filtered flight desc order");
+        JsonNode threeMatches = listPage(adminToken, "/api/flights",
+                Map.of("search", "flight", "sort", "takeoffAt", "order", "asc", "size", "2"));
+        assertEquals(3, threeMatches.path("totalElements").longValue(), "three-match filtered totalElements");
+        assertEquals(2, threeMatches.path("totalPages").intValue(), "three-match filtered totalPages");
+        assertEquals(List.of(secondFlightId, thirdFlightId), ids(threeMatches),
+                "three-match filtered asc first page");
 
         JsonNode inaccessible = listPage(viewerToken, "/api/flights",
                 Map.of("search", "search", "airfieldId", String.valueOf(hiddenPrivateAirfieldId)));
@@ -422,8 +469,25 @@ class RegisterSearchApiTest {
                 400, "fromDate must not be after toDate");
 
         JsonNode viewerSearch = listPage(viewerToken, "/api/flights", Map.of("search", "search"));
+        JsonNode pilotSearch = listPage(pilotToken, "/api/flights", Map.of("search", "search"));
         JsonNode adminSearch = listPage(adminToken, "/api/flights", Map.of("search", "search"));
-        assertEquals(ids(adminSearch), ids(viewerSearch), "role parity for filtered flights");
+        assertEquals(ids(adminSearch), ids(pilotSearch), "role parity for filtered flights with PILOT");
+        assertEquals(ids(adminSearch), ids(viewerSearch), "role parity for filtered flights with VIEWER");
+        assertEquals(List.of(firstFlightId, fourthFlightId),
+                listIds(adminToken, "/api/flights", Map.of("search", "dawn")),
+                "ADMIN narrowing flight search");
+        assertEquals(List.of(firstFlightId, fourthFlightId),
+                listIds(pilotToken, "/api/flights", Map.of("search", "dawn")),
+                "PILOT narrowing flight search parity");
+        assertEquals(List.of(firstFlightId, fourthFlightId),
+                listIds(viewerToken, "/api/flights", Map.of("search", "dawn")),
+                "VIEWER narrowing flight search parity");
+        assertEquals(List.of(secondFlightId),
+                listIds(pilotToken, "/api/flights", Map.of("search", "weather marker")),
+                "PILOT narrowing weather search parity");
+        assertEquals(List.of(secondFlightId),
+                listIds(viewerToken, "/api/flights", Map.of("search", "weather marker")),
+                "VIEWER narrowing weather search parity");
         assertEquals(4, viewerSearch.path("content").size(), "viewer filtered rows");
         assertEquals(FLIGHT_PROPERTIES, fieldNames(viewerSearch.path("content").get(0)),
                 "filtered flight response fields");
@@ -529,8 +593,9 @@ class RegisterSearchApiTest {
         var response = mockMvc.perform(request).andReturn().getResponse();
         response.setCharacterEncoding("UTF-8");
         assertEquals(expectedStatus, response.getStatus(), "flight filter error response");
-        Map<String, Object> body = JsonPath.read(response.getContentAsString(), "$");
-        assertEquals(expectedMessage, body.get("message"), "flight filter error message");
+        JsonNode error = tree(response.getContentAsString());
+        assertErrorShape(error, "flight filter error response");
+        assertEquals(expectedMessage, error.path("message").asText(), "flight filter error message");
     }
 
     private JsonNode parameter(JsonNode parameters, String name) {
@@ -558,7 +623,9 @@ class RegisterSearchApiTest {
         response.setCharacterEncoding("UTF-8");
         assertEquals(200, response.getStatus(), path + " " + params + " response "
                 + response.getContentAsString());
-        return tree(response.getContentAsString());
+        JsonNode page = tree(response.getContentAsString());
+        assertPageShape(page, path + " " + params);
+        return page;
     }
 
     private List<Long> listIds(String token, String path, Map<String, String> params) throws Exception {
@@ -571,6 +638,27 @@ class RegisterSearchApiTest {
             ids.add(row.path("id").longValue());
         }
         return ids;
+    }
+
+    private void assertPageShape(JsonNode page, String label) {
+        assertTrue(page.isObject(), label + " page object");
+        assertEquals(PAGE_PROPERTIES, fieldNames(page), label + " page properties");
+        assertTrue(page.path("content").isArray(), label + " content array");
+        for (JsonNode row : page.path("content")) {
+            assertTrue(row.isObject(), label + " content row object");
+        }
+        assertTrue(page.path("page").isIntegralNumber(), label + " page integral number");
+        assertTrue(page.path("size").isIntegralNumber(), label + " size integral number");
+        assertTrue(page.path("totalElements").isIntegralNumber(), label + " totalElements integral number");
+        assertTrue(page.path("totalPages").isIntegralNumber(), label + " totalPages integral number");
+    }
+
+    private void assertErrorShape(JsonNode error, String label) {
+        assertTrue(error.isObject(), label + " error object");
+        assertEquals(ERROR_PROPERTIES, fieldNames(error), label + " error properties");
+        assertTrue(error.path("status").isIntegralNumber(), label + " status integral number");
+        assertTrue(error.path("message").isTextual(), label + " message text");
+        assertTrue(error.path("fieldErrors").isObject(), label + " fieldErrors object");
     }
 
     private Set<String> fieldNames(JsonNode node) {
