@@ -35,6 +35,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'airfields/:id', name: 'airfield-detail', component: () => import('../features/resources/ResourceDetailView.vue'), meta: { resource: 'airfields' } },
       { path: 'flights', name: 'flights', component: () => import('../features/resources/ResourceListView.vue'), meta: { resource: 'flights' } },
       { path: 'flights/:id', name: 'flight-detail', component: () => import('../features/resources/ResourceDetailView.vue'), meta: { resource: 'flights' } },
+      { path: 'calendar', name: 'calendar', component: () => import('../features/calendar/CalendarView.vue') },
       { path: 'batteries', name: 'batteries', component: () => import('../features/resources/ResourceListView.vue'), meta: { resource: 'batteries' } },
       { path: 'batteries/:id', name: 'battery-detail', component: () => import('../features/resources/ResourceDetailView.vue'), meta: { resource: 'batteries' } },
       { path: 'statistics', name: 'statistics', component: () => import('../features/statistics/StatisticsView.vue') },

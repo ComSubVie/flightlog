@@ -3,8 +3,9 @@ import type { components, operations, paths } from '../api/schema'
 import type {
   AirfieldListQuery, AirfieldListSort, AttachmentKind, AttachmentResponse, BatteryImportCommitQuery,
   BatteryImportQuery, BatteryListQuery,
-  BatteryListSort, BatteryTransferExportQuery, FlightFilters, FlightListQuery, FlightStatisticsQuery,
-  FlightStatisticsResponse, FlightTransferExportQuery, ModelListQuery, ModelStatisticsResponse,
+  BatteryListSort, BatteryTransferExportQuery, FlightDayListQuery, FlightDayResponse, FlightFilters,
+  FlightListQuery, FlightStatisticsQuery, FlightStatisticsResponse, FlightTransferExportQuery, ModelListQuery,
+  ModelStatisticsResponse,
   PilotListQuery, PilotStatisticsResponse, WeatherSuggestionQuery, WeatherSuggestionResponse,
 } from '../api/types'
 import { flightlogApi } from './flightlogApi'
@@ -139,6 +140,44 @@ describe('flight list query contract', () => {
       '/api/flights?page=0&size=20&order=desc',
     ])
     expect(fetchMock.mock.calls.every((call) => (call[1].method ?? 'GET') === 'GET')).toBe(true)
+  })
+
+  describe('flight-day list query contract', () => {
+    afterEach(() => vi.unstubAllGlobals())
+
+    it('uses the generated flight-day query and response types', () => {
+      expectTypeOf<FlightDayListQuery>()
+        .toEqualTypeOf<NonNullable<paths['/api/flight-days']['get']['parameters']['query']>>()
+      expectTypeOf<FlightDayResponse>().toEqualTypeOf<components['schemas']['FlightDayResponse']>()
+      expectTypeOf<FlightDayListQuery>().toEqualTypeOf<{
+        page?: number; size?: number; pilotId?: number; modelId?: number; airfieldId?: number;
+        batteryId?: number; fromDate?: string; toDate?: string;
+      }>()
+    })
+
+    it('serializes exact query keys and omits blank filters', async () => {
+      const emptyPage = { content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 }
+      const fetchMock = vi.fn().mockImplementation(() =>
+        Promise.resolve(new Response(JSON.stringify(emptyPage), { status: 200 })))
+      vi.stubGlobal('fetch', fetchMock)
+
+      await flightlogApi.flightDays.list()
+      await flightlogApi.flightDays.list({
+        page: 2, size: 50, pilotId: 1, modelId: 2, airfieldId: 3, batteryId: 4,
+        fromDate: '2026-12-01', toDate: '2026-12-31',
+      })
+      await flightlogApi.flightDays.list({
+        pilotId: undefined, fromDate: ' 2026-12-01 ', toDate: '   ', airfieldId: undefined,
+      })
+
+      expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
+        '/api/flight-days?page=0&size=20',
+        '/api/flight-days?page=2&size=50&pilotId=1&modelId=2&airfieldId=3&batteryId=4'
+          + '&fromDate=2026-12-01&toDate=2026-12-31',
+        '/api/flight-days?page=0&size=20&fromDate=2026-12-01',
+      ])
+      expect(fetchMock.mock.calls.every((call) => (call[1].method ?? 'GET') === 'GET')).toBe(true)
+    })
   })
 
   describe('flight export and reference requests', () => {

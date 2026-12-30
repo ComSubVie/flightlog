@@ -22,6 +22,8 @@ import type {
   CommentRequest,
   CommentResponse,
   FlightFilters,
+  FlightDayListQuery,
+  FlightDayResponse,
   FlightListSort,
   FlightReferenceKind,
   FlightReferenceResponse,
@@ -141,6 +143,24 @@ function statisticsQuery(filters: FlightStatisticsQuery): Record<string, string 
   return encoded
 }
 
+const FLIGHT_DAY_FILTER_KEYS = [
+  'pilotId', 'modelId', 'airfieldId', 'batteryId', 'fromDate', 'toDate',
+] as const
+
+function flightDayQuery(filters: FlightDayListQuery = {}): Record<string, string | number | undefined> {
+  const encoded: Record<string, string | number | undefined> = {
+    page: filters.page ?? 0,
+    size: filters.size ?? 20,
+  }
+  for (const key of FLIGHT_DAY_FILTER_KEYS) {
+    const value = filters[key] as string | number | undefined
+    const trimmed = typeof value === 'string' ? value.trim() : value
+    if (trimmed === undefined || trimmed === '') continue
+    encoded[key] = trimmed
+  }
+  return encoded
+}
+
 function flightImportQuery(values: FlightImportQueryValues): string {
   const query = new URLSearchParams({ format: values.format, mode: values.mode })
   if (values.previewToken) query.set('previewToken', values.previewToken)
@@ -252,6 +272,11 @@ export const flightlogApi = {
     create: (data: FlightRequest) => http.post<FlightResponse>('/api/flights', data),
     correct: (id: number, data: FlightRequest) => http.put<FlightResponse>(`/api/flights/${id}`, data),
     delete: (id: number) => http.delete<void>(`/api/flights/${id}`),
+  },
+
+  flightDays: {
+    list: (filters: FlightDayListQuery = {}) =>
+      http.get<PageResponse<FlightDayResponse>>(`/api/flight-days${http.queryString(flightDayQuery(filters))}`),
   },
 
   statistics: {

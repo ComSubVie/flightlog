@@ -107,6 +107,32 @@ describe('AppLayout statistics navigation', () => {
   })
 })
 
+describe('AppLayout calendar navigation', () => {
+  it.each(['ADMIN', 'PILOT', 'VIEWER'] as const)(
+    '%s sees Calendar after Flights and before Batteries while Statistics stays after Batteries', (role) => {
+      mocks.role = role
+      const wrapper = trackedMount()
+      const nav = wrapper.get('nav[aria-label="Main navigation"]')
+      const items = [...nav.element.children].map((child) => (child.textContent ?? '').trim())
+      const flightsIndex = items.indexOf('Flights')
+      const calendarIndex = items.indexOf('Calendar')
+      const batteriesIndex = items.indexOf('Batteries')
+      const statisticsIndex = items.indexOf('Statistics')
+      expect(flightsIndex).toBeGreaterThan(-1)
+      expect(calendarIndex).toBe(flightsIndex + 1)
+      expect(batteriesIndex).toBe(calendarIndex + 1)
+      expect(statisticsIndex).toBe(batteriesIndex + 1)
+      expect(nav.findAll('a').map((link) => link.text().trim())).toContain('Calendar')
+    },
+  )
+
+  it('uses the Calendar page label for the calendar route', () => {
+    mocks.route = { name: 'calendar' }
+    const wrapper = trackedMount()
+    expect(wrapper.get('.breadcrumbs strong').text()).toBe('Calendar')
+  })
+})
+
 describe('AppLayout shared sidebar footer build metadata', () => {
   it('shows the exact release version tag with an accessible label', () => {
     mocks.buildMetadata = { kind: 'version', value: 'v1.4.0' }

@@ -800,6 +800,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/flight-days": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List flying-day summaries grouped by UTC takeoff date and airfield
+         * @description Returns one paginated page of flying-day summaries for the matching flights. Flights group by their UTC takeoff date and each airfield the caller can read; matching flights at airfields the caller cannot read combine into one hidden group per UTC date with null airfield identity. All authenticated roles can read it, and it writes no row or audit entry.
+         */
+        get: operations["listFlightDays"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/data-transfers/backup": {
         parameters: {
             query?: never;
@@ -2186,6 +2206,51 @@ export interface components {
             totalDurationSeconds: number;
             /** @description Always twelve entries for UTC months 1 through 12 in order, with 0 values for months without flights. */
             months: components["schemas"]["FlightStatisticsMonthResponse"][];
+        };
+        FlightDayResponse: {
+            /**
+             * Format: date
+             * @description UTC takeoff date shared by every flight in this flying-day group.
+             */
+            date: string;
+            /**
+             * Format: int64
+             * @description Readable airfield ID for this flying-day group; null only for the combined hidden-airfield group on the same UTC date.
+             */
+            airfieldId: number | null;
+            /** @description Readable airfield name for this flying-day group; null only for the combined hidden-airfield group on the same UTC date. */
+            airfieldName: string | null;
+            /**
+             * Format: int64
+             * @description Number of matching flights in this UTC date and airfield group; each flight counts once regardless of batteries or takeoff/landing count, and the value is never 0 because a day without matching flights has no group.
+             */
+            flightCount: number;
+            /**
+             * Format: int64
+             * @description Sum of durationSeconds in seconds for matching flights in this UTC date and airfield group; each flight counts once regardless of batteries or takeoff/landing count, and the value is never 0 because every group has at least one flight.
+             */
+            totalDurationSeconds: number;
+            /**
+             * Format: date-time
+             * @description Earliest takeoffAt instant in UTC among the matching flights in this UTC date and airfield group; every group has at least one flight.
+             */
+            firstTakeoffAt: string;
+            /**
+             * Format: date-time
+             * @description Latest takeoffAt plus durationSeconds instant in UTC among the matching flights in this UTC date and airfield group; every group has at least one flight.
+             */
+            lastLandingAt: string;
+        };
+        PageResponseFlightDayResponse: {
+            content: components["schemas"]["FlightDayResponse"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            size: number;
+            /** Format: int64 */
+            totalElements: number;
+            /** Format: int32 */
+            totalPages: number;
         };
         AeroclubBaseline: {
             name: string;
@@ -6296,6 +6361,61 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FlightStatisticsResponse"];
+                };
+            };
+            /** @description Invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    listFlightDays: {
+        parameters: {
+            query?: {
+                /** @description Optional pilot ID filter. Missing or blank applies no filter; an unknown numeric ID returns an empty page; non-numeric text returns 400. */
+                pilotId?: number;
+                /** @description Optional model ID filter. Missing or blank applies no filter; an unknown numeric ID returns an empty page; non-numeric text returns 400. */
+                modelId?: number;
+                /** @description Optional airfield ID filter. Missing or blank applies no filter; an unknown ID or an airfield the caller cannot read returns an empty page; non-numeric text returns 400. */
+                airfieldId?: number;
+                /** @description Optional battery ID filter; matches flights that use this battery. Missing or blank applies no filter; an unknown numeric ID returns an empty page; non-numeric text returns 400. */
+                batteryId?: number;
+                /** @description Optional inclusive UTC start date in YYYY-MM-DD format. Missing or blank applies no filter; an invalid date or a fromDate after toDate returns 400. */
+                fromDate?: string;
+                /** @description Optional inclusive UTC end date in YYYY-MM-DD format; takeoffs before 00:00 UTC on the next day are included. Missing or blank applies no filter; an invalid date returns 400. */
+                toDate?: string;
+                /** @description Optional zero-based page number. Missing defaults to 0; negative or non-numeric values return 400. */
+                page?: number;
+                /** @description Optional page size from 1 through 100. Missing defaults to 20; out-of-range or non-numeric values return 400. */
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageResponseFlightDayResponse"];
                 };
             };
             /** @description Invalid input */

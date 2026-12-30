@@ -7,7 +7,8 @@ import { createRequire } from 'node:module'
 import type { components, paths } from './schema'
 import type {
   AirfieldListQuery, AirfieldRequest, AirfieldResponse, BatteryHealthStatus, BatteryHealthSummaryResponse,
-  BatteryHealthTrend, BatteryListQuery, FlightFilters, FlightListQuery, LoginRequest, ModelListQuery, PilotRequest,
+  BatteryHealthTrend, BatteryListQuery, FlightDayListQuery, FlightDayResponse, FlightFilters, FlightListQuery,
+  LoginRequest, ModelListQuery, PilotRequest,
 } from './types'
 
 const requireFromFrontend = createRequire(`${process.cwd()}/package.json`)
@@ -2333,6 +2334,145 @@ describe('generated response contract types', () => {
     }
   })
 
+
+  it('validates the flight-day response schema and tracked declarations', () => {
+    type FlightDay = Schemas['FlightDayResponse']
+    type FlightDayQuery = NonNullable<paths['/api/flight-days']['get']['parameters']['query']>
+    expectTypeOf<FlightDay['date']>().toEqualTypeOf<string>()
+    expectTypeOf<FlightDay['airfieldId']>().toEqualTypeOf<number | null>()
+    expectTypeOf<FlightDay['airfieldName']>().toEqualTypeOf<string | null>()
+    expectTypeOf<FlightDay['flightCount']>().toEqualTypeOf<number>()
+    expectTypeOf<FlightDay['totalDurationSeconds']>().toEqualTypeOf<number>()
+    expectTypeOf<FlightDay['firstTakeoffAt']>().toEqualTypeOf<string>()
+    expectTypeOf<FlightDay['lastLandingAt']>().toEqualTypeOf<string>()
+    expectTypeOf<FlightDayResponse>().toEqualTypeOf<FlightDay>()
+    expectTypeOf<FlightDayListQuery>().toEqualTypeOf<FlightDayQuery>()
+    expectTypeOf<FlightDayQuery>().toEqualTypeOf<{
+      page?: number; size?: number; pilotId?: number; modelId?: number; airfieldId?: number;
+      batteryId?: number; fromDate?: string; toDate?: string;
+    }>()
+
+    const schema = openApi.components.schemas.FlightDayResponse
+    expect(schema).toBeDefined()
+    const properties = (schema.properties ?? {}) as Record<string, Record<string, unknown>>
+    const expectedProperties = [
+      'date', 'airfieldId', 'airfieldName', 'flightCount', 'totalDurationSeconds',
+      'firstTakeoffAt', 'lastLandingAt',
+    ]
+    expect(Object.keys(properties).sort()).toEqual([...expectedProperties].sort())
+    expect([...(schema.required ?? [])].sort()).toEqual([...expectedProperties].sort())
+    expect(properties.date).toEqual({
+      type: 'string',
+      format: 'date',
+      description: 'UTC takeoff date shared by every flight in this flying-day group.',
+    })
+    expect(properties.airfieldId).toEqual({
+      type: ['integer', 'null'],
+      format: 'int64',
+      description: 'Readable airfield ID for this flying-day group; null only for the combined '
+        + 'hidden-airfield group on the same UTC date.',
+    })
+    expect(properties.airfieldName).toEqual({
+      type: ['string', 'null'],
+      description: 'Readable airfield name for this flying-day group; null only for the combined '
+        + 'hidden-airfield group on the same UTC date.',
+    })
+    expect(properties.flightCount).toEqual({
+      type: 'integer',
+      format: 'int64',
+      description: 'Number of matching flights in this UTC date and airfield group; each flight counts once '
+        + 'regardless of batteries or takeoff/landing count, and the value is never 0 because a day without '
+        + 'matching flights has no group.',
+      minimum: 0,
+    })
+    expect(properties.totalDurationSeconds).toEqual({
+      type: 'integer',
+      format: 'int64',
+      description: 'Sum of durationSeconds in seconds for matching flights in this UTC date and airfield group; '
+        + 'each flight counts once regardless of batteries or takeoff/landing count, and the value is never 0 '
+        + 'because every group has at least one flight.',
+      minimum: 0,
+    })
+    expect(properties.firstTakeoffAt).toEqual({
+      type: 'string',
+      format: 'date-time',
+      description: 'Earliest takeoffAt instant in UTC among the matching flights in this UTC date and airfield '
+        + 'group; every group has at least one flight.',
+    })
+    expect(properties.lastLandingAt).toEqual({
+      type: 'string',
+      format: 'date-time',
+      description: 'Latest takeoffAt plus durationSeconds instant in UTC among the matching flights in this UTC '
+        + 'date and airfield group; every group has at least one flight.',
+    })
+    const nullable = Object.entries(properties)
+      .filter(([, property]) => Array.isArray(property.type) && (property.type as string[]).includes('null'))
+      .map(([field]) => field)
+      .sort()
+    expect(nullable).toEqual(['airfieldId', 'airfieldName'])
+
+    const operation = openApi.paths['/api/flight-days'].get
+    expect(operation.operationId).toBe('listFlightDays')
+    expect(operation.summary).toBe('List flying-day summaries grouped by UTC takeoff date and airfield')
+    expect(operation.description).toBe(
+      'Returns one paginated page of flying-day summaries for the matching flights. Flights group by their UTC '
+      + 'takeoff date and each airfield the caller can read; matching flights at airfields the caller cannot read '
+      + 'combine into one hidden group per UTC date with null airfield identity. All authenticated roles can read '
+      + 'it, and it writes no row or audit entry.')
+    expect(operation.parameters.map((parameter) => [parameter.name, parameter.in, parameter.required]))
+      .toEqual([
+        ['pilotId', 'query', false], ['modelId', 'query', false], ['airfieldId', 'query', false],
+        ['batteryId', 'query', false], ['fromDate', 'query', false], ['toDate', 'query', false],
+        ['page', 'query', false], ['size', 'query', false],
+      ])
+    for (const parameter of operation.parameters) {
+      expect(parameter.description, `${parameter.name} description`).toMatch(/\S/u)
+      if (parameter.name.endsWith('Id')) {
+        expect(parameter.schema, parameter.name).toMatchObject({ type: 'integer', format: 'int64' })
+      } else if (parameter.name === 'fromDate' || parameter.name === 'toDate') {
+        expect(parameter.schema, parameter.name).toMatchObject({ type: 'string', format: 'date' })
+      }
+    }
+    expect(operation.parameters.find((parameter) => parameter.name === 'page')?.schema).toMatchObject({
+      type: 'integer', format: 'int32', default: 0, minimum: 0,
+    })
+    expect(operation.parameters.find((parameter) => parameter.name === 'size')?.schema).toMatchObject({
+      type: 'integer', format: 'int32', default: 20, minimum: 1, maximum: 100,
+    })
+    expect(Object.keys(operation.responses).sort()).toEqual(['200', '400', '401'])
+    expect(operation.responses['200'].content?.['application/json'].schema)
+      .toEqual({ $ref: '#/components/schemas/PageResponseFlightDayResponse' })
+    for (const status of ['400', '401']) {
+      expect(operation.responses[status].content?.['application/json'].schema)
+        .toEqual({ $ref: '#/components/schemas/ApiErrorResponse' })
+    }
+    const pageSchema = openApi.components.schemas.PageResponseFlightDayResponse
+    expect(pageSchema).toBeDefined()
+    expect([...(pageSchema.required ?? [])].sort())
+      .toEqual(['content', 'page', 'size', 'totalElements', 'totalPages'])
+
+    const tracked = readFileSync(path.resolve(process.cwd(), 'src/api/schema.d.ts'), 'utf8')
+    expect(tracked).toContain('"/api/flight-days"')
+    expect(tracked).toContain('get: operations["listFlightDays"];')
+    expect(tracked).toContain('FlightDayResponse: {')
+    expect(tracked).toContain('PageResponseFlightDayResponse: {')
+    const declaredTypes = readFileSync(path.resolve(process.cwd(), 'src/api/types.ts'), 'utf8')
+    expect(declaredTypes).toContain('export type FlightDayResponse')
+    expect(declaredTypes).toContain('export type FlightDayListQuery')
+    const temporaryDirectory = mkdtempSync(path.join(os.tmpdir(), 'flightlog-flight-day-schema-repeat-'))
+    try {
+      const output = path.join(temporaryDirectory, 'schema.d.ts')
+      execFileSync(process.execPath, [
+        'node_modules/openapi-typescript/bin/cli.js',
+        '../contracts/openapi.yaml',
+        '--default-non-nullable', 'false',
+        '-o', output,
+      ], { cwd: process.cwd(), stdio: 'pipe' })
+      expect(readFileSync(output, 'utf8')).toBe(tracked)
+    } finally {
+      rmSync(temporaryDirectory, { recursive: true, force: true })
+    }
+  })
 
   it('validates pilot and model statistics schemas and tracked declarations', () => {
     type PilotStats = Schemas['PilotStatisticsResponse']

@@ -234,6 +234,8 @@ class FlightLogApiIntegrationTest {
         assertEquals("Invalid credentials",
                 JsonPath.read(document, "$.paths['/api/auth/login'].post.responses['401'].description"));
 
+        assertOperationResponses(document, "$.paths['/api/flight-days'].get",
+                Set.of("200", "400", "401"));
         assertOperationResponses(document, "$.paths['/api/models/{id}'].get",
                 Set.of("200", "400", "401", "404"));
         assertOperationResponses(document, "$.paths['/api/models'].post",
@@ -860,6 +862,7 @@ class FlightLogApiIntegrationTest {
                 "GET /api/weather/suggestion",
                 "GET /api/flight-statistics",
                 "GET /api/pilots/{id}/statistics", "GET /api/models/{id}/statistics",
+                "GET /api/flight-days",
                 "GET /api/flights", "POST /api/flights", "GET /api/flights/{id}", "PUT /api/flights/{id}",
                 "DELETE /api/flights/{id}",
                 "GET /api/airfields", "POST /api/airfields", "GET /api/airfields/{id}", "PUT /api/airfields/{id}",
@@ -1228,7 +1231,7 @@ class FlightLogApiIntegrationTest {
         Map<String, Map<String, Map<String, Object>>> paths = JsonPath.read(document, "$.paths");
         Set<String> pagedPaths = Set.of("/api/users", "/api/pilots", "/api/models", "/api/airfields",
                 "/api/airfields/{id}/shares",
-                "/api/batteries", "/api/flights", "/api/batteries/{id}/charges",
+                "/api/batteries", "/api/flights", "/api/flight-days", "/api/batteries/{id}/charges",
                 "/api/models/{modelId}/maintenance", "/api/{entityType}/{entityId}/comments",
                 "/api/{entityType}/{entityId}/audit", "/api/{entityType}/{entityId}/attachments",
                 "/api/flight-transfers/references");
