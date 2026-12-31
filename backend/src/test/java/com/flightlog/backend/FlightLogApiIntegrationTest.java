@@ -1003,6 +1003,7 @@ class FlightLogApiIntegrationTest {
                 "GET /api/search",
                 "GET /api/flights", "POST /api/flights", "GET /api/flights/{id}", "PUT /api/flights/{id}",
                 "DELETE /api/flights/{id}", "GET /api/flights/weather-backfill/preview",
+                "GET /api/saved-views", "POST /api/saved-views", "DELETE /api/saved-views/{id}",
                 "POST /api/flights/weather-backfill",
                 "GET /api/airfields", "POST /api/airfields", "GET /api/airfields/{id}", "PUT /api/airfields/{id}",
                 "GET /api/airfields/{id}/shares", "POST /api/airfields/{id}/shares",
@@ -1376,7 +1377,7 @@ class FlightLogApiIntegrationTest {
                 "/api/batteries", "/api/flights", "/api/flight-days", "/api/batteries/{id}/charges",
                 "/api/models/{modelId}/maintenance", "/api/{entityType}/{entityId}/comments",
                 "/api/{entityType}/{entityId}/audit", "/api/{entityType}/{entityId}/attachments",
-                "/api/flight-transfers/references");
+                "/api/flight-transfers/references", "/api/saved-views");
         Set<String> discovered = new java.util.HashSet<>();
         paths.forEach((path, operations) -> operations.forEach((method, operation) -> {
             @SuppressWarnings("unchecked")

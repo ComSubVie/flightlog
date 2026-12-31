@@ -222,6 +222,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/saved-views": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List my saved views
+         * @description Lists only the authenticated caller's private saved views and is read-only. The optional kind filter selects one view type; missing, empty, or whitespace-only kind applies no filter. Results are ordered by kind in enum declaration order, then name case-insensitive ascending, then ID ascending, and pagination metadata describes the matching saved views.
+         */
+        get: operations["listSavedViews"];
+        put?: never;
+        /**
+         * Create a saved view
+         * @description Creates one private saved view for the authenticated caller. The name is trimmed before validation and storage; it must be nonblank and at most 80 characters, duplicate names for the same user and kind are rejected case-insensitively, and filter keys must be allowed for the kind with string values trimmed and blank values omitted. The create writes no audit entry and changes no other rows.
+         */
+        post: operations["createSavedView"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/pilots": {
         parameters: {
             query?: never;
@@ -937,6 +961,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/saved-views/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a saved view
+         * @description Deletes one saved view owned by the authenticated caller and returns bodyless 204. A missing view and a view owned by another user both return 404 without disclosing the owner. The delete writes no audit entry and changes no other rows.
+         */
+        delete: operations["deleteSavedView"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/pilots/{id}/managers/{userId}": {
         parameters: {
             query?: never;
@@ -1513,6 +1557,37 @@ export interface components {
             /** @description Authenticated download URL at /api/{entityType}/{entityId}/attachments/{id} using flights or maintenance as the entity type. */
             contentUrl: string;
         };
+        SavedViewRequest: {
+            /**
+             * @description View type this saved filter set applies to.
+             * @enum {string}
+             */
+            kind: "PILOTS" | "MODELS" | "AIRFIELDS" | "FLIGHTS" | "BATTERIES" | "STATISTICS";
+            /** @description Trimmed saved-view name. */
+            name: string;
+            /** @description Object mapping allowed view-specific filter keys to string values; keys must be supported by the selected kind, values are trimmed and blank values are omitted, and unknown keys or non-string values return 400. */
+            filters: {
+                [key: string]: string;
+            };
+        };
+        SavedViewResponse: {
+            /**
+             * Format: int64
+             * @description Numeric identifier of this saved view.
+             */
+            id: number;
+            /**
+             * @description View type this saved filter set applies to.
+             * @enum {string}
+             */
+            kind: "PILOTS" | "MODELS" | "AIRFIELDS" | "FLIGHTS" | "BATTERIES" | "STATISTICS";
+            /** @description Trimmed saved-view name. */
+            name: string;
+            /** @description Object mapping view-specific filter keys to trimmed nonblank string values; blank values are omitted. */
+            filters: {
+                [key: string]: string;
+            };
+        };
         ManagerAssignmentRequest: {
             /** Format: int64 */
             userId: number;
@@ -1892,6 +1967,17 @@ export interface components {
             label: string;
             /** @description Secondary display context for this result, or an empty string when none applies. */
             context: string;
+        };
+        PageResponseSavedViewResponse: {
+            content: components["schemas"]["SavedViewResponse"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            size: number;
+            /** Format: int64 */
+            totalElements: number;
+            /** Format: int32 */
+            totalPages: number;
         };
         PageResponsePilotResponse: {
             content: components["schemas"]["PilotResponse"][];
@@ -4221,6 +4307,100 @@ export interface operations {
             };
             /** @description Resource not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    listSavedViews: {
+        parameters: {
+            query?: {
+                /** @description Optional saved-view kind filter. Missing, empty, or whitespace-only applies no filter; otherwise the value must be PILOTS, MODELS, AIRFIELDS, FLIGHTS, BATTERIES, or STATISTICS and any other nonblank value returns 400. */
+                kind?: "PILOTS" | "MODELS" | "AIRFIELDS" | "FLIGHTS" | "BATTERIES" | "STATISTICS";
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageResponseSavedViewResponse"];
+                };
+            };
+            /** @description Invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    createSavedView: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavedViewRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedViewResponse"];
+                };
+            };
+            /** @description Invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6917,6 +7097,53 @@ export interface operations {
             };
             /** @description Missing or invalid credentials */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteSavedView: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Saved view not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

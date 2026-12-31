@@ -55,6 +55,9 @@ import type {
   PilotStatisticsResponse,
   RegisterRequest,
   RoleChangeRequest,
+  SavedViewKind,
+  SavedViewRequest,
+  SavedViewResponse,
   SearchResponse,
   UserResponse,
   UserUpdateRequest,
@@ -203,6 +206,17 @@ export const flightlogApi = {
 
   search: {
     query: (q: string) => http.get<SearchResponse>(`/api/search${http.queryString({ q })}`),
+  },
+
+  savedViews: {
+    list: (kind?: SavedViewKind | string, page = 0, size = 20) => {
+      const trimmedKind = typeof kind === 'string' ? kind.trim() : undefined
+      return http.get<PageResponse<SavedViewResponse>>(
+        `/api/saved-views${http.queryString({ kind: trimmedKind || undefined, page, size })}`,
+      )
+    },
+    create: (data: SavedViewRequest) => http.post<SavedViewResponse>('/api/saved-views', data),
+    remove: (id: number) => http.delete<void>(`/api/saved-views/${id}`),
   },
 
   pilots: {

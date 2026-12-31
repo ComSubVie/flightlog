@@ -60,6 +60,8 @@
       </div>
     </form>
 
+    <SavedViewsControl kind="STATISTICS" class="statistics-saved-views" />
+
     <div v-if="referencesError" class="inline-state state-error" role="alert">
       <p>{{ referencesError }}</p>
       <button class="button button-secondary" type="button" @click="loadReferences">Retry</button>
@@ -258,6 +260,7 @@ import type {
 } from '../../api/types'
 import { flightlogApi } from '../../services/flightlogApi'
 import { fetchAllPages } from '../resources/resourcePaging'
+import SavedViewsControl from '../savedViews/SavedViewsControl.vue'
 import FlightTimeline from './FlightTimeline.vue'
 import StatisticsBarChart from './StatisticsBarChart.vue'
 import {

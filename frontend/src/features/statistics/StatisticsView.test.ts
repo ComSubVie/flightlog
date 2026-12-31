@@ -15,6 +15,9 @@ const mocks = vi.hoisted(() => {
     listBatteries: vi.fn(),
     listFlights: vi.fn(),
     createFlight: vi.fn(),
+    listSavedViews: vi.fn(),
+    createSavedView: vi.fn(),
+    removeSavedView: vi.fn(),
     replace,
     router: { replace },
     role: 'ADMIN',
@@ -42,6 +45,9 @@ vi.mock('../../services/flightlogApi', () => ({
     airfields: { list: mocks.listAirfields },
     batteries: { list: mocks.listBatteries },
     flights: { list: mocks.listFlights, create: mocks.createFlight },
+    savedViews: {
+      list: mocks.listSavedViews, create: mocks.createSavedView, remove: mocks.removeSavedView,
+    },
   },
 }))
 
@@ -49,12 +55,14 @@ vi.mock('../../stores/auth', () => ({
   useAuthStore: () => ({
     username: 'synthetic-user',
     role: mocks.role,
+    session: { userId: 1 },
     hasRole: (...roles: string[]) => roles.includes(mocks.role),
   }),
 }))
 
 import AppLayout from '../../layouts/AppLayout.vue'
 import StatisticsView from './StatisticsView.vue'
+import { clearSavedViewsCache } from '../savedViews/savedViews'
 import {
   FLIGHT_STATISTICS_CHART_TITLES,
   FLIGHT_STATISTICS_SECTION_TITLES,
@@ -301,6 +309,10 @@ beforeEach(() => {
   mocks.role = 'ADMIN'
   mocks.route = reactive({ name: 'statistics', query: {} })
   setupReferences()
+  mocks.listSavedViews.mockResolvedValue(pageOf([]))
+  mocks.createSavedView.mockReset()
+  mocks.removeSavedView.mockReset()
+  clearSavedViewsCache()
   mocks.statistics.mockResolvedValue(statisticsFixture())
   mocks.replace.mockImplementation((location: { query?: Record<string, string | string[] | undefined> }) => {
     mocks.route.query = { ...(location.query ?? {}) }
@@ -451,7 +463,9 @@ describe('StatisticsView role parity and content', () => {
     expect(tableRows(monthlyTable)[12]).toEqual(['2025-01', '1', '0.0 h'])
 
     expect(wrapper.findAll('a')).toHaveLength(0)
-    expect(wrapper.findAll('button').map((button) => button.text())).toEqual(['Apply', 'Reset filters'])
+    expect(wrapper.findAll('button').map((button) => button.text())).toEqual([
+      'Apply', 'Reset filters', 'Apply view', 'Delete view', 'Save view',
+    ])
     expect(mocks.listFlights).not.toHaveBeenCalled()
     expect(mocks.createFlight).not.toHaveBeenCalled()
     expect(mocks.statistics).toHaveBeenCalledTimes(1)
@@ -1119,5 +1133,34 @@ describe('StatisticsView chart tooltips', () => {
       expect(tooltipState(figure).hidden).toBe(true)
       expect(figure.find('.chart-focus-ring').exists()).toBe(false)
     }
+  })
+})
+
+describe('StatisticsView saved view control', () => {
+  it('applies a saved statistics view by replacing the route query and loading statistics once', async () => {
+    mocks.listSavedViews.mockResolvedValue(pageOf([{
+      id: 1,
+      kind: 'STATISTICS',
+      name: 'Stats view',
+      filters: { pilotId: '2', fromDate: '2031-01-01' },
+    }]))
+    mocks.route.query = { pilotId: '1', sort: 'ignored' }
+    const wrapper = await mountView()
+    expect(wrapper.find('section[role="group"][aria-label="Saved views"]').exists()).toBe(true)
+    expect(mocks.listSavedViews).toHaveBeenCalledTimes(1)
+    mocks.statistics.mockClear()
+    await wrapper.get('#saved-view-select').setValue('1')
+    const apply = wrapper.findAll('button').find((button) => button.text().trim() === 'Apply view')!
+    await apply.trigger('click')
+    await flushPromises()
+
+    expect(mocks.replace).toHaveBeenLastCalledWith({
+      query: { pilotId: '2', fromDate: '2031-01-01' },
+    })
+    expect(mocks.statistics).toHaveBeenCalledTimes(1)
+    expect(mocks.statistics).toHaveBeenCalledWith({ pilotId: '2', fromDate: '2031-01-01' })
+    expect(mocks.listSavedViews).toHaveBeenCalledTimes(1)
+    expect(mocks.createSavedView).not.toHaveBeenCalled()
+    expect(mocks.removeSavedView).not.toHaveBeenCalled()
   })
 })

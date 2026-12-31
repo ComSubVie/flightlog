@@ -23,6 +23,9 @@ const mocks = vi.hoisted(() => {
     importFlightHistory: vi.fn(),
     backfillPreview: vi.fn(),
     backfill: vi.fn(),
+    listSavedViews: vi.fn(),
+    createSavedView: vi.fn(),
+    removeSavedView: vi.fn(),
     role: 'VIEWER',
     route: { meta: { resource: 'flights' }, query: {} as Record<string, string>, fullPath: '/flights' },
     replace,
@@ -47,6 +50,9 @@ vi.mock('../../services/flightlogApi', () => ({
     models: { list: mocks.listModels, image: mocks.modelImage },
     airfields: { list: mocks.listAirfields },
     batteries: { list: mocks.listBatteries, health: mocks.health },
+    savedViews: {
+      list: mocks.listSavedViews, create: mocks.createSavedView, remove: mocks.removeSavedView,
+    },
     weather: { backfillPreview: mocks.backfillPreview, backfill: mocks.backfill },
     flightTransfers: {
       export: mocks.exportFlights,
@@ -62,6 +68,7 @@ vi.mock('../../stores/auth', () => ({
 }))
 
 import ResourceListView from './ResourceListView.vue'
+import { clearSavedViewsCache } from '../savedViews/savedViews'
 
 const route = reactive(mocks.route)
 const identity = reactive({
@@ -138,6 +145,10 @@ beforeEach(() => {
   })
   mocks.backfillPreview.mockReset()
   mocks.backfill.mockReset()
+  mocks.listSavedViews.mockReset().mockResolvedValue(emptyPage)
+  mocks.createSavedView.mockReset()
+  mocks.removeSavedView.mockReset()
+  clearSavedViewsCache()
 })
 
 describe('battery metadata register', () => {
@@ -3486,5 +3497,125 @@ describe('flight weather backfill register', () => {
     await settle()
     expect(wrapper.find('[role="alertdialog"]').exists()).toBe(false)
     expect(wrapper.find('[role="status"]').exists()).toBe(false)
+  })
+})
+
+describe('saved-view register control', () => {
+  const savedViewKinds = {
+    pilots: 'PILOTS', models: 'MODELS', airfields: 'AIRFIELDS', flights: 'FLIGHTS', batteries: 'BATTERIES',
+  } as const
+
+  it('shows the saved-view control for every supported register and maps its kind', async () => {
+    mocks.role = 'ADMIN'
+    for (const [resource, kind] of Object.entries(savedViewKinds)) {
+      route.meta.resource = resource
+      route.query = {}
+      route.fullPath = `/${resource}`
+      mocks.listSavedViews.mockClear()
+      const wrapper = trackedMount()
+      await flushPromises()
+      const control = wrapper.get('section[role="group"][aria-label="Saved views"]')
+      expect(control.find('#saved-view-select').exists()).toBe(true)
+      expect(control.find('#saved-view-name').exists()).toBe(true)
+      expect(control.findAll('button').map((item) => item.text().trim()))
+        .toEqual(['Apply view', 'Delete view', 'Save view'])
+      expect(mocks.listSavedViews.mock.calls[0]).toEqual([kind, 0])
+      wrapper.unmount()
+      mounted.splice(mounted.indexOf(wrapper), 1)
+    }
+  })
+
+  it('hides the control in the battery Health view and the airfield Map view while keeping the map overview', async () => {
+    mocks.role = 'ADMIN'
+    route.meta.resource = 'batteries'
+    route.fullPath = '/batteries'
+    const batteryWrapper = trackedMount()
+    await flushPromises()
+    expect(batteryWrapper.find('[aria-label="Saved views"]').exists()).toBe(true)
+    const health = batteryWrapper.findAll('button').find((item) => item.text().trim() === 'Health')!
+    await health.trigger('click')
+    await flushPromises()
+    expect(batteryWrapper.find('[aria-label="Saved views"]').exists()).toBe(false)
+    batteryWrapper.unmount()
+    mounted.splice(mounted.indexOf(batteryWrapper), 1)
+
+    route.meta.resource = 'airfields'
+    route.fullPath = '/airfields'
+    route.query = {}
+    const airfieldWrapper = trackedMount()
+    await flushPromises()
+    expect(airfieldWrapper.find('[aria-label="Saved views"]').exists()).toBe(true)
+    const map = airfieldWrapper.findAll('button').find((item) => item.text().trim() === 'Map')!
+    await map.trigger('click')
+    await flushPromises()
+    expect(airfieldWrapper.find('.airfield-overview').exists()).toBe(true)
+    expect(airfieldWrapper.find('form[role="search"][aria-label="Search airfields"]').exists()).toBe(false)
+    expect(airfieldWrapper.find('[aria-label="Saved views"]').exists()).toBe(false)
+    const list = airfieldWrapper.findAll('button').find((item) => item.text().trim() === 'List')!
+    await list.trigger('click')
+    await flushPromises()
+    expect(airfieldWrapper.find('[aria-label="Saved views"]').exists()).toBe(true)
+  })
+
+  it('applies a saved register view by replacing the route query and loading the saved filters once at page zero', async () => {
+    mocks.role = 'ADMIN'
+    mocks.listSavedViews.mockResolvedValue({
+      ...emptyPage,
+      content: [{
+        id: 1, kind: 'PILOTS', name: 'Saved search',
+        filters: { search: 'Alpha', sort: 'flightCount', order: 'desc' },
+      }],
+      totalElements: 1,
+      totalPages: 1,
+    })
+    mocks.listPilots.mockResolvedValue({ ...emptyPage, totalElements: 0, totalPages: 0 })
+    const KeyedLayout = defineComponent({
+      components: { RouterView },
+      template: '<RouterView v-slot="{ Component, route }"><component :is="Component" :key="route.fullPath" /></RouterView>',
+    })
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/pilots', name: 'pilots', component: ResourceListView, meta: { resource: 'pilots' } },
+        { path: '/pilots/:id', name: 'pilot-detail', component: { template: '<div />' }, meta: { resource: 'pilots' } },
+      ],
+    })
+    await router.push('/pilots?page=2&search=Old&unrelated=1')
+    await router.isReady()
+    identity.role = 'ADMIN'
+    const wrapper = mount(KeyedLayout, {
+      global: {
+        plugins: [router],
+        stubs: {
+          RouterLink: { template: '<a><slot /></a>' },
+          ResourceEditor: { props: ['open'], template: '<div class="resource-editor-stub" />' },
+        },
+      },
+    })
+    mounted.push(wrapper)
+    await flushPromises()
+    expect(mocks.listPilots).toHaveBeenCalledTimes(1)
+    expect(mocks.listSavedViews).toHaveBeenCalledTimes(1)
+    mocks.listPilots.mockClear()
+
+    await wrapper.get('#saved-view-select').setValue('1')
+    const apply = wrapper.findAll('button').find((item) => item.text().trim() === 'Apply view')!
+    await apply.trigger('click')
+    for (let index = 0; index < 6; index += 1) {
+      await flushPromises()
+      await nextTick()
+    }
+
+    expect(router.currentRoute.value.query).toEqual({
+      search: 'Alpha', sort: 'flightCount', order: 'desc',
+    })
+    expect(router.currentRoute.value.query.page).toBeUndefined()
+    expect(router.currentRoute.value.query.unrelated).toBeUndefined()
+    expect(mocks.listPilots).toHaveBeenCalledTimes(1)
+    expect(mocks.listPilots).toHaveBeenCalledWith(0, 20, {
+      search: 'Alpha', sort: 'flightCount', order: 'desc',
+    })
+    expect(mocks.listSavedViews).toHaveBeenCalledTimes(1)
+    expect((wrapper.get('#saved-view-select').element as HTMLSelectElement).value).toBe('1')
   })
 })

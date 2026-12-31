@@ -104,7 +104,16 @@ button {
 .status-chip.status-danger { color: #b34f3c; background: #fce9e3; border-color: #f2d2c8; }
 .status-chip.status-neutral { color: #65726a; background: #edf0ec; border-color: #dfe4dc; }
 .table-shell { overflow: hidden; background: #fff; border: 1px solid #dfe4dc; border-radius: 5px; }
-.table-toolbar { display: flex; min-height: 58px; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; border-bottom: 1px solid #e8ebe6; }
+.table-toolbar { display: flex; min-height: 58px; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; border-bottom: 1px solid #e8ebe6; }
+.saved-views { display: flex; min-width: 0; flex: 1 1 100%; flex-direction: column; gap: 8px; }
+.saved-views-row { display: flex; min-width: 0; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.saved-views-field { display: flex; min-width: 0; flex: 1 1 170px; flex-direction: column; gap: 5px; }
+.saved-views-label { white-space: nowrap; }
+.saved-views-select, .saved-views-input { box-sizing: border-box; width: 100%; min-width: 0; }
+.saved-views-action { flex: 0 0 auto; }
+.saved-views-loading, .saved-views-load-error, .saved-views-alert, .saved-views-status { margin: 0; }
+.saved-views-load-error { flex-wrap: wrap; align-items: center; }
+.statistics-saved-views { margin: -8px 0 18px; }
 .table-toolbar-title { color: #405046; font-family: 'DM Mono', monospace; font-size: 10px; }
 .table-toolbar-note { color: #98a49a; font-size: 11px; }
 .data-table { width: 100%; border-collapse: collapse; text-align: left; }

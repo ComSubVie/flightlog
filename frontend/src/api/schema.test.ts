@@ -8,7 +8,8 @@ import type { components, paths } from './schema'
 import type {
   AirfieldListQuery, AirfieldRequest, AirfieldResponse, BatteryHealthStatus, BatteryHealthSummaryResponse,
   BatteryHealthTrend, BatteryListQuery, FlightDayListQuery, FlightDayResponse, FlightFilters, FlightListQuery,
-  LoginRequest, ModelListQuery, PilotRequest,
+  LoginRequest, ModelListQuery, PilotRequest, SavedViewKind, SavedViewListQuery, SavedViewRequest,
+  SavedViewResponse,
 } from './types'
 
 const requireFromFrontend = createRequire(`${process.cwd()}/package.json`)
@@ -3460,4 +3461,161 @@ describe('generated response contract types', () => {
     }
   })
 
+})
+
+
+describe('saved views generated contract types', () => {
+  it('documents saved-view operations, query, request, response types, and exact schema property sets', () => {
+    const listOperation = openApi.paths['/api/saved-views'].get
+    expect(listOperation?.operationId).toBe('listSavedViews')
+    expect(listOperation?.tags).toEqual(['Saved views'])
+    expect(listOperation?.summary).toBe('List my saved views')
+    expect(listOperation?.description).toMatch(/private saved views/u)
+    expect(listOperation?.description).toMatch(/kind/u)
+    expect(listOperation?.description).toMatch(/ordered/u)
+    expect(listOperation?.description).toMatch(/read-only/u)
+    expect(listOperation?.parameters.map((parameter) => [parameter.name, parameter.in, parameter.required]))
+      .toEqual([['kind', 'query', false], ['page', 'query', false], ['size', 'query', false]])
+    const kindParameter = listOperation?.parameters[0]
+    expect(kindParameter?.schema).toEqual({
+      type: 'string', enum: ['PILOTS', 'MODELS', 'AIRFIELDS', 'FLIGHTS', 'BATTERIES', 'STATISTICS'],
+    })
+    expect(listOperation?.parameters[1]?.schema).toMatchObject({
+      type: 'integer', format: 'int32', minimum: 0, default: 0,
+    })
+    expect(listOperation?.parameters[2]?.schema).toMatchObject({
+      type: 'integer', format: 'int32', minimum: 1, maximum: 100, default: 20,
+    })
+    expect(Object.keys(listOperation?.responses ?? {}).sort()).toEqual(['200', '400', '401'])
+    expect(listOperation?.responses['200']?.content?.['application/json']?.schema)
+      .toEqual({ $ref: '#/components/schemas/PageResponseSavedViewResponse' })
+    for (const status of ['400', '401']) {
+      expect(listOperation?.responses[status]?.content?.['application/json']?.schema, status)
+        .toEqual({ $ref: '#/components/schemas/ApiErrorResponse' })
+    }
+    expect(listOperation?.responses['403']).toBeUndefined()
+    expect(listOperation?.responses['404']).toBeUndefined()
+    expect(listOperation?.responses['409']).toBeUndefined()
+
+    const createOperation = openApi.paths['/api/saved-views'].post
+    expect(createOperation?.operationId).toBe('createSavedView')
+    expect(createOperation?.tags).toEqual(['Saved views'])
+    expect(createOperation?.summary).toBe('Create a saved view')
+    expect(createOperation?.description).toMatch(/private saved view/u)
+    expect(createOperation?.description).toMatch(/no audit entry/u)
+    expect(createOperation?.requestBody?.content?.['application/json']?.schema)
+      .toEqual({ $ref: '#/components/schemas/SavedViewRequest' })
+    expect(Object.keys(createOperation?.responses ?? {}).sort()).toEqual(['201', '400', '401', '409'])
+    expect(createOperation?.responses['201']?.content?.['application/json']?.schema)
+      .toEqual({ $ref: '#/components/schemas/SavedViewResponse' })
+    for (const status of ['400', '401', '409']) {
+      expect(createOperation?.responses[status]?.content?.['application/json']?.schema, status)
+        .toEqual({ $ref: '#/components/schemas/ApiErrorResponse' })
+    }
+    expect(createOperation?.responses['403']).toBeUndefined()
+    expect(createOperation?.responses['404']).toBeUndefined()
+
+    const deleteOperation = openApi.paths['/api/saved-views/{id}'].delete
+    expect(deleteOperation?.operationId).toBe('deleteSavedView')
+    expect(deleteOperation?.tags).toEqual(['Saved views'])
+    expect(deleteOperation?.summary).toBe('Delete a saved view')
+    expect(deleteOperation?.description).toMatch(/private|owned by the authenticated caller/u)
+    expect(deleteOperation?.description).toMatch(/no audit entry/u)
+    expect(Object.keys(deleteOperation?.responses ?? {}).sort()).toEqual(['204', '400', '401', '404'])
+    expect(deleteOperation?.responses['204']?.content).toBeUndefined()
+    for (const status of ['400', '401', '404']) {
+      expect(deleteOperation?.responses[status]?.content?.['application/json']?.schema, status)
+        .toEqual({ $ref: '#/components/schemas/ApiErrorResponse' })
+    }
+    expect(deleteOperation?.responses['403']).toBeUndefined()
+    expect(deleteOperation?.responses['409']).toBeUndefined()
+
+    const responseSchema = openApi.components.schemas.SavedViewResponse
+    expect(Object.keys(responseSchema.properties ?? {}).sort()).toEqual(['filters', 'id', 'kind', 'name'])
+    expect([...(responseSchema.required ?? [])].sort()).toEqual(['filters', 'id', 'kind', 'name'])
+    const responseProperties = responseSchema.properties as Record<string, Record<string, unknown>>
+    expect(responseProperties.id).toEqual({
+      type: 'integer', format: 'int64', description: 'Numeric identifier of this saved view.',
+    })
+    expect(responseProperties.kind).toEqual({
+      type: 'string', enum: ['PILOTS', 'MODELS', 'AIRFIELDS', 'FLIGHTS', 'BATTERIES', 'STATISTICS'],
+      description: 'View type this saved filter set applies to.',
+    })
+    expect(responseProperties.name).toEqual({ type: 'string', description: 'Trimmed saved-view name.' })
+    expect(responseProperties.filters).toEqual({
+      type: 'object', additionalProperties: { type: 'string' },
+      description: 'Object mapping view-specific filter keys to trimmed nonblank string values; blank values are omitted.',
+    })
+
+    const requestSchema = openApi.components.schemas.SavedViewRequest
+    expect(Object.keys(requestSchema.properties ?? {}).sort()).toEqual(['filters', 'kind', 'name'])
+    expect([...(requestSchema.required ?? [])].sort()).toEqual(['filters', 'kind', 'name'])
+    const requestProperties = requestSchema.properties as Record<string, Record<string, unknown>>
+    expect(requestProperties.kind).toEqual({
+      type: 'string', enum: ['PILOTS', 'MODELS', 'AIRFIELDS', 'FLIGHTS', 'BATTERIES', 'STATISTICS'],
+      description: 'View type this saved filter set applies to.',
+    })
+    expect(requestProperties.name).toEqual({
+      type: 'string', minLength: 1, maxLength: 80, description: 'Trimmed saved-view name.',
+    })
+    expect(requestProperties.filters).toEqual({
+      type: 'object', additionalProperties: { type: 'string' },
+      description: 'Object mapping allowed view-specific filter keys to string values; keys must be supported by the selected kind, values are trimmed and blank values are omitted, and unknown keys or non-string values return 400.',
+    })
+
+    const pagedSchema = openApi.components.schemas.PageResponseSavedViewResponse
+    expect(Object.keys(pagedSchema.properties ?? {}).sort())
+      .toEqual(['content', 'page', 'size', 'totalElements', 'totalPages'])
+    expect([...(pagedSchema.required ?? [])].sort())
+      .toEqual(['content', 'page', 'size', 'totalElements', 'totalPages'])
+
+    expectTypeOf<SavedViewKind>()
+      .toEqualTypeOf<'PILOTS' | 'MODELS' | 'AIRFIELDS' | 'FLIGHTS' | 'BATTERIES' | 'STATISTICS'>()
+    expectTypeOf<SavedViewListQuery>()
+      .toEqualTypeOf<NonNullable<paths['/api/saved-views']['get']['parameters']['query']>>()
+    expectTypeOf<SavedViewListQuery>().toEqualTypeOf<{
+      kind?: 'PILOTS' | 'MODELS' | 'AIRFIELDS' | 'FLIGHTS' | 'BATTERIES' | 'STATISTICS'; page?: number; size?: number;
+    }>()
+    expectTypeOf<SavedViewRequest>().toEqualTypeOf<components['schemas']['SavedViewRequest']>()
+    expectTypeOf<SavedViewRequest>().toEqualTypeOf<{
+      kind: 'PILOTS' | 'MODELS' | 'AIRFIELDS' | 'FLIGHTS' | 'BATTERIES' | 'STATISTICS';
+      name: string; filters: { [key: string]: string };
+    }>()
+    expectTypeOf<SavedViewResponse>().toEqualTypeOf<components['schemas']['SavedViewResponse']>()
+    expectTypeOf<SavedViewResponse>().toEqualTypeOf<{
+      id: number;
+      kind: 'PILOTS' | 'MODELS' | 'AIRFIELDS' | 'FLIGHTS' | 'BATTERIES' | 'STATISTICS';
+      name: string; filters: { [key: string]: string };
+    }>()
+    expectTypeOf<keyof paths['/api/saved-views/{id}']['delete']['responses']>()
+      .toEqualTypeOf<204 | 400 | 401 | 404>()
+
+    const tracked = readFileSync(path.resolve(process.cwd(), 'src/api/schema.d.ts'), 'utf8')
+    expect(tracked).toContain('SavedViewRequest: {')
+    expect(tracked).toContain('SavedViewResponse: {')
+    expect(tracked).toContain('PageResponseSavedViewResponse: {')
+    expect(tracked).toContain('listSavedViews: {')
+    expect(tracked).toContain('createSavedView: {')
+    expect(tracked).toContain('deleteSavedView: {')
+    expect(tracked).toContain('"/api/saved-views"')
+    expect(tracked).toContain('"/api/saved-views/{id}"')
+    const declaredTypes = readFileSync(path.resolve(process.cwd(), 'src/api/types.ts'), 'utf8')
+    expect(declaredTypes).toContain('export type SavedViewKind')
+    expect(declaredTypes).toContain('export type SavedViewListQuery')
+    expect(declaredTypes).toContain('export type SavedViewRequest')
+    expect(declaredTypes).toContain('export type SavedViewResponse')
+    const temporaryDirectory = mkdtempSync(path.join(os.tmpdir(), 'flightlog-saved-view-schema-repeat-'))
+    try {
+      const output = path.join(temporaryDirectory, 'schema.d.ts')
+      execFileSync(process.execPath, [
+        'node_modules/openapi-typescript/bin/cli.js',
+        '../contracts/openapi.yaml',
+        '--default-non-nullable', 'false',
+        '-o', output,
+      ], { cwd: process.cwd(), stdio: 'pipe' })
+      expect(readFileSync(output, 'utf8')).toBe(tracked)
+    } finally {
+      rmSync(temporaryDirectory, { recursive: true, force: true })
+    }
+  })
 })

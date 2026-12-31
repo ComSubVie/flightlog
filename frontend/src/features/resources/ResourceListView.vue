@@ -172,6 +172,8 @@
           </div>
         </div>
         <span v-if="showToolbarNote" class="table-toolbar-note">Sorted by most recently added</span>
+        <SavedViewsControl v-if="!batteryHealthMode && !(kind === 'airfields' && airfieldMapView)"
+          :kind="savedViewKind" />
       </div>
 
       <AsyncState :busy="busy" :error="error" :empty="rows.length === 0" :empty-title="emptyTitle"
@@ -282,6 +284,8 @@ import { flightlogApi } from '../../services/flightlogApi'
 import { useAuthStore } from '../../stores/auth'
 import AirfieldMap from './AirfieldMap.vue'
 import BatteryHealthView from '../batteries/BatteryHealthView.vue'
+import SavedViewsControl from '../savedViews/SavedViewsControl.vue'
+import { savedViewKindForResource } from '../savedViews/savedViews'
 import { isMapLatitude, type MapPoint } from './airfieldMapGeometry'
 import ResourceEditor from './ResourceEditor.vue'
 import { detailRouteNames, resourceLabels, type ResourceKind } from './resourceTypes'
@@ -407,6 +411,7 @@ const router = useRouter()
 const auth = useAuthStore()
 const isAdmin = computed(() => auth.hasRole('ADMIN'))
 const kind = computed(() => (route.meta.resource ?? 'pilots') as ResourceKind)
+const savedViewKind = computed(() => savedViewKindForResource(kind.value))
 const {
   previewPending: backfillPreviewPending, applyPending: backfillApplyPending, dialogOpen: backfillDialogOpen,
   candidateCount: backfillCandidateCount, message: backfillMessage, alertMessage: backfillAlertMessage,
