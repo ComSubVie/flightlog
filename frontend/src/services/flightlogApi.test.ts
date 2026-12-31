@@ -1040,6 +1040,8 @@ describe('weather suggestion client', () => {
       available: true, stationName: 'Station One', observedAt: '2026-01-02T10:10:00+00:00',
       temperatureCelsius: 12.3, windSpeedKmh: 4.1, windGustKmh: null, windDirectionDegrees: 0,
       airPressureHpa: 1013.3, humidityPercent: 55.6, sunDurationSeconds: 124,
+      weatherCategory: 'CLOUDY', weatherCategoryStationName: 'Synop Station',
+      weatherCategoryObservedAt: '2026-01-02T10:00:00+00:00',
     }
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(response), { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
@@ -1066,6 +1068,9 @@ describe('weather suggestion client', () => {
     expect(suggestion.airPressureHpa).toBe(1013.3)
     expect(suggestion.humidityPercent).toBe(55.6)
     expect(suggestion.sunDurationSeconds).toBe(124)
+    expect(suggestion.weatherCategory).toBe('CLOUDY')
+    expect(suggestion.weatherCategoryStationName).toBe('Synop Station')
+    expect(suggestion.weatherCategoryObservedAt).toBe('2026-01-02T10:00:00+00:00')
   })
 })
 

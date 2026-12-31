@@ -695,7 +695,7 @@ export interface paths {
         };
         /**
          * Suggest flight weather from a nearby station
-         * @description Returns a weather, wind, air pressure, humidity, and sun duration suggestion for a read-only airfield. The backend selects the nearest active GeoSphere Austria klima-v2-10min station within 50 km of the airfield coordinates and reads the closest 10-minute observation at the takeoff time. `ADMIN`, `PILOT`, and `VIEWER` callers may read it when they can read the airfield. A provider failure, missing station, missing usable parameters, or malformed provider response returns `200` with `available` false and every other property null. The user may overwrite every suggested value before saving.
+         * @description Returns a weather, wind, air pressure, humidity, sun duration, and weather category suggestion for a read-only airfield. The backend selects the nearest active GeoSphere Austria klima-v2-10min station within 50 km of the airfield coordinates and reads the closest 10-minute observation at the takeoff time, and selects the nearest active GeoSphere Austria SYNOP station within 50 km of the airfield coordinates and reads the closest hourly observation at the takeoff time to derive a weather category. `ADMIN`, `PILOT`, and `VIEWER` callers may read it when they can read the airfield. Provider failures, missing stations, missing usable parameters, or malformed provider responses leave the affected values null; when no numeric value or category is available, `available` is false and every other property null. The user may overwrite every suggested value before saving.
          */
         get: operations["getWeatherSuggestion"];
         put?: never;
@@ -1245,6 +1245,11 @@ export interface components {
              * @description Optional sun duration in whole seconds from 0 through 600 inclusive, as a JSON integer; numeric strings, booleans, and fractional numbers are rejected. Omission or null records no sun duration; a correction replaces the stored value and omission or null clears it.
              */
             sunDurationSeconds?: number | null;
+            /**
+             * @description Optional weather category: SUNNY, CLOUDY, VERY_CLOUDY, or FOG. Omission or null records no weather category; a correction replaces the stored value and omission or null clears it.
+             * @enum {string|null}
+             */
+            weatherCategory?: "SUNNY" | "CLOUDY" | "VERY_CLOUDY" | "FOG" | null;
             /** @description Optional energy used in watt-hours, strictly greater than 0 with no maximum, stored as an exact decimal JSON number; numeric strings and other non-number values are rejected. Omission or null records no energy used; a correction replaces the stored value and omission or null clears it. */
             energyUsedWh?: number | null;
             /** @description Optional fuel used in millilitres, strictly greater than 0 with no maximum, stored as an exact decimal JSON number; numeric strings and other non-number values are rejected. Omission or null records no fuel used; a correction replaces the stored value and omission or null clears it. */
@@ -1305,6 +1310,11 @@ export interface components {
              * @description Optional sun duration in whole seconds from 0 through 600 inclusive, as a JSON integer; numeric strings, booleans, and fractional numbers are rejected. Omission or null records no sun duration; a correction replaces the stored value and omission or null clears it.
              */
             sunDurationSeconds: number | null;
+            /**
+             * @description Optional weather category: SUNNY, CLOUDY, VERY_CLOUDY, or FOG. Omission or null records no weather category; a correction replaces the stored value and omission or null clears it.
+             * @enum {string|null}
+             */
+            weatherCategory: "SUNNY" | "CLOUDY" | "VERY_CLOUDY" | "FOG" | null;
             /** @description Optional energy used in watt-hours, strictly greater than 0 with no maximum, stored as an exact decimal JSON number; numeric strings and other non-number values are rejected. Omission or null records no energy used; a correction replaces the stored value and omission or null clears it. */
             energyUsedWh: number | null;
             /** @description Optional fuel used in millilitres, strictly greater than 0 with no maximum, stored as an exact decimal JSON number; numeric strings and other non-number values are rejected. Omission or null records no fuel used; a correction replaces the stored value and omission or null clears it. */
@@ -1805,7 +1815,7 @@ export interface components {
             totalPages: number;
         };
         WeatherSuggestionResponse: {
-            /** @description True when a nearby active station provided usable weather values; false when no suggestion is available, in which case every other property is null. */
+            /** @description True when at least one nearby active station provided a usable weather measurement or weather category; false when no suggestion is available, in which case every other property is null. */
             available: boolean;
             /** @description Name of the selected active klima-v2-10min station, or null when no numeric weather measurement is available. */
             stationName: string | null;
@@ -1834,6 +1844,18 @@ export interface components {
              * @description Sunshine duration in whole seconds rounded half up, or null when the provider has no value or no suggestion is available.
              */
             sunDurationSeconds: number | null;
+            /**
+             * @description Derived weather category from the nearest active SYNOP station: FOG when ww is 40 through 49, or when ww is missing and decoded VV visibility is below 1000 metres; otherwise SUNNY for 0 through 2 cloud eighths, CLOUDY for 3 through 6, and VERY_CLOUDY for 7 through 8; null when no category is available.
+             * @enum {string|null}
+             */
+            weatherCategory: "SUNNY" | "CLOUDY" | "VERY_CLOUDY" | "FOG" | null;
+            /** @description Name of the selected active SYNOP station that supplied weatherCategory, or null when weatherCategory is null. */
+            weatherCategoryStationName: string | null;
+            /**
+             * Format: date-time
+             * @description SYNOP observation timestamp that supplied weatherCategory, or null when weatherCategory is null.
+             */
+            weatherCategoryObservedAt: string | null;
         };
         PageResponseUserResponse: {
             content: components["schemas"]["UserResponse"][];
@@ -2586,6 +2608,11 @@ export interface components {
              * @description Optional sun duration in whole seconds from 0 through 600 inclusive, as a JSON integer; numeric strings, booleans, and fractional numbers are rejected. Omission or null records no sun duration; a correction replaces the stored value and omission or null clears it.
              */
             sunDurationSeconds: number | null;
+            /**
+             * @description Optional weather category: SUNNY, CLOUDY, VERY_CLOUDY, or FOG. Omission or null records no weather category; a correction replaces the stored value and omission or null clears it.
+             * @enum {string|null}
+             */
+            weatherCategory: "SUNNY" | "CLOUDY" | "VERY_CLOUDY" | "FOG" | null;
             /** @description Optional energy used in watt-hours, strictly greater than 0 with no maximum, stored as an exact decimal JSON number; numeric strings and other non-number values are rejected. Omission or null records no energy used; a correction replaces the stored value and omission or null clears it. */
             energyUsedWh: number | null;
             /** @description Optional fuel used in millilitres, strictly greater than 0 with no maximum, stored as an exact decimal JSON number; numeric strings and other non-number values are rejected. Omission or null records no fuel used; a correction replaces the stored value and omission or null clears it. */

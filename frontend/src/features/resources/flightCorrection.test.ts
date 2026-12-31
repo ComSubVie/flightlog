@@ -186,7 +186,7 @@ describe('flight correction detail view', () => {
   })
 
   it('submits only editable flight fields, refreshes authoritative flight/audit, preserves register query, and focuses the trigger', async () => {
-    let authoritativeFlight = { ...originalFlight }
+    let authoritativeFlight: Record<string, unknown> = { ...originalFlight }
     const correctedTakeoffInput = '2026-03-04T11:15'
     const correctedTakeoffAt = new Date(correctedTakeoffInput).toISOString()
     mocks.correctFlight.mockImplementation(async (_id: number, request: Record<string, unknown>) => {
@@ -196,7 +196,7 @@ describe('flight correction detail view', () => {
         takeoffLandingCount: 6, batteryConnectionMode: null,
         purpose: null, weather: null, temperatureCelsius: null, windSpeedKmh: null, windGustKmh: null,
         windDirectionDegrees: null, airPressureHpa: null, humidityPercent: null, sunDurationSeconds: null,
-        energyUsedWh: null, fuelUsedMl: null, motorRunTimeSeconds: null,
+        weatherCategory: 'CLOUDY', energyUsedWh: null, fuelUsedMl: null, motorRunTimeSeconds: null,
       })
 
       authoritativeFlight = {
@@ -205,6 +205,7 @@ describe('flight correction detail view', () => {
         durationSeconds: request.durationSeconds as number,
         takeoffLandingCount: request.takeoffLandingCount as number,
         event: request.event as string,
+        weatherCategory: request.weatherCategory as 'CLOUDY',
       }
       return authoritativeFlight
     })
@@ -220,6 +221,17 @@ describe('flight correction detail view', () => {
     await wrapper.get('#edit-flight-duration').setValue('420')
     await wrapper.get('#edit-flight-takeoff-landing-count').setValue('6')
     await wrapper.get('#edit-flight-event').setValue('Corrected event')
+    const categorySelect = wrapper.get('#edit-flight-weather-category')
+    expect(categorySelect.findAll('option').map((option) => [
+      option.text(), (option.element as HTMLOptionElement).value,
+    ])).toEqual([
+      ['Not recorded', ''],
+      ['Sunny', 'SUNNY'],
+      ['Cloudy', 'CLOUDY'],
+      ['Very cloudy', 'VERY_CLOUDY'],
+      ['Fog', 'FOG'],
+    ])
+    await categorySelect.setValue('CLOUDY')
     await wrapper.get('[role="dialog"] form').trigger('submit')
     await flushPromises()
 
@@ -229,7 +241,7 @@ describe('flight correction detail view', () => {
     expect(mocks.getFlight).toHaveBeenCalledTimes(2)
     expect(authoritativeFlight).toMatchObject({
       id: originalFlight.id, takeoffAt: correctedTakeoffAt, durationSeconds: 420, event: 'Corrected event',
-      takeoffLandingCount: 6,
+      takeoffLandingCount: 6, weatherCategory: 'CLOUDY',
     })
     expect(wrapper.text()).toContain('7m 00s')
     expect(wrapper.text()).toContain('Corrected event')

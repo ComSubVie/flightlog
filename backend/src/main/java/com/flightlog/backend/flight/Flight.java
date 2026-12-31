@@ -87,6 +87,9 @@ public class Flight extends BaseEntity {
 
     private Integer sunDurationSeconds;
 
+    @Column(length = 16)
+    private String weatherCategory;
+
     @Column(columnDefinition = "text")
     private String energyUsedWh;
 
@@ -177,6 +180,10 @@ public class Flight extends BaseEntity {
         return sunDurationSeconds;
     }
 
+    public String getWeatherCategory() {
+        return weatherCategory;
+    }
+
     public String getEnergyUsedWh() {
         return energyUsedWh;
     }
@@ -213,6 +220,7 @@ public class Flight extends BaseEntity {
         this.airPressureHpa = values.airPressureHpaText();
         this.humidityPercent = values.humidityPercentText();
         this.sunDurationSeconds = values.sunDurationSeconds();
+        this.weatherCategory = values.weatherCategoryName();
         this.energyUsedWh = values.energyUsedWhText();
         this.fuelUsedMl = values.fuelUsedMlText();
         this.motorRunTimeSeconds = values.motorRunTimeSeconds();

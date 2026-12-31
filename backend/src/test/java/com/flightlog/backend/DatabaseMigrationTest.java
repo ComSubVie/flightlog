@@ -46,7 +46,7 @@ class DatabaseMigrationTest {
             Flyway flyway = context.getBean(Flyway.class);
             assertEquals(0, flyway.info().pending().length);
             assertEquals(flyway.info().all().length, flyway.info().applied().length);
-            assertEquals("12", flyway.info().current().getVersion().getVersion());
+            assertEquals("13", flyway.info().current().getVersion().getVersion());
             assertEquals("validate", context.getEnvironment().getProperty("spring.jpa.hibernate.ddl-auto"));
             JdbcTemplate jdbc = context.getBean(JdbcTemplate.class);
             assertEquals(1, jdbc.queryForObject(
@@ -111,7 +111,7 @@ class DatabaseMigrationTest {
         assertEquals("Synthetic flight", before.get("EVENT"));
         assertEquals(6L, ((Number) before.get("FLIGHT_ID")).longValue());
         assertEquals(4L, ((Number) before.get("BATTERY_ID")).longValue());
-        assertEquals(11, migrations(dataSource, null).migrate().migrationsExecuted);
+        assertEquals(12, migrations(dataSource, null).migrate().migrationsExecuted);
         assertEquals(before, representativeState(jdbc));
         assertEquals(java.util.Set.of("ID", "VERSION", "TRANSFER_KEY", "TARGET_TYPE", "TARGET_ID", "KIND",
                 "FILENAME", "CONTENT_TYPE", "SIZE_BYTES", "CONTENT"),
@@ -167,7 +167,8 @@ class DatabaseMigrationTest {
         }
         for (String column : java.util.List.of("purpose", "weather", "temperature_celsius", "wind_speed_kmh",
                 "wind_gust_kmh", "wind_direction_degrees", "air_pressure_hpa", "humidity_percent",
-                "sun_duration_seconds", "energy_used_wh", "fuel_used_ml", "motor_run_time_seconds")) {
+                "sun_duration_seconds", "weather_category", "energy_used_wh", "fuel_used_ml",
+                "motor_run_time_seconds")) {
             assertEquals("YES", jdbc.queryForObject(
                     "select is_nullable from information_schema.columns where table_name = 'FLIGHTS'"
                             + " and column_name = ?", String.class, column.toUpperCase(java.util.Locale.ROOT)),
@@ -211,7 +212,7 @@ class DatabaseMigrationTest {
         assertNull(jdbc.queryForObject(
                 "select aeroclub_baseline_latitude from airfields where id = 5", Double.class));
         assertEquals("pending", jdbc.queryForObject("select review_marker from flights where id = 6", String.class));
-        assertEquals(12, jdbc.queryForObject(
+        assertEquals(13, jdbc.queryForObject(
                 "select count(*) from \"flyway_schema_history\" where \"version\" is not null and \"success\" = true",
                 Integer.class));
         assertEquals(0L, jdbc.queryForObject("select count(*) from pilot_images", Long.class));
@@ -266,7 +267,7 @@ class DatabaseMigrationTest {
                 + " values (1, 0, 'legacy-normal', 'legacy-normal', 'synthetic-hash', 'PILOT', 0)");
         jdbc.update("insert into users (id, version, transfer_key, username, password_hash, role, session_epoch)"
                 + " values (2, 0, 'legacy-email', 'legacy@example.org', 'synthetic-hash', 'ADMIN', 0)");
-        assertEquals(11, migrations(dataSource, null).migrate().migrationsExecuted);
+        assertEquals(12, migrations(dataSource, null).migrate().migrationsExecuted);
         assertEquals("legacy-normal", jdbc.queryForObject(
                 "select name from users where username = 'legacy-normal'", String.class));
         assertNull(jdbc.queryForObject("select email from users where username = 'legacy-normal'", String.class));

@@ -4,7 +4,7 @@ Nested-dialog regressions should compare the complete populated parent draft, no
 
 ## What Happened
 
-In FlightLog Bug-T10 run `Bug-T10-20261130-1543`, Evaluator pass 2 found that the nested map-picker checks compared only the parent name and coordinates, so loss of other staged fields could pass. Implementor pass 3 snapshots the populated public fields and compares the complete draft across picker Escape, Cancel, Close, and Apply in `frontend/tools/browser-check.mjs:8104-8109,8247-8280`; Evaluator pass 3 independently verified preservation of non-coordinate values, both applied coordinates, focus, and mutation absence.
+In FlightLog Bug-T10 run `Bug-T10-20261130-1543`, Evaluator pass 2 found that the nested map-picker checks compared only the parent name and coordinates, so loss of other staged fields could pass. Implementor pass 3 snapshots the populated public fields and compares the complete draft across picker Escape, Cancel, Close, and Apply in `frontend/tools/browser-check.mjs:8105-8110, 8248-8281`; Evaluator pass 3 independently verified preservation of non-coordinate values, both applied coordinates, focus, and mutation absence.
 
 ## Takeaway
 

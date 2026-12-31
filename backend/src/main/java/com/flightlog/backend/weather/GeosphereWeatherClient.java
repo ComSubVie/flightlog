@@ -304,7 +304,7 @@ public class GeosphereWeatherClient {
             return WeatherSuggestionResponse.unavailable();
         }
         return new WeatherSuggestionResponse(true, stationName, observedAt, temperature, windSpeed, windGust,
-                windDirection, airPressure, humidity, sunDuration);
+                windDirection, airPressure, humidity, sunDuration, null, null, null);
     }
 
     private static boolean hasUsableParameter(Object... values) {

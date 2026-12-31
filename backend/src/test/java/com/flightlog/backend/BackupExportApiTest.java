@@ -31,6 +31,7 @@ import com.flightlog.backend.flight.Flight;
 import com.flightlog.backend.flight.FlightContext;
 import com.flightlog.backend.flight.FlightPurpose;
 import com.flightlog.backend.flight.FlightRepository;
+import com.flightlog.backend.flight.WeatherCategory;
 import com.flightlog.backend.maintenance.MaintenanceEntry;
 import com.flightlog.backend.maintenance.MaintenanceRepository;
 import com.flightlog.backend.model.AircraftModel;
@@ -344,7 +345,8 @@ class BackupExportApiTest {
                 BatteryConnectionMode.SERIES);
         historyFlight.setFlightContext(new FlightContext.Values(FlightPurpose.COMPETITION, "Light crosswind",
                 new BigDecimal("12.50"), new BigDecimal("15.25"), new BigDecimal("22.75"), 180,
-                new BigDecimal("1013.20"), new BigDecimal("55.50"), 124, new BigDecimal("123.4500"),
+                new BigDecimal("1013.20"), new BigDecimal("55.50"), 124, WeatherCategory.CLOUDY,
+                new BigDecimal("123.4500"),
                 new BigDecimal("12.50"), 45));
         historyFlight = flightRepository.saveAndFlush(historyFlight);
 
@@ -572,6 +574,7 @@ class BackupExportApiTest {
         assertJsonDecimal(new BigDecimal("1013.20"), historicFlight.path("airPressureHpa"));
         assertJsonDecimal(new BigDecimal("55.50"), historicFlight.path("humidityPercent"));
         assertEquals(124, historicFlight.path("sunDurationSeconds").intValue());
+        assertEquals("CLOUDY", historicFlight.path("weatherCategory").asText());
         assertJsonDecimal(new BigDecimal("123.4500"), historicFlight.path("energyUsedWh"));
         assertJsonDecimal(new BigDecimal("12.50"), historicFlight.path("fuelUsedMl"));
         assertEquals(45, historicFlight.path("motorRunTimeSeconds").intValue());
@@ -583,8 +586,8 @@ class BackupExportApiTest {
         JsonNode flightWithoutContext = find(backup.path("flights"), "key", "flight-bulk-001");
         assertTrue(flightWithoutContext.path("batteryConnectionMode").isNull());
         for (String field : List.of("purpose", "weather", "temperatureCelsius", "windSpeedKmh", "windGustKmh",
-                "windDirectionDegrees", "airPressureHpa", "humidityPercent", "sunDurationSeconds", "energyUsedWh",
-                "fuelUsedMl", "motorRunTimeSeconds")) {
+                "windDirectionDegrees", "airPressureHpa", "humidityPercent", "sunDurationSeconds",
+                "weatherCategory", "energyUsedWh", "fuelUsedMl", "motorRunTimeSeconds")) {
             assertTrue(flightWithoutContext.has(field), "Unset flight context must be present: " + field);
             assertTrue(flightWithoutContext.path(field).isNull(), "Unset flight context must be explicit null: "
                     + field);
@@ -1058,8 +1061,8 @@ class BackupExportApiTest {
                         "key", "pilotKey", "airfieldKey", "modelKey", "batteryKeys", "takeoffAt",
                         "durationSeconds", "takeoffLandingCount", "event", "batteryConnectionMode", "purpose",
                         "weather", "temperatureCelsius", "windSpeedKmh", "windGustKmh", "windDirectionDegrees",
-                        "airPressureHpa", "humidityPercent", "sunDurationSeconds", "energyUsedWh", "fuelUsedMl",
-                        "motorRunTimeSeconds"));
+                        "airPressureHpa", "humidityPercent", "sunDurationSeconds", "weatherCategory",
+                        "energyUsedWh", "fuelUsedMl", "motorRunTimeSeconds"));
                 assertTextFields(record, "key", "pilotKey", "airfieldKey", "modelKey", "takeoffAt");
                 assertStringArray(record, "batteryKeys");
                 assertInteger(record, "durationSeconds");
@@ -1076,6 +1079,7 @@ class BackupExportApiTest {
                 assertNumberOrNull(record, "airPressureHpa");
                 assertNumberOrNull(record, "humidityPercent");
                 assertIntegerOrNull(record, "sunDurationSeconds");
+                assertTextOrNull(record, "weatherCategory");
                 assertNumberOrNull(record, "energyUsedWh");
                 assertNumberOrNull(record, "fuelUsedMl");
                 assertIntegerOrNull(record, "motorRunTimeSeconds");

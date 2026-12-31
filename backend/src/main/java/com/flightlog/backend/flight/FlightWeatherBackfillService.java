@@ -100,8 +100,10 @@ public class FlightWeatherBackfillService {
                     decimal(flight.getTemperatureCelsius()), decimal(flight.getWindSpeedKmh()),
                     decimal(flight.getWindGustKmh()), flight.getWindDirectionDegrees(),
                     decimal(flight.getAirPressureHpa()), decimal(flight.getHumidityPercent()),
-                    flight.getSunDurationSeconds(), decimal(flight.getEnergyUsedWh()),
-                    decimal(flight.getFuelUsedMl()), flight.getMotorRunTimeSeconds());
+                    flight.getSunDurationSeconds(),
+                    FlightContext.weatherCategoryFromStored(flight.getWeatherCategory()),
+                    decimal(flight.getEnergyUsedWh()), decimal(flight.getFuelUsedMl()),
+                    flight.getMotorRunTimeSeconds());
         }
 
         private static FlightContext.Values merge(FlightContext.Values current,
@@ -114,7 +116,8 @@ public class FlightWeatherBackfillService {
                     fill(current.airPressureHpa(), suggestion.airPressureHpa()),
                     fill(current.humidityPercent(), suggestion.humidityPercent()),
                     fill(current.sunDurationSeconds(), suggestion.sunDurationSeconds()),
-                    current.energyUsedWh(), current.fuelUsedMl(), current.motorRunTimeSeconds());
+                    current.weatherCategory(), current.energyUsedWh(), current.fuelUsedMl(),
+                    current.motorRunTimeSeconds());
         }
 
         private static <T> T fill(T current, T suggested) {

@@ -4,7 +4,7 @@ Visible geometry does not establish that a disabled dependent control is reachab
 
 ## What Happened
 
-In FlightLog Bug-T10 run `Bug-T10-20261130-1543`, Evaluator pass 2 found that the flight connection-mode control was measured while disabled because its battery prerequisites were absent. Implementor pass 3 added two uniquely selected synthetic batteries and assertions for enabledness and browser keyboard reachability in `frontend/tools/browser-check.mjs:7739-7741,7799-7802`; Evaluator pass 3 independently verified the dependent-control journey and its rendered geometry.
+In FlightLog Bug-T10 run `Bug-T10-20261130-1543`, Evaluator pass 2 found that the flight connection-mode control was measured while disabled because its battery prerequisites were absent. Implementor pass 3 added two uniquely selected synthetic batteries and assertions for enabledness and browser keyboard reachability in `frontend/tools/browser-check.mjs:7740-7742, 7800-7803`; Evaluator pass 3 independently verified the dependent-control journey and its rendered geometry.
 
 ## Takeaway
 

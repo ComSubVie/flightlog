@@ -157,8 +157,8 @@ type BatteryImportResponse = Schemas['BatteryImportResponse']
 type FlightRequest = Schemas['FlightRequest']
 type FlightResponse = Schemas['FlightResponse']
 type FlightContextField = 'purpose' | 'weather' | 'temperatureCelsius' | 'windSpeedKmh' | 'windGustKmh'
-  | 'windDirectionDegrees' | 'airPressureHpa' | 'humidityPercent' | 'sunDurationSeconds' | 'energyUsedWh'
-  | 'fuelUsedMl' | 'motorRunTimeSeconds'
+  | 'windDirectionDegrees' | 'airPressureHpa' | 'humidityPercent' | 'sunDurationSeconds'
+  | 'weatherCategory' | 'energyUsedWh' | 'fuelUsedMl' | 'motorRunTimeSeconds'
 type FlightImportPreviewResponse = Schemas['FlightImportPreviewResponse']
 type FlightImportScope = Schemas['FlightImportScope']
 type SearchResponseSchema = Schemas['SearchResponse']
@@ -317,11 +317,11 @@ describe('generated response contract types', () => {
       takeoffLandingCount: 1, event: null,
       purpose: null, weather: null, temperatureCelsius: null, windSpeedKmh: null, windGustKmh: null,
       windDirectionDegrees: null, airPressureHpa: null, humidityPercent: null, sunDurationSeconds: null,
-      energyUsedWh: null, fuelUsedMl: null, motorRunTimeSeconds: null,
+      weatherCategory: null, energyUsedWh: null, fuelUsedMl: null, motorRunTimeSeconds: null,
     }
     for (const field of ['batteryConnectionMode', 'purpose', 'weather', 'temperatureCelsius', 'windSpeedKmh',
       'windGustKmh', 'windDirectionDegrees', 'airPressureHpa', 'humidityPercent', 'sunDurationSeconds',
-      'energyUsedWh', 'fuelUsedMl', 'motorRunTimeSeconds']) {
+      'weatherCategory', 'energyUsedWh', 'fuelUsedMl', 'motorRunTimeSeconds']) {
       expect(openApi.components.schemas.FlightRecord.required).toContain(field)
     }
     for (const mode of ['SERIES', 'PARALLEL', null]) {
@@ -1054,6 +1054,8 @@ describe('generated response contract types', () => {
     expectTypeOf<FlightRequest['airPressureHpa']>().toEqualTypeOf<number | null | undefined>()
     expectTypeOf<FlightRequest['humidityPercent']>().toEqualTypeOf<number | null | undefined>()
     expectTypeOf<FlightRequest['sunDurationSeconds']>().toEqualTypeOf<number | null | undefined>()
+    expectTypeOf<FlightRequest['weatherCategory']>()
+      .toEqualTypeOf<'SUNNY' | 'CLOUDY' | 'VERY_CLOUDY' | 'FOG' | null | undefined>()
     expectTypeOf<FlightRequest['energyUsedWh']>().toEqualTypeOf<number | null | undefined>()
     expectTypeOf<FlightRequest['fuelUsedMl']>().toEqualTypeOf<number | null | undefined>()
     expectTypeOf<FlightRequest['motorRunTimeSeconds']>().toEqualTypeOf<number | null | undefined>()
@@ -1067,6 +1069,8 @@ describe('generated response contract types', () => {
     expectTypeOf<FlightResponse['airPressureHpa']>().toEqualTypeOf<number | null>()
     expectTypeOf<FlightResponse['humidityPercent']>().toEqualTypeOf<number | null>()
     expectTypeOf<FlightResponse['sunDurationSeconds']>().toEqualTypeOf<number | null>()
+    expectTypeOf<FlightResponse['weatherCategory']>()
+      .toEqualTypeOf<'SUNNY' | 'CLOUDY' | 'VERY_CLOUDY' | 'FOG' | null>()
     expectTypeOf<FlightResponse['energyUsedWh']>().toEqualTypeOf<number | null>()
     expectTypeOf<FlightResponse['fuelUsedMl']>().toEqualTypeOf<number | null>()
     expectTypeOf<FlightResponse['motorRunTimeSeconds']>().toEqualTypeOf<number | null>()
@@ -1099,19 +1103,20 @@ describe('generated response contract types', () => {
       'airPressureHpa', 'airfieldId', 'batteryConnectionMode', 'batteryIds', 'durationSeconds', 'energyUsedWh',
       'event', 'fuelUsedMl', 'humidityPercent', 'modelId', 'motorRunTimeSeconds', 'pilotId', 'purpose',
       'sunDurationSeconds', 'takeoffAt', 'takeoffLandingCount', 'temperatureCelsius', 'weather',
-      'windDirectionDegrees', 'windGustKmh', 'windSpeedKmh',
+      'weatherCategory', 'windDirectionDegrees', 'windGustKmh', 'windSpeedKmh',
     ])
     expect(new Set(flightResponseSchema.required)).toEqual(new Set([
       'id', 'pilotId', 'airfieldId', 'modelId', 'modelImageUrl', 'batteryIds', 'takeoffAt',
       'durationSeconds', 'takeoffLandingCount', 'event', 'batteryConnectionMode', 'purpose', 'weather',
       'temperatureCelsius', 'windSpeedKmh', 'windGustKmh', 'windDirectionDegrees', 'airPressureHpa',
-      'humidityPercent', 'sunDurationSeconds', 'energyUsedWh', 'fuelUsedMl', 'motorRunTimeSeconds',
+      'humidityPercent', 'sunDurationSeconds', 'weatherCategory', 'energyUsedWh', 'fuelUsedMl',
+      'motorRunTimeSeconds',
     ]))
     expect(Object.keys(flightResponseSchema.properties ?? {}).sort()).toEqual([
       'airPressureHpa', 'airfieldId', 'batteryConnectionMode', 'batteryIds', 'durationSeconds', 'energyUsedWh',
       'event', 'fuelUsedMl', 'humidityPercent', 'id', 'modelId', 'modelImageUrl', 'motorRunTimeSeconds',
       'pilotId', 'purpose', 'sunDurationSeconds', 'takeoffAt', 'takeoffLandingCount', 'temperatureCelsius',
-      'weather', 'windDirectionDegrees', 'windGustKmh', 'windSpeedKmh',
+      'weather', 'weatherCategory', 'windDirectionDegrees', 'windGustKmh', 'windSpeedKmh',
     ])
     expectTypeOf<OptionalKeys<AirfieldRequest>>()
       .toEqualTypeOf<'elevationMeters' | 'types' | 'websiteUrl' | 'madbId' | 'ownerPilotId' | 'visibility'>()
@@ -1158,7 +1163,7 @@ describe('generated response contract types', () => {
       takeoffLandingCount: 1, event: null, batteryConnectionMode: null,
       purpose: null, weather: null, temperatureCelsius: null, windSpeedKmh: null, windGustKmh: null,
       windDirectionDegrees: null, airPressureHpa: null, humidityPercent: null, sunDurationSeconds: null,
-      energyUsedWh: null, fuelUsedMl: null, motorRunTimeSeconds: null,
+      weatherCategory: null, energyUsedWh: null, fuelUsedMl: null, motorRunTimeSeconds: null,
     }
     expect(flightResponse(redactedFlight)).toBe(true)
     const missingAirfield = { ...redactedFlight }
@@ -1333,7 +1338,7 @@ describe('generated response contract types', () => {
       takeoffLandingCount: 1, event: null, batteryConnectionMode: null,
       purpose: null, weather: null, temperatureCelsius: null, windSpeedKmh: null, windGustKmh: null,
       windDirectionDegrees: null, airPressureHpa: null, humidityPercent: null, sunDurationSeconds: null,
-      energyUsedWh: null, fuelUsedMl: null, motorRunTimeSeconds: null,
+      weatherCategory: null, energyUsedWh: null, fuelUsedMl: null, motorRunTimeSeconds: null,
     }
     expect(openApi.components.schemas.FlightResponse.required?.includes('batteryConnectionMode') ?? false)
       .toBe(true)
@@ -2864,6 +2869,10 @@ describe('generated response contract types', () => {
     expectTypeOf<WeatherResponse['airPressureHpa']>().toEqualTypeOf<number | null>()
     expectTypeOf<WeatherResponse['humidityPercent']>().toEqualTypeOf<number | null>()
     expectTypeOf<WeatherResponse['sunDurationSeconds']>().toEqualTypeOf<number | null>()
+    expectTypeOf<WeatherResponse['weatherCategory']>()
+      .toEqualTypeOf<'SUNNY' | 'CLOUDY' | 'VERY_CLOUDY' | 'FOG' | null>()
+    expectTypeOf<WeatherResponse['weatherCategoryStationName']>().toEqualTypeOf<string | null>()
+    expectTypeOf<WeatherResponse['weatherCategoryObservedAt']>().toEqualTypeOf<string | null>()
     expectTypeOf<OptionalKeys<WeatherResponse>>().toEqualTypeOf<never>()
     expectTypeOf<WeatherQuery>().toEqualTypeOf<{ airfieldId: number; takeoffAt: string }>()
     expectTypeOf<keyof paths['/api/weather/suggestion']['get']['responses']>()
@@ -2872,10 +2881,11 @@ describe('generated response contract types', () => {
     const expectedProperties = [
       'available', 'stationName', 'observedAt', 'temperatureCelsius', 'windSpeedKmh', 'windGustKmh',
       'windDirectionDegrees', 'airPressureHpa', 'humidityPercent', 'sunDurationSeconds',
+      'weatherCategory', 'weatherCategoryStationName', 'weatherCategoryObservedAt',
     ]
     const descriptions: Record<string, string> = {
       available:
-        'True when a nearby active station provided usable weather values; false when no suggestion is available, in which case every other property is null.',
+        'True when at least one nearby active station provided a usable weather measurement or weather category; false when no suggestion is available, in which case every other property is null.',
       stationName:
         'Name of the selected active klima-v2-10min station, or null when no numeric weather measurement is available.',
       observedAt:
@@ -2894,6 +2904,12 @@ describe('generated response contract types', () => {
         'Relative humidity in percent rounded half up to one decimal place, or null when the provider has no value or no suggestion is available.',
       sunDurationSeconds:
         'Sunshine duration in whole seconds rounded half up, or null when the provider has no value or no suggestion is available.',
+      weatherCategory:
+        'Derived weather category from the nearest active SYNOP station: FOG when ww is 40 through 49, or when ww is missing and decoded VV visibility is below 1000 metres; otherwise SUNNY for 0 through 2 cloud eighths, CLOUDY for 3 through 6, and VERY_CLOUDY for 7 through 8; null when no category is available.',
+      weatherCategoryStationName:
+        'Name of the selected active SYNOP station that supplied weatherCategory, or null when weatherCategory is null.',
+      weatherCategoryObservedAt:
+        'SYNOP observation timestamp that supplied weatherCategory, or null when weatherCategory is null.',
     }
     const schema = openApi.components.schemas.WeatherSuggestionResponse
     expect(Object.keys(schema.properties ?? {}).sort()).toEqual([...expectedProperties].sort())
@@ -2931,19 +2947,37 @@ describe('generated response contract types', () => {
     expect(schema.properties?.sunDurationSeconds).toEqual({
       type: ['integer', 'null'], format: 'int32', description: descriptions.sunDurationSeconds,
     })
+    expect(schema.properties?.weatherCategory).toEqual({
+      type: ['string', 'null'], enum: ['SUNNY', 'CLOUDY', 'VERY_CLOUDY', 'FOG', null],
+      description: descriptions.weatherCategory,
+    })
+    expect(schema.properties?.weatherCategoryStationName).toEqual({
+      type: ['string', 'null'], description: descriptions.weatherCategoryStationName,
+    })
+    expect(schema.properties?.weatherCategoryObservedAt).toEqual({
+      type: ['string', 'null'], format: 'date-time', description: descriptions.weatherCategoryObservedAt,
+    })
 
     const validate = validateComponent('WeatherSuggestionResponse')
     const valid = {
       available: true, stationName: 'Station One', observedAt: '2026-01-02T10:10:00+00:00',
       temperatureCelsius: 12.3, windSpeedKmh: 4.1, windGustKmh: null, windDirectionDegrees: 0,
       airPressureHpa: 1013.3, humidityPercent: 55.6, sunDurationSeconds: 124,
+      weatherCategory: 'CLOUDY', weatherCategoryStationName: 'Synop Station',
+      weatherCategoryObservedAt: '2026-01-02T10:00:00+00:00',
     }
     expect(validate(valid), 'complete suggestion').toBe(true)
     expect(validate({
       available: false, stationName: null, observedAt: null, temperatureCelsius: null,
       windSpeedKmh: null, windGustKmh: null, windDirectionDegrees: null, airPressureHpa: null,
-      humidityPercent: null, sunDurationSeconds: null,
+      humidityPercent: null, sunDurationSeconds: null, weatherCategory: null,
+      weatherCategoryStationName: null, weatherCategoryObservedAt: null,
     }), 'unavailable suggestion with explicit nulls').toBe(true)
+    expect(validate({
+      ...valid, stationName: null, observedAt: null, temperatureCelsius: null, windSpeedKmh: null,
+      windGustKmh: null, windDirectionDegrees: null, airPressureHpa: null, humidityPercent: null,
+      sunDurationSeconds: null, weatherCategory: 'FOG',
+    }), 'category-only suggestion').toBe(true)
     const missingGust = { ...valid } as Record<string, unknown>
     delete missingGust.windGustKmh
     for (const [label, candidate] of [
@@ -2958,6 +2992,11 @@ describe('generated response contract types', () => {
       ['string sun duration', { ...valid, sunDurationSeconds: '1' }],
       ['string air pressure', { ...valid, airPressureHpa: '1013.3' }],
       ['string humidity', { ...valid, humidityPercent: '55.6' }],
+      ['unknown weather category', { ...valid, weatherCategory: 'RAIN' }],
+      ['numeric weather category', { ...valid, weatherCategory: 5 }],
+      ['boolean weather category', { ...valid, weatherCategory: true }],
+      ['numeric category station name', { ...valid, weatherCategoryStationName: 4 }],
+      ['invalid category observedAt', { ...valid, weatherCategoryObservedAt: 'not-a-date' }],
     ] as Array<[string, unknown]>) {
       expect(validate(candidate), label).toBe(false)
     }
@@ -2966,12 +3005,15 @@ describe('generated response contract types', () => {
     expect(operation?.operationId).toBe('getWeatherSuggestion')
     expect(operation?.summary).toBe('Suggest flight weather from a nearby station')
     expect(operation?.description).toBe(
-      'Returns a weather, wind, air pressure, humidity, and sun duration suggestion for a read-only airfield. '
-      + 'The backend selects the nearest active GeoSphere Austria klima-v2-10min station within 50 km of the '
-      + 'airfield coordinates and reads the closest 10-minute observation at the takeoff time. `ADMIN`, `PILOT`, '
-      + 'and `VIEWER` callers may read it when they can read the airfield. A provider failure, missing station, '
-      + 'missing usable parameters, or malformed provider response returns `200` with `available` false and every '
-      + 'other property null. The user may overwrite every suggested value before saving.')
+      'Returns a weather, wind, air pressure, humidity, sun duration, and weather category suggestion for a '
+      + 'read-only airfield. The backend selects the nearest active GeoSphere Austria klima-v2-10min station '
+      + 'within 50 km of the airfield coordinates and reads the closest 10-minute observation at the takeoff '
+      + 'time, and selects the nearest active GeoSphere Austria SYNOP station within 50 km of the airfield '
+      + 'coordinates and reads the closest hourly observation at the takeoff time to derive a weather category. '
+      + '`ADMIN`, `PILOT`, and `VIEWER` callers may read it when they can read the airfield. Provider failures, '
+      + 'missing stations, missing usable parameters, or malformed provider responses leave the affected values '
+      + 'null; when no numeric value or category is available, `available` is false and every other property '
+      + 'null. The user may overwrite every suggested value before saving.')
     expect(operation?.parameters.map((parameter) => parameter.name)).toEqual(['airfieldId', 'takeoffAt'])
     for (const parameter of operation?.parameters ?? []) {
       expect(parameter.in).toBe('query')
@@ -3008,6 +3050,9 @@ describe('generated response contract types', () => {
     expect(tracked).toContain('airPressureHpa: number | null;')
     expect(tracked).toContain('humidityPercent: number | null;')
     expect(tracked).toContain('sunDurationSeconds: number | null;')
+    expect(tracked).toContain('weatherCategory: "SUNNY" | "CLOUDY" | "VERY_CLOUDY" | "FOG" | null;')
+    expect(tracked).toContain('weatherCategoryStationName: string | null;')
+    expect(tracked).toContain('weatherCategoryObservedAt: string | null;')
     const declaredTypes = readFileSync(path.resolve(process.cwd(), 'src/api/types.ts'), 'utf8')
     expect(declaredTypes).toContain('export type WeatherSuggestionResponse')
     expect(declaredTypes).toContain('export type WeatherSuggestionQuery')

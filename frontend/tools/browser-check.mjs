@@ -2544,6 +2544,7 @@ async function startChrome(chromePath, signal) {
               airPressureHpa: body.airPressureHpa ?? null,
               humidityPercent: body.humidityPercent ?? null,
               sunDurationSeconds: body.sunDurationSeconds ?? null,
+              weatherCategory: body.weatherCategory ?? null,
               energyUsedWh: body.energyUsedWh ?? null,
               fuelUsedMl: body.fuelUsedMl ?? null,
               motorRunTimeSeconds: body.motorRunTimeSeconds ?? null,
@@ -47080,6 +47081,9 @@ async function runRealScenarios(
       airPressureHpa: 1013.3,
       humidityPercent: 55.6,
       sunDurationSeconds: 124,
+      weatherCategory: "CLOUDY",
+      weatherCategoryStationName: "Weather SYNOP Station",
+      weatherCategoryObservedAt: "2035-06-16T11:00:00+00:00",
     };
     const unavailableSuggestion = {
       available: false,
@@ -47092,6 +47096,9 @@ async function runRealScenarios(
       airPressureHpa: null,
       humidityPercent: null,
       sunDurationSeconds: null,
+      weatherCategory: null,
+      weatherCategoryStationName: null,
+      weatherCategoryObservedAt: null,
     };
     const failedMessage = "Weather provider failed";
     const missingInputMessage = "Select an airfield and takeoff time first.";
@@ -47224,6 +47231,7 @@ async function runRealScenarios(
           airPressureHpa: document.querySelector("#flight-air-pressure")?.value ?? null,
           humidityPercent: document.querySelector("#flight-humidity")?.value ?? null,
           sunDurationSeconds: document.querySelector("#flight-sun-duration")?.value ?? null,
+          weatherCategory: document.querySelector("#flight-weather-category")?.value ?? null,
         })`,
       );
     try {
@@ -47259,6 +47267,7 @@ async function runRealScenarios(
       await typeInto(cdp, "#flight-air-pressure", "1000.5");
       await typeInto(cdp, "#flight-humidity", "50.5");
       await typeInto(cdp, "#flight-sun-duration", "60");
+      await selectOption(cdp, "#flight-weather-category", "Sunny", signal, { exact: true });
       const missingTakeoffStart = browser.apiEventSequence;
       await typeInto(cdp, "#flight-takeoff", "");
       await clickWithBrowserInput(cdp, ".weather-suggestion button", signal);
@@ -47314,6 +47323,7 @@ async function runRealScenarios(
           const pressure = document.querySelector("#flight-air-pressure")?.value;
           const humidity = document.querySelector("#flight-humidity")?.value;
           const sunDuration = document.querySelector("#flight-sun-duration")?.value;
+          const weatherCategory = document.querySelector("#flight-weather-category")?.value;
           return weather === "Clear skies"
             && temperature === "12.3"
             && speed === "4.1"
@@ -47322,10 +47332,11 @@ async function runRealScenarios(
             && pressure === "1013.3"
             && humidity === "55.6"
             && sunDuration === "124"
+            && weatherCategory === "CLOUDY"
             && Boolean(document.querySelector(".weather-suggestion")?.innerText.includes(${JSON.stringify(availableMessage)}));
         })()`,
         signal,
-        "The available weather suggestion did not fill only the seven weather measurement fields.",
+        "The available weather suggestion did not fill only the eight weather suggestion fields.",
       );
       if (fulfilled !== 1 || weatherRequests.length !== 1) {
         throw new Error(
@@ -47342,6 +47353,7 @@ async function runRealScenarios(
       }
       await typeInto(cdp, "#flight-temperature", "15.5");
       await typeInto(cdp, "#flight-air-pressure", "1000.5");
+      await selectOption(cdp, "#flight-weather-category", "Fog", signal, { exact: true });
       const saveStart = apiEvents.at(-1)?.sequence ?? 0;
       await clickText(cdp, "Save flight", {
         selector: 'form.modal-body button[type="submit"]',
@@ -47393,6 +47405,7 @@ async function runRealScenarios(
         || savedSummary.airPressureHpa !== 1000.5
         || savedSummary.humidityPercent !== 55.6
         || savedSummary.sunDurationSeconds !== 124
+        || savedSummary.weatherCategory !== "FOG"
         || savedSummary.takeoffAt !== expectedTakeoffAt
       ) {
         throw new Error(
@@ -47419,6 +47432,7 @@ async function runRealScenarios(
       await typeInto(cdp, "#flight-air-pressure", "1000.5");
       await typeInto(cdp, "#flight-humidity", "50.5");
       await typeInto(cdp, "#flight-sun-duration", "60");
+      await selectOption(cdp, "#flight-weather-category", "Fog", signal, { exact: true });
       const baselineDraft = await readDraft();
       weatherMode = "unavailable";
       await clickWithBrowserInput(cdp, ".weather-suggestion button", signal);

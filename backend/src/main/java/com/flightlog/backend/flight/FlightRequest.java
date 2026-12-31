@@ -88,6 +88,10 @@ public class FlightRequest {
             maximum = "600", description = FlightContext.SUN_DURATION_DESCRIPTION)
     private JsonNode sunDurationSeconds;
 
+    @Schema(implementation = WeatherCategory.class, types = {"string", "null"},
+            description = FlightContext.WEATHER_CATEGORY_DESCRIPTION)
+    private JsonNode weatherCategory;
+
     @Schema(implementation = BigDecimal.class, types = {"number", "null"},
             description = FlightContext.ENERGY_USED_DESCRIPTION)
     private JsonNode energyUsedWh;
@@ -190,6 +194,11 @@ public class FlightRequest {
     @JsonProperty("sunDurationSeconds")
     public JsonNode sunDurationSeconds() {
         return sunDurationSeconds;
+    }
+
+    @JsonProperty("weatherCategory")
+    public JsonNode weatherCategory() {
+        return weatherCategory;
     }
 
     @JsonProperty("energyUsedWh")
@@ -302,6 +311,11 @@ public class FlightRequest {
         sunDurationSeconds = value;
     }
 
+    @JsonSetter("weatherCategory")
+    public void setWeatherCategory(JsonNode value) {
+        weatherCategory = value;
+    }
+
     @JsonSetter("energyUsedWh")
     public void setEnergyUsedWh(JsonNode value) {
         energyUsedWh = value;
@@ -323,7 +337,7 @@ public class FlightRequest {
 
     public FlightContext.Raw flightContext() {
         return new FlightContext.Raw(purpose, weather, temperatureCelsius, windSpeedKmh, windGustKmh,
-                windDirectionDegrees, airPressureHpa, humidityPercent, sunDurationSeconds, energyUsedWh,
-                fuelUsedMl, motorRunTimeSeconds);
+                windDirectionDegrees, airPressureHpa, humidityPercent, sunDurationSeconds, weatherCategory,
+                energyUsedWh, fuelUsedMl, motorRunTimeSeconds);
     }
 }

@@ -57,8 +57,8 @@ class RegisterSearchApiTest {
     private static final Set<String> FLIGHT_PROPERTIES = Set.of("id", "pilotId", "airfieldId", "modelId",
             "modelImageUrl", "batteryIds", "takeoffAt", "durationSeconds", "takeoffLandingCount", "event",
             "batteryConnectionMode", "purpose", "weather", "temperatureCelsius", "windSpeedKmh", "windGustKmh",
-            "windDirectionDegrees", "airPressureHpa", "humidityPercent", "sunDurationSeconds", "energyUsedWh",
-            "fuelUsedMl", "motorRunTimeSeconds");
+            "windDirectionDegrees", "airPressureHpa", "humidityPercent", "sunDurationSeconds", "weatherCategory",
+            "energyUsedWh", "fuelUsedMl", "motorRunTimeSeconds");
     private static final Set<String> PAGE_PROPERTIES = Set.of("content", "page", "size", "totalElements",
             "totalPages");
     private static final Set<String> ERROR_PROPERTIES = Set.of("timestamp", "status", "error", "message",

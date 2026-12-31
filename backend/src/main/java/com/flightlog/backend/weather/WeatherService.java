@@ -3,6 +3,7 @@ package com.flightlog.backend.weather;
 import com.flightlog.backend.airfield.Airfield;
 import com.flightlog.backend.airfield.AirfieldRepository;
 import com.flightlog.backend.common.web.ApiException;
+import com.flightlog.backend.flight.WeatherCategory;
 import com.flightlog.backend.security.AccessPolicy;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -20,12 +21,14 @@ public class WeatherService {
     private final AirfieldRepository airfieldRepository;
     private final AccessPolicy accessPolicy;
     private final GeosphereWeatherClient geosphereWeatherClient;
+    private final SynopWeatherClient synopWeatherClient;
 
     public WeatherService(AirfieldRepository airfieldRepository, AccessPolicy accessPolicy,
-            GeosphereWeatherClient geosphereWeatherClient) {
+            GeosphereWeatherClient geosphereWeatherClient, SynopWeatherClient synopWeatherClient) {
         this.airfieldRepository = airfieldRepository;
         this.accessPolicy = accessPolicy;
         this.geosphereWeatherClient = geosphereWeatherClient;
+        this.synopWeatherClient = synopWeatherClient;
     }
 
     @Transactional(readOnly = true)
@@ -38,7 +41,42 @@ public class WeatherService {
         if (!accessPolicy.canReadAirfield(airfield)) {
             throw ApiException.notFound(AIRFIELD_NOT_FOUND);
         }
-        return geosphereWeatherClient.suggest(airfield.getLatitude(), airfield.getLongitude(), time);
+        return combine(geosphereWeatherClient.suggest(airfield.getLatitude(), airfield.getLongitude(), time),
+                synopWeatherClient.suggest(airfield.getLatitude(), airfield.getLongitude(), time));
+    }
+
+    private static WeatherSuggestionResponse combine(WeatherSuggestionResponse numeric,
+            SynopWeatherSuggestion synop) {
+        boolean hasNumeric = hasNumericMeasurement(numeric);
+        WeatherCategory category = synop.weatherCategory();
+        if (!hasNumeric && category == null) {
+            return WeatherSuggestionResponse.unavailable();
+        }
+        WeatherSuggestionResponse measurements = hasNumeric ? numeric : WeatherSuggestionResponse.unavailable();
+        String categoryStationName = category == null ? null : synop.stationName();
+        String categoryObservedAt = category == null ? null : synop.observedAt();
+        return new WeatherSuggestionResponse(true, measurements.stationName(), measurements.observedAt(),
+                measurements.temperatureCelsius(), measurements.windSpeedKmh(), measurements.windGustKmh(),
+                measurements.windDirectionDegrees(), measurements.airPressureHpa(),
+                measurements.humidityPercent(), measurements.sunDurationSeconds(), category,
+                categoryStationName, categoryObservedAt);
+    }
+
+    private static boolean hasNumericMeasurement(WeatherSuggestionResponse numeric) {
+        if (numeric == null) {
+            return false;
+        }
+        return hasWindMeasurement(numeric) || hasOtherMeasurement(numeric);
+    }
+
+    private static boolean hasWindMeasurement(WeatherSuggestionResponse numeric) {
+        return numeric.temperatureCelsius() != null || numeric.windSpeedKmh() != null
+                || numeric.windGustKmh() != null || numeric.windDirectionDegrees() != null;
+    }
+
+    private static boolean hasOtherMeasurement(WeatherSuggestionResponse numeric) {
+        return numeric.airPressureHpa() != null || numeric.humidityPercent() != null
+                || numeric.sunDurationSeconds() != null;
     }
 
     private static long parseAirfieldId(String value) {
