@@ -92,3 +92,7 @@ export type BatteryImportCommitQuery =
   paths['/api/battery-transfers/import']['post']['parameters']['query']
 export type FlightReferenceResponse = components['schemas']['FlightReferenceResponse']
 export type FlightReferenceKind = FlightTransferReferenceQuery['kind']
+export type SavedViewResponse = components['schemas']['SavedViewResponse']
+export type SavedViewRequest = components['schemas']['SavedViewRequest']
+export type SavedViewKind = SavedViewResponse['kind']
+export type SavedViewListQuery = NonNullable<paths['/api/saved-views']['get']['parameters']['query']>

@@ -7,7 +7,8 @@ import type {
   FlightListQuery, FlightStatisticsQuery, FlightStatisticsResponse, FlightTransferExportQuery,
   FlightWeatherBackfillPreviewResponse, FlightWeatherBackfillResponse, ModelListQuery,
   ModelStatisticsResponse,
-  PilotListQuery, PilotStatisticsResponse, SearchResponse, WeatherSuggestionQuery, WeatherSuggestionResponse,
+  PageResponse, PilotListQuery, PilotStatisticsResponse, SavedViewKind, SavedViewListQuery, SavedViewRequest,
+  SavedViewResponse, SearchResponse, WeatherSuggestionQuery, WeatherSuggestionResponse,
 } from '../api/types'
 import { flightlogApi } from './flightlogApi'
 
@@ -1188,5 +1189,78 @@ describe('attachment client', () => {
     expect(fetchMock.mock.calls[1][1].method ?? 'GET').toBe('GET')
     expect((fetchMock.mock.calls[1][1].headers as Headers).get('Accept')).toBe('image/*')
     expect(await content.text()).toBe('raw bytes')
+  })
+})
+
+describe('saved views client', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('lists saved views with exact query keys and omits blank kinds', async () => {
+    const page = {
+      content: [{
+        id: 1, kind: 'PILOTS', name: 'Alpha', filters: { search: 'Alpha' },
+      }],
+      page: 0, size: 20, totalElements: 1, totalPages: 1,
+    }
+    const fetchMock = vi.fn().mockImplementation(() =>
+      Promise.resolve(new Response(JSON.stringify(page), { status: 200 })))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const first = await flightlogApi.savedViews.list('PILOTS', 2, 50)
+    await flightlogApi.savedViews.list('', 1, 20)
+    await flightlogApi.savedViews.list('   ', 0, 20)
+    await flightlogApi.savedViews.list(undefined, 3, 30)
+
+    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
+      '/api/saved-views?kind=PILOTS&page=2&size=50',
+      '/api/saved-views?page=1&size=20',
+      '/api/saved-views?page=0&size=20',
+      '/api/saved-views?page=3&size=30',
+    ])
+    expect(fetchMock.mock.calls.every((call) => (call[1].method ?? 'GET') === 'GET')).toBe(true)
+    expect(first.content[0]?.name).toBe('Alpha')
+    expectTypeOf<SavedViewKind>()
+      .toEqualTypeOf<'PILOTS' | 'MODELS' | 'AIRFIELDS' | 'FLIGHTS' | 'BATTERIES' | 'STATISTICS'>()
+    expectTypeOf<SavedViewListQuery>()
+      .toEqualTypeOf<NonNullable<operations['listSavedViews']['parameters']['query']>>()
+    expectTypeOf<SavedViewListQuery>().toEqualTypeOf<{
+      kind?: 'PILOTS' | 'MODELS' | 'AIRFIELDS' | 'FLIGHTS' | 'BATTERIES' | 'STATISTICS'; page?: number; size?: number;
+    }>()
+    expectTypeOf(first).toEqualTypeOf<PageResponse<SavedViewResponse>>()
+    expectTypeOf<SavedViewResponse>().toEqualTypeOf<components['schemas']['SavedViewResponse']>()
+  })
+
+  it('creates one saved view with the generated request body and deletes by ID', async () => {
+    const created: SavedViewResponse = {
+      id: 7, kind: 'STATISTICS', name: 'Stats view', filters: { pilotId: '5' },
+    }
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify(created), { status: 201 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const request: SavedViewRequest = {
+      kind: 'STATISTICS', name: 'Stats view', filters: { pilotId: '5' },
+    }
+
+    const result = await flightlogApi.savedViews.create(request)
+    const removed = await flightlogApi.savedViews.remove(7)
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/saved-views')
+    expect(fetchMock.mock.calls[0][1].method).toBe('POST')
+    expect(fetchMock.mock.calls[0][1].body).toBe(
+      '{"kind":"STATISTICS","name":"Stats view","filters":{"pilotId":"5"}}')
+    expect((fetchMock.mock.calls[0][1].headers as Headers).get('Content-Type')).toBe('application/json')
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/saved-views/7')
+    expect(fetchMock.mock.calls[1][1].method).toBe('DELETE')
+    expect(fetchMock.mock.calls[1][1].body).toBeUndefined()
+    expect(result.id).toBe(7)
+    expect(removed).toBeUndefined()
+    expectTypeOf<Parameters<typeof flightlogApi.savedViews.create>[0]>()
+      .toEqualTypeOf<SavedViewRequest>()
+    expectTypeOf<Parameters<typeof flightlogApi.savedViews.create>[0]>()
+      .toEqualTypeOf<components['schemas']['SavedViewRequest']>()
+    expectTypeOf(result).toEqualTypeOf<SavedViewResponse>()
+    expectTypeOf<Parameters<typeof flightlogApi.savedViews.remove>[0]>().toEqualTypeOf<number>()
   })
 })

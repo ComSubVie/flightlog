@@ -2576,6 +2576,17 @@ async function startChrome(chromePath, signal) {
             event.airfieldRequestSummaryUnavailable = true;
           }
         }
+        if (
+          method === "POST" &&
+          pathname === "/api/saved-views" &&
+          request.postData
+        ) {
+          try {
+            event.savedViewRequestSummary = JSON.parse(request.postData);
+          } catch {
+            event.savedViewRequestSummaryUnavailable = true;
+          }
+        }
         apiEvents.push(event);
       }
     });
@@ -13093,7 +13104,8 @@ async function verifyStatisticsRole({
   if (state.airfieldLinks !== 0 || state.pageLinks !== 0) {
     fail(`${role} statistics page rendered record or ranking links: links=${state.pageLinks}, airfieldLinks=${state.airfieldLinks}.`);
   }
-  assertEqualJson(state.pageButtons, ["Apply", "Reset filters"], `${role} statistics page buttons`);
+  assertEqualJson(state.pageButtons, ["Apply", "Reset filters", "Apply view", "Delete view", "Save view"],
+    `${role} statistics page buttons`);
   if (role !== "ADMIN") {
     if (state.bodyText.includes(fixture.hiddenField.name) || state.html.includes(fixture.hiddenField.name)) {
       fail(`${role} statistics page leaked the hidden airfield name.`);
@@ -13378,20 +13390,35 @@ async function verifyStatisticsRole({
     `(() => {
     const form = document.querySelector('form[aria-label="Filter statistics"]');
     const formRect = form?.getBoundingClientRect();
-    if (!formRect || formRect.top < -1 || formRect.top >= 120) return false;
-    return [...document.querySelectorAll("figure[data-chart-title]")].some((figure) => {
-      const rect = figure.getBoundingClientRect();
-      return rect.top > 0 && rect.top < innerHeight - 60 && rect.bottom <= innerHeight + 1;
-    });
+    return Boolean(formRect && formRect.top >= -1 && formRect.top < 120);
   })()`,
     signal,
-    "The ADMIN statistics mobile evidence did not show the wrapped filters and a timeline chart together.",
+    "The ADMIN statistics mobile evidence did not show the wrapped filters.",
   );
   await browserEvaluate(
     cdp,
     "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
   );
   await captureTicketEvidence(cdp, evidenceDir, "statistics-page-mobile");
+  await browserEvaluate(
+    cdp,
+    `(() => {
+    const figure = document.querySelector("figure[data-chart-title]");
+    figure?.scrollIntoView({ block: "center" });
+    return true;
+  })()`,
+  );
+  await waitForBrowser(
+    cdp,
+    `(() => {
+    const figure = document.querySelector("figure[data-chart-title]");
+    if (!figure) return false;
+    const rect = figure.getBoundingClientRect();
+    return rect.top >= 0 && rect.bottom <= innerHeight + 1;
+  })()`,
+    signal,
+    "The ADMIN statistics mobile evidence did not show a timeline chart without overflow.",
+  );
   await measureStatisticsChartTypography(cdp, signal, evidenceDir);
   await setBrowserViewport(cdp, 1280, 900, signal);
 }
@@ -20107,6 +20134,37 @@ async function verifyBatteryHealthRole({
     await browserEvaluate(
       cdp,
       `(() => {
+        const form = document.querySelector('form[role="search"][aria-label="Search batteries"]');
+        if (!form) return true;
+        const top = form.getBoundingClientRect().top + window.scrollY;
+        window.scrollTo(0, Math.max(0, top - 72));
+        return true;
+      })()`,
+    );
+    const mobileSearch = await browserEvaluate(
+      cdp,
+      `(() => {
+        const form = document.querySelector('form[role="search"][aria-label="Search batteries"]');
+        const formRect = form?.getBoundingClientRect();
+        return {
+          search: Boolean(form),
+          labelVisible: Boolean(form?.querySelector("label")?.innerText.trim().includes("Search batteries")),
+          searchInViewport: Boolean(
+            formRect &&
+            formRect.left >= 0 &&
+            formRect.right <= innerWidth &&
+            formRect.top >= 0 &&
+            formRect.bottom <= innerHeight,
+          ),
+          formRect: formRect
+            ? { left: formRect.left, right: formRect.right, top: formRect.top, bottom: formRect.bottom }
+            : null,
+        };
+      })()`,
+    );
+    await browserEvaluate(
+      cdp,
+      `(() => {
         const row = [...document.querySelectorAll(".table-shell .data-table tbody tr")]
           .find((item) => item.innerText.includes(${JSON.stringify(scoreBattery.name)}));
         const table = document.querySelector(".table-scroll");
@@ -20197,16 +20255,16 @@ async function verifyBatteryHealthRole({
       mobileRegister.viewport.width !== 390 ||
       mobileRegister.viewport.height !== 844 ||
       mobileRegister.overflow ||
-      !mobileRegister.search ||
-      !mobileRegister.labelVisible ||
-      !mobileRegister.searchInViewport ||
+      !mobileSearch.search ||
+      !mobileSearch.labelVisible ||
+      !mobileSearch.searchInViewport ||
       !mobileRegister.badge ||
       !mobileRegister.score ||
       !mobileRegister.trend ||
       !mobileRegister.healthInViewport
     ) {
       fail(
-        `The ADMIN battery register mobile state did not show search controls and the structured health cell without page-level overflow: ${JSON.stringify(mobileRegister)}.`,
+        `The ADMIN battery register mobile state did not show search controls and the structured health cell without page-level overflow: ${JSON.stringify({ mobileRegister, mobileSearch })}.`,
       );
     }
     await captureTicketEvidence(cdp, evidenceDir, "battery-register-mobile");
@@ -21581,6 +21639,528 @@ async function measureBatteryDetailChartTypography(cdp, signal) {
   await waitForBatteryDetailHealthReady(cdp, signal, "ADMIN battery detail after chart typography");
   await scrollBatteryDetailHealthIntoView(cdp);
   await waitForChartTypographyLayout(cdp, "ADMIN battery detail after chart typography");
+}
+
+async function verifySavedViewsAdmin({
+  cdp,
+  browser,
+  signal,
+  credentials,
+  fixture,
+  evidenceDir,
+}) {
+  const fail = (message) => {
+    throw new Error(message);
+  };
+  const apiRequests = (startedAt, method, pathname) =>
+    browser.apiEvents.filter(
+      (event) =>
+        event.type === "request" &&
+        event.method === method &&
+        event.pathname === pathname &&
+        event.startedAtSequence > startedAt,
+    );
+  const nonce = fixture.nonce;
+  const registerViewName = `T59 Register view ${nonce}`;
+  const statisticsViewName = `T59 Statistics view ${nonce}`;
+  await signIn(cdp, FRONTEND_URL, credentials, signal);
+  await setBrowserViewport(cdp, 1280, 900, signal);
+  const scenarioStart = browser.apiEventSequence;
+
+  await visit(cdp, `${FRONTEND_URL}/pilots`, signal);
+  await waitForBrowser(
+    cdp,
+    `document.querySelector(".page-heading h1")?.innerText.trim() === "Pilots"
+      && Boolean(document.querySelector("#pilot-search-input"))
+      && Boolean(document.querySelector("#saved-view-select"))
+      && !document.querySelector(".saved-views-loading")
+      && !document.querySelector(".saved-views-load-error")`,
+    signal,
+    "The ADMIN pilots register saved-view control did not finish loading.",
+  );
+  await typeTextWithBrowserKeyboard(cdp, "#pilot-search-input", `  ${nonce}  `);
+  const searchStart = browser.apiEventSequence;
+  await clickWithBrowserInput(
+    cdp,
+    'form[role="search"][aria-label="Search pilots"] button[type="submit"]',
+    signal,
+  );
+  await waitForApiEvent(
+    browser,
+    (event) =>
+      event.type === "response" &&
+      event.method === "GET" &&
+      event.pathname === "/api/pilots" &&
+      event.status === 200 &&
+      event.startedAtSequence > searchStart &&
+      event.query.search === nonce &&
+      event.query.page === "0",
+    signal,
+    "The ADMIN pilot filter did not load the filtered pilot page.",
+  );
+  const sortStart = browser.apiEventSequence;
+  await selectOption(cdp, "#register-sort-by", "Flight count", signal, { exact: true });
+  await waitForApiEvent(
+    browser,
+    (event) =>
+      event.type === "response" &&
+      event.method === "GET" &&
+      event.pathname === "/api/pilots" &&
+      event.status === 200 &&
+      event.startedAtSequence > sortStart &&
+      event.query.search === nonce &&
+      event.query.sort === "flightCount" &&
+      event.query.order === "desc" &&
+      event.query.page === "0",
+    signal,
+    "The ADMIN pilot sort did not request the filtered sorted page zero.",
+  );
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const query = new URLSearchParams(location.search);
+      const rows = [...document.querySelectorAll(".table-shell .data-table tbody tr")];
+      return location.pathname === "/pilots" && query.get("search") === ${JSON.stringify(nonce)}
+        && query.get("sort") === "flightCount" && query.get("order") === "desc"
+        && !query.has("page")
+        && rows.length === 1 && rows[0].innerText.includes(${JSON.stringify(fixture.pilot.name)});
+    })()`,
+    signal,
+    "The ADMIN pilot register did not show the filtered sorted row.",
+  );
+
+  await typeTextWithBrowserKeyboard(cdp, "#saved-view-name", registerViewName);
+  const saveStart = browser.apiEventSequence;
+  await clickWithBrowserInput(
+    cdp,
+    'section[aria-label="Saved views"] .saved-views-row button.button-primary',
+    signal,
+  );
+  await waitForApiEvent(
+    browser,
+    (event) =>
+      event.type === "response" &&
+      event.method === "POST" &&
+      event.pathname === "/api/saved-views" &&
+      event.status === 201 &&
+      event.startedAtSequence > saveStart,
+    signal,
+    "The ADMIN saved-view create did not complete with 201.",
+  );
+  const savePosts = apiRequests(saveStart, "POST", "/api/saved-views");
+  if (savePosts.length !== 1)
+    fail(`The ADMIN saved register view sent ${savePosts.length} POST /api/saved-views requests.`);
+  if (!savePosts[0].savedViewRequestSummary || savePosts[0].savedViewRequestSummaryUnavailable)
+    fail("The ADMIN saved register view POST body summary was unavailable.");
+  assertEqualJson(
+    savePosts[0].savedViewRequestSummary,
+    {
+      kind: "PILOTS",
+      name: registerViewName,
+      filters: { search: nonce, sort: "flightCount", order: "desc" },
+    },
+    "ADMIN saved register view POST body",
+  );
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const select = document.querySelector("#saved-view-select");
+      const option = select
+        ? [...select.options].find((item) => item.textContent.trim() === ${JSON.stringify(registerViewName)})
+        : null;
+      return Boolean(option) && select.value === option.value
+        && document.querySelector(".saved-views-status")?.innerText.trim() === "View saved."
+        && document.querySelector("#saved-view-name")?.value === "";
+    })()`,
+    signal,
+    "The ADMIN register saved view did not add and select the new option.",
+  );
+  await waitForBrowser(
+    cdp,
+    `window.innerWidth === 1280 && window.innerHeight === 900
+      && Boolean(document.querySelector("#saved-view-select"))
+      && document.documentElement.scrollWidth <= window.innerWidth + 1
+      && document.body.scrollWidth <= window.innerWidth + 1`,
+    signal,
+    "The desktop ADMIN register saved-view control overflowed the page.",
+  );
+  await waitForPageEntryAnimation(cdp, signal, "ADMIN saved register view evidence");
+  await browserEvaluate(cdp, "window.scrollTo(0, 0); true");
+  await captureTicketEvidence(cdp, evidenceDir, "saved-views-register");
+
+  await typeTextWithBrowserKeyboard(cdp, "#pilot-search-input", "   ");
+  const clearSearchStart = browser.apiEventSequence;
+  await clickWithBrowserInput(
+    cdp,
+    'form[role="search"][aria-label="Search pilots"] button[type="submit"]',
+    signal,
+  );
+  await waitForApiEvent(
+    browser,
+    (event) =>
+      event.type === "response" &&
+      event.method === "GET" &&
+      event.pathname === "/api/pilots" &&
+      event.status === 200 &&
+      event.startedAtSequence > clearSearchStart &&
+      event.query.search === undefined &&
+      event.query.page === "0" &&
+      event.query.sort === "flightCount",
+    signal,
+    "Clearing the ADMIN pilot filter did not reload the sorted page zero.",
+  );
+  const clearSortStart = browser.apiEventSequence;
+  await selectOption(cdp, "#register-sort-by", "Most recently added", signal, { exact: true });
+  await waitForApiEvent(
+    browser,
+    (event) =>
+      event.type === "response" &&
+      event.method === "GET" &&
+      event.pathname === "/api/pilots" &&
+      event.status === 200 &&
+      event.startedAtSequence > clearSortStart &&
+      event.query.search === undefined &&
+      event.query.sort === undefined &&
+      event.query.order === undefined &&
+      event.query.page === "0",
+    signal,
+    "Clearing the ADMIN pilot sort did not reload the unfiltered page zero.",
+  );
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const query = new URLSearchParams(location.search);
+      const select = document.querySelector("#saved-view-select");
+      return location.pathname === "/pilots" && query.toString() === ""
+        && document.querySelector("#pilot-search-input")?.value === ""
+        && document.querySelector("#register-sort-by")?.value === ""
+        && Boolean(select)
+        && [...select.options].some((item) => item.textContent.trim() === ${JSON.stringify(registerViewName)});
+    })()`,
+    signal,
+    "Clearing the ADMIN register filters did not restore the unfiltered page.",
+  );
+
+  await selectOption(cdp, "#saved-view-select", registerViewName, signal, { exact: true });
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const select = document.querySelector("#saved-view-select");
+      const option = select
+        ? [...select.options].find((item) => item.textContent.trim() === ${JSON.stringify(registerViewName)})
+        : null;
+      return Boolean(option) && select.value === option.value;
+    })()`,
+    signal,
+    "The saved register view could not be selected.",
+  );
+  const applyStart = browser.apiEventSequence;
+  await clickWithBrowserInput(
+    cdp,
+    'section[aria-label="Saved views"] .saved-views-row button:nth-of-type(1)',
+    signal,
+  );
+  await waitForApiEvent(
+    browser,
+    (event) =>
+      event.type === "response" &&
+      event.method === "GET" &&
+      event.pathname === "/api/pilots" &&
+      event.status === 200 &&
+      event.startedAtSequence > applyStart &&
+      event.query.search === nonce &&
+      event.query.sort === "flightCount" &&
+      event.query.order === "desc" &&
+      event.query.page === "0",
+    signal,
+    "Applying the saved register view did not load the saved filters on page zero.",
+  );
+  const applyListRequests = apiRequests(applyStart, "GET", "/api/pilots");
+  if (applyListRequests.length !== 1)
+    fail(`Applying the saved register view sent ${applyListRequests.length} GET /api/pilots requests.`);
+  assertEqualJson(
+    applyListRequests[0].query,
+    { page: "0", size: "20", search: nonce, sort: "flightCount", order: "desc" },
+    "ADMIN saved register view list request query",
+  );
+  const applySavedViewRequests = apiRequests(applyStart, "GET", "/api/saved-views");
+  if (applySavedViewRequests.length !== 0)
+    fail(`Applying the saved register view started saved-view requests: ${JSON.stringify(applySavedViewRequests)}.`);
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const query = new URLSearchParams(location.search);
+      const select = document.querySelector("#saved-view-select");
+      const option = select
+        ? [...select.options].find((item) => item.textContent.trim() === ${JSON.stringify(registerViewName)})
+        : null;
+      const rows = [...document.querySelectorAll(".table-shell .data-table tbody tr")];
+      return location.pathname === "/pilots" && query.get("search") === ${JSON.stringify(nonce)}
+        && query.get("sort") === "flightCount" && query.get("order") === "desc"
+        && !query.has("page") && !query.has("size")
+        && Boolean(option) && select.value === option.value
+        && rows.length === 1 && rows[0].innerText.includes(${JSON.stringify(fixture.pilot.name)});
+    })()`,
+    signal,
+    "The applied saved register view did not restore its selection, route query, and filtered rows.",
+  );
+
+  await visit(cdp, `${FRONTEND_URL}/statistics`, signal);
+  await waitForBrowser(
+    cdp,
+    `document.querySelector(".page-heading h1")?.innerText.trim() === "Statistics"
+      && Boolean(document.querySelector("#saved-view-select"))
+      && !document.querySelector(".saved-views-loading")
+      && !document.querySelector(".saved-views-load-error")`,
+    signal,
+    "The ADMIN statistics saved-view control did not finish loading.",
+  );
+  await selectOption(cdp, "#statistics-pilot", fixture.pilot.name, signal, { exact: true });
+  const statisticsFilterStart = browser.apiEventSequence;
+  await clickWithBrowserInput(
+    cdp,
+    'form[aria-label="Filter statistics"] button[type="submit"]',
+    signal,
+  );
+  await waitForApiEvent(
+    browser,
+    (event) =>
+      event.type === "response" &&
+      event.method === "GET" &&
+      event.pathname === "/api/flight-statistics" &&
+      event.status === 200 &&
+      event.startedAtSequence > statisticsFilterStart &&
+      event.query.pilotId === String(fixture.pilot.id),
+    signal,
+    "The ADMIN statistics filter did not load the filtered statistics.",
+  );
+  await waitForBrowser(
+    cdp,
+    `new URLSearchParams(location.search).get("pilotId") === ${JSON.stringify(String(fixture.pilot.id))}
+      && !document.querySelector(".statistics-loading")`,
+    signal,
+    "The ADMIN statistics filter did not save its route query and render.",
+  );
+  await typeTextWithBrowserKeyboard(cdp, "#saved-view-name", statisticsViewName);
+  const statisticsSaveStart = browser.apiEventSequence;
+  await clickWithBrowserInput(
+    cdp,
+    'section[aria-label="Saved views"] .saved-views-row button.button-primary',
+    signal,
+  );
+  await waitForApiEvent(
+    browser,
+    (event) =>
+      event.type === "response" &&
+      event.method === "POST" &&
+      event.pathname === "/api/saved-views" &&
+      event.status === 201 &&
+      event.startedAtSequence > statisticsSaveStart,
+    signal,
+    "The ADMIN saved statistics view create did not complete with 201.",
+  );
+  const statisticsSavePosts = apiRequests(statisticsSaveStart, "POST", "/api/saved-views");
+  if (statisticsSavePosts.length !== 1)
+    fail(`The ADMIN saved statistics view sent ${statisticsSavePosts.length} POST /api/saved-views requests.`);
+  if (!statisticsSavePosts[0].savedViewRequestSummary || statisticsSavePosts[0].savedViewRequestSummaryUnavailable)
+    fail("The ADMIN saved statistics view POST body summary was unavailable.");
+  assertEqualJson(
+    statisticsSavePosts[0].savedViewRequestSummary,
+    {
+      kind: "STATISTICS",
+      name: statisticsViewName,
+      filters: { pilotId: String(fixture.pilot.id) },
+    },
+    "ADMIN saved statistics view POST body",
+  );
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const select = document.querySelector("#saved-view-select");
+      const option = select
+        ? [...select.options].find((item) => item.textContent.trim() === ${JSON.stringify(statisticsViewName)})
+        : null;
+      return Boolean(option) && select.value === option.value
+        && document.querySelector(".saved-views-status")?.innerText.trim() === "View saved."
+        && document.querySelector("#saved-view-name")?.value === "";
+    })()`,
+    signal,
+    "The ADMIN statistics saved view did not add and select the new option.",
+  );
+  const resetStart = browser.apiEventSequence;
+  await clickWithBrowserInput(
+    cdp,
+    'form[aria-label="Filter statistics"] button[type="button"]',
+    signal,
+  );
+  await waitForApiEvent(
+    browser,
+    (event) =>
+      event.type === "response" &&
+      event.method === "GET" &&
+      event.pathname === "/api/flight-statistics" &&
+      event.status === 200 &&
+      event.startedAtSequence > resetStart &&
+      Object.keys(event.query).length === 0,
+    signal,
+    "The ADMIN statistics Reset filters did not reload unfiltered statistics.",
+  );
+  await waitForBrowser(
+    cdp,
+    `location.pathname === "/statistics"
+      && new URLSearchParams(location.search).toString() === ""
+      && !document.querySelector(".statistics-loading")`,
+    signal,
+    "The ADMIN statistics Reset filters did not clear the route query.",
+  );
+  await selectOption(cdp, "#saved-view-select", statisticsViewName, signal, { exact: true });
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const select = document.querySelector("#saved-view-select");
+      const option = select
+        ? [...select.options].find((item) => item.textContent.trim() === ${JSON.stringify(statisticsViewName)})
+        : null;
+      return Boolean(option) && select.value === option.value;
+    })()`,
+    signal,
+    "The saved statistics view could not be selected.",
+  );
+  const statisticsViewApplyStart = browser.apiEventSequence;
+  await clickWithBrowserInput(
+    cdp,
+    'section[aria-label="Saved views"] .saved-views-row button:nth-of-type(1)',
+    signal,
+  );
+  await waitForApiEvent(
+    browser,
+    (event) =>
+      event.type === "response" &&
+      event.method === "GET" &&
+      event.pathname === "/api/flight-statistics" &&
+      event.status === 200 &&
+      event.startedAtSequence > statisticsViewApplyStart &&
+      event.query.pilotId === String(fixture.pilot.id),
+    signal,
+    "Applying the saved statistics view did not load the saved statistics filters.",
+  );
+  await assertSingleStatisticsRequest(
+    browser,
+    statisticsViewApplyStart,
+    signal,
+    "ADMIN saved statistics view apply",
+  );
+  const statisticsSavedViewRequests = apiRequests(statisticsViewApplyStart, "GET", "/api/saved-views");
+  if (statisticsSavedViewRequests.length !== 0)
+    fail(`Applying the saved statistics view started saved-view requests: ${JSON.stringify(statisticsSavedViewRequests)}.`);
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const query = new URLSearchParams(location.search);
+      const select = document.querySelector("#saved-view-select");
+      const option = select
+        ? [...select.options].find((item) => item.textContent.trim() === ${JSON.stringify(statisticsViewName)})
+        : null;
+      return location.pathname === "/statistics"
+        && query.get("pilotId") === ${JSON.stringify(String(fixture.pilot.id))}
+        && [...query.keys()].length === 1
+        && Boolean(option) && select.value === option.value
+        && !document.querySelector(".statistics-loading");
+    })()`,
+    signal,
+    "The applied saved statistics view did not restore its selection, route query, and statistics.",
+  );
+  await waitForPageEntryAnimation(cdp, signal, "ADMIN saved statistics view evidence");
+  await browserEvaluate(cdp, "window.scrollTo(0, 0); true");
+  await captureTicketEvidence(cdp, evidenceDir, "saved-views-statistics");
+
+  await setBrowserViewport(cdp, 390, 844, signal);
+  await waitForBrowser(
+    cdp,
+    `window.innerWidth === 390 && window.innerHeight === 844
+      && Boolean(document.querySelector("#saved-view-select"))
+      && document.documentElement.scrollWidth <= window.innerWidth + 1
+      && document.body.scrollWidth <= window.innerWidth + 1
+      && (() => {
+        const sidebar = document.querySelector(".sidebar");
+        return !sidebar || sidebar.getBoundingClientRect().right <= 1;
+      })()
+      && (() => {
+        const main = document.querySelector(".workspace-main");
+        return !main || main.getBoundingClientRect().left <= 1;
+      })()
+      && document.documentElement.scrollLeft === 0`,
+    signal,
+    "The narrow ADMIN statistics saved-view control overflowed the page.",
+  );
+  await waitForPageEntryAnimation(cdp, signal, "ADMIN narrow saved view evidence");
+  await browserEvaluate(cdp, "window.scrollTo(0, 0); true");
+  await captureTicketEvidence(cdp, evidenceDir, "saved-views-narrow");
+
+  await setBrowserViewport(cdp, 1280, 900, signal);
+  await waitForBrowser(
+    cdp,
+    `window.innerWidth === 1280 && window.innerHeight === 900
+      && Boolean(document.querySelector("#saved-view-select"))
+      && document.documentElement.scrollWidth <= window.innerWidth + 1
+      && document.body.scrollWidth <= window.innerWidth + 1`,
+    signal,
+    "The desktop ADMIN statistics saved-view control disappeared or overflowed after resizing.",
+  );
+  const selectedSavedViewId = await browserEvaluate(
+    cdp,
+    'document.querySelector("#saved-view-select")?.value ?? ""',
+  );
+  if (!/^[1-9]\d*$/u.test(selectedSavedViewId))
+    fail(`The ADMIN saved statistics view was not selected before delete: ${JSON.stringify(selectedSavedViewId)}.`);
+  const deleteStart = browser.apiEventSequence;
+  await clickWithBrowserInput(
+    cdp,
+    'section[aria-label="Saved views"] .saved-views-row button:nth-of-type(2)',
+    signal,
+  );
+  await waitForApiEvent(
+    browser,
+    (event) =>
+      event.type === "response" &&
+      event.method === "DELETE" &&
+      event.pathname === `/api/saved-views/${selectedSavedViewId}` &&
+      event.status === 204 &&
+      event.startedAtSequence > deleteStart,
+    signal,
+    "Deleting the ADMIN saved statistics view did not complete with 204.",
+  );
+  const deleteRequests = apiRequests(deleteStart, "DELETE", `/api/saved-views/${selectedSavedViewId}`);
+  if (deleteRequests.length !== 1)
+    fail(`Deleting the ADMIN saved statistics view sent ${deleteRequests.length} DELETE requests.`);
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const select = document.querySelector("#saved-view-select");
+      const option = select
+        ? [...select.options].find((item) => item.textContent.trim() === ${JSON.stringify(statisticsViewName)})
+        : null;
+      return Boolean(select) && !option && select.value === ""
+        && document.querySelector(".saved-views-status")?.innerText.trim() === "View deleted."
+        && document.activeElement === select;
+    })()`,
+    signal,
+    "The ADMIN saved statistics view was not removed from the option list with focus on the select.",
+  );
+
+  const listRequests = apiRequests(scenarioStart, "GET", "/api/saved-views");
+  const kindCounts = {};
+  for (const request of listRequests) {
+    const kind = request.query?.kind ?? "(missing)";
+    kindCounts[kind] = (kindCounts[kind] ?? 0) + 1;
+  }
+  if (
+    JSON.stringify(Object.keys(kindCounts).sort()) !== JSON.stringify(["PILOTS", "STATISTICS"]) ||
+    kindCounts.PILOTS !== 1 ||
+    kindCounts.STATISTICS !== 1
+  ) {
+    fail(`The ADMIN saved-view list requests were not exactly one per kind: ${JSON.stringify(kindCounts)}.`);
+  }
 }
 
 async function runRealScenarios(
@@ -49834,6 +50414,13 @@ async function runRealScenarios(
     await verifyGlobalSearchAdmin({
       cdp, browser, signal, credentials: setup.admin, viewerCredentials: setup.viewer,
       fixture, evidenceDir, issues,
+    });
+  });
+
+  await scenario("ADMIN", "saved-views-admin", async () => {
+    const fixture = await createRegisterSearchFixture(setup);
+    await verifySavedViewsAdmin({
+      cdp, browser, signal, credentials: setup.admin, fixture, evidenceDir,
     });
   });
 
