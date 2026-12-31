@@ -82,13 +82,13 @@ const flightRecord = {
   takeoffAt: '2026-01-02T10:00:00Z', durationSeconds: 300, takeoffLandingCount: 4,
   event: 'Original event', purpose: 'TRAINING', weather: 'Clear skies', temperatureCelsius: 21.5,
   windSpeedKmh: 12.25, windGustKmh: 18.5, windDirectionDegrees: 270, airPressureHpa: 1013.25,
-  humidityPercent: 55.5, sunDurationSeconds: 124, energyUsedWh: 45.5,
+  humidityPercent: 55.5, sunDurationSeconds: 124, weatherCategory: 'CLOUDY', energyUsedWh: 45.5,
   fuelUsedMl: 12.25, motorRunTimeSeconds: 125, batteryConnectionMode: null,
 }
 const emptyContextFlight = {
   ...flightRecord, id: 11, event: '', purpose: null, weather: null, temperatureCelsius: null,
   windSpeedKmh: null, windGustKmh: null, windDirectionDegrees: null, airPressureHpa: null,
-  humidityPercent: null, sunDurationSeconds: null, energyUsedWh: null,
+  humidityPercent: null, sunDurationSeconds: null, weatherCategory: null, energyUsedWh: null,
   fuelUsedMl: null, motorRunTimeSeconds: null,
 }
 
@@ -102,6 +102,7 @@ const contextLabels: Array<[string, string]> = [
   ['air-pressure', 'Air pressure (hPa)'],
   ['humidity', 'Humidity (%)'],
   ['sun-duration', 'Sun duration (seconds)'],
+  ['weather-category', 'Weather category'],
   ['energy-used', 'Energy used (Wh)'],
   ['fuel-used', 'Fuel used (ml)'],
   ['motor-run-time', 'Motor run time (seconds)'],
@@ -117,6 +118,7 @@ const detailCells: Array<[string, string]> = [
   ['Air pressure', '1013.25 hPa'],
   ['Humidity', '55.5 %'],
   ['Sun duration', '124 s'],
+  ['Weather category', 'Cloudy'],
   ['Energy used', '45.5 Wh'],
   ['Fuel used', '12.25 ml'],
   ['Motor run time', '2m 05s'],
@@ -189,6 +191,8 @@ describe('flight context frontend', () => {
     }
     expect(wrapper.get('#flight-purpose').findAll('option').map((option) => option.text()))
       .toEqual(['Not recorded', 'Training', 'Competition', 'Test', 'Other'])
+    expect(wrapper.get('#flight-weather-category').findAll('option').map((option) => option.text()))
+      .toEqual(['Not recorded', 'Sunny', 'Cloudy', 'Very cloudy', 'Fog'])
     assertMeasurementBounds(wrapper, '#flight-', [['air-pressure', '1500', 'any'], ['humidity', '100', 'any'],
       ['sun-duration', '600', '1']])
     await chooseFlightOptions(wrapper)
@@ -201,6 +205,7 @@ describe('flight context frontend', () => {
     await wrapper.get('#flight-air-pressure').setValue('1013.25')
     await wrapper.get('#flight-humidity').setValue('55.5')
     await wrapper.get('#flight-sun-duration').setValue('124')
+    await wrapper.get('#flight-weather-category').setValue('CLOUDY')
     await wrapper.get('#flight-energy-used').setValue('45.5')
     await wrapper.get('#flight-fuel-used').setValue('12.25')
     await wrapper.get('#flight-motor-run-time').setValue('125')
@@ -212,7 +217,8 @@ describe('flight context frontend', () => {
       pilotId: 3, modelId: 7, airfieldId: 9,
       purpose: 'TRAINING', weather: 'Clear skies', temperatureCelsius: 21.5, windSpeedKmh: 12.25,
       windGustKmh: 18.5, windDirectionDegrees: 270, airPressureHpa: 1013.25, humidityPercent: 55.5,
-      sunDurationSeconds: 124, energyUsedWh: 45.5, fuelUsedMl: 12.25, motorRunTimeSeconds: 125,
+      sunDurationSeconds: 124, weatherCategory: 'CLOUDY', energyUsedWh: 45.5, fuelUsedMl: 12.25,
+      motorRunTimeSeconds: 125,
     })
   })
 
@@ -227,20 +233,20 @@ describe('flight context frontend', () => {
     expect(mocks.createFlight.mock.calls[0][0]).toMatchObject({
       purpose: null, weather: null, temperatureCelsius: null, windSpeedKmh: null, windGustKmh: null,
       windDirectionDegrees: null, airPressureHpa: null, humidityPercent: null, sunDurationSeconds: null,
-      energyUsedWh: null, fuelUsedMl: null, motorRunTimeSeconds: null,
+      weatherCategory: null, energyUsedWh: null, fuelUsedMl: null, motorRunTimeSeconds: null,
     })
   })
 
-  it('renders all twelve detail cells after Event with units and dashes for null values', async () => {
+  it('renders all thirteen detail cells after Event with units and dashes for null values', async () => {
     const full = trackedMount(ResourceDetailView)
     await flushPromises()
 
     const labels = full.findAll('.detail-cell').map((cell) => cell.find('span').text())
     const eventIndex = labels.indexOf('Event')
     expect(eventIndex).toBeGreaterThanOrEqual(0)
-    expect(labels.slice(eventIndex + 1, eventIndex + 13)).toEqual([
+    expect(labels.slice(eventIndex + 1, eventIndex + 14)).toEqual([
       'Purpose', 'Weather', 'Temperature', 'Wind speed', 'Wind gust', 'Wind direction', 'Air pressure',
-      'Humidity', 'Sun duration', 'Energy used', 'Fuel used', 'Motor run time',
+      'Humidity', 'Sun duration', 'Weather category', 'Energy used', 'Fuel used', 'Motor run time',
     ])
     for (const [label, expected] of detailCells) {
       expect(cellValue(full, label), label).toBe(expected)
@@ -251,7 +257,8 @@ describe('flight context frontend', () => {
     await nextTick()
     await flushPromises()
     for (const label of ['Purpose', 'Weather', 'Temperature', 'Wind speed', 'Wind gust', 'Wind direction',
-      'Air pressure', 'Humidity', 'Sun duration', 'Energy used', 'Fuel used', 'Motor run time']) {
+      'Air pressure', 'Humidity', 'Sun duration', 'Weather category', 'Energy used', 'Fuel used',
+      'Motor run time']) {
       expect(cellValue(empty, label), `${label} null value`).toBe('—')
     }
   })
@@ -273,13 +280,15 @@ describe('flight context frontend', () => {
       expect(request).toMatchObject({
         purpose: 'TRAINING', weather: 'Crosswind', temperatureCelsius: null, windSpeedKmh: 12.25,
         windGustKmh: 18.5, windDirectionDegrees: 270, airPressureHpa: 1013.25, humidityPercent: 55.5,
-        sunDurationSeconds: 124, energyUsedWh: 45.5, fuelUsedMl: null, motorRunTimeSeconds: 125,
+        sunDurationSeconds: 124, weatherCategory: 'FOG', energyUsedWh: 45.5, fuelUsedMl: null,
+        motorRunTimeSeconds: 125,
       })
       authoritativeFlight = {
         ...authoritativeFlight,
         weather: request.weather,
         temperatureCelsius: request.temperatureCelsius,
         fuelUsedMl: request.fuelUsedMl,
+        weatherCategory: request.weatherCategory,
       }
       return authoritativeFlight
     })
@@ -295,11 +304,15 @@ describe('flight context frontend', () => {
     expect(wrapper.get('#edit-flight-purpose').findAll('option').map((option) => option.text()))
       .toEqual(['Not recorded', 'Training', 'Competition', 'Test', 'Other'])
     expect(wrapper.get<HTMLSelectElement>('#edit-flight-purpose').element.value).toBe('TRAINING')
+    expect(wrapper.get('#edit-flight-weather-category').findAll('option').map((option) => option.text()))
+      .toEqual(['Not recorded', 'Sunny', 'Cloudy', 'Very cloudy', 'Fog'])
+    expect(wrapper.get<HTMLSelectElement>('#edit-flight-weather-category').element.value).toBe('CLOUDY')
     assertMeasurementBounds(wrapper, '#edit-flight-', [['air-pressure', '1500', 'any'], ['humidity', '100', 'any'],
       ['sun-duration', '600', '1']])
     await wrapper.get('#edit-flight-weather').setValue('Crosswind')
     await wrapper.get('#edit-flight-temperature').setValue('')
     await wrapper.get('#edit-flight-fuel-used').setValue('')
+    await wrapper.get('#edit-flight-weather-category').setValue('FOG')
     await wrapper.get('[role="dialog"] form').trigger('submit')
     await flushPromises()
 
@@ -308,6 +321,7 @@ describe('flight context frontend', () => {
     expect(cellValue(wrapper, 'Weather')).toBe('Crosswind')
     expect(cellValue(wrapper, 'Temperature')).toBe('—')
     expect(cellValue(wrapper, 'Fuel used')).toBe('—')
+    expect(cellValue(wrapper, 'Weather category')).toBe('Fog')
     expect(cellValue(wrapper, 'Purpose')).toBe('Training')
   })
 

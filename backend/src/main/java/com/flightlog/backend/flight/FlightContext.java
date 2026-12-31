@@ -59,6 +59,9 @@ public final class FlightContext {
             + "600 inclusive, as a JSON integer; numeric strings, booleans, and fractional numbers are rejected. "
             + "Omission or null records no sun duration; a correction replaces the stored value and omission or "
             + "null clears it.";
+    public static final String WEATHER_CATEGORY_DESCRIPTION = "Optional weather category: SUNNY, CLOUDY, "
+            + "VERY_CLOUDY, or FOG. Omission or null records no weather category; a correction replaces the stored "
+            + "value and omission or null clears it.";
     public static final String ENERGY_USED_DESCRIPTION = "Optional energy used in watt-hours, strictly greater "
             + "than 0 with no maximum, stored as an exact decimal JSON number; numeric strings and other "
             + "non-number values are rejected. Omission or null records no energy used; a correction replaces the "
@@ -92,10 +95,13 @@ public final class FlightContext {
     private static final String FIELD_AIR_PRESSURE = "airPressureHpa";
     private static final String FIELD_HUMIDITY = "humidityPercent";
     private static final String FIELD_SUN_DURATION = "sunDurationSeconds";
+    private static final String FIELD_WEATHER_CATEGORY = "weatherCategory";
     private static final String FIELD_ENERGY_USED = "energyUsedWh";
     private static final String FIELD_FUEL_USED = "fuelUsedMl";
     private static final String FIELD_MOTOR_RUN_TIME = "motorRunTimeSeconds";
     private static final String PURPOSE_ERROR = "Purpose must be TRAINING, COMPETITION, TEST, or OTHER";
+    private static final String WEATHER_CATEGORY_ERROR = "Weather category must be SUNNY, CLOUDY, VERY_CLOUDY, "
+            + "or FOG";
 
     private FlightContext() {
     }
@@ -103,7 +109,8 @@ public final class FlightContext {
     public record Values(FlightPurpose purpose, String weather, BigDecimal temperatureCelsius,
             BigDecimal windSpeedKmh, BigDecimal windGustKmh, Integer windDirectionDegrees,
             BigDecimal airPressureHpa, BigDecimal humidityPercent, Integer sunDurationSeconds,
-            BigDecimal energyUsedWh, BigDecimal fuelUsedMl, Integer motorRunTimeSeconds) {
+            WeatherCategory weatherCategory, BigDecimal energyUsedWh, BigDecimal fuelUsedMl,
+            Integer motorRunTimeSeconds) {
         public String temperatureCelsiusText() {
             return decimalText(temperatureCelsius);
         }
@@ -132,14 +139,22 @@ public final class FlightContext {
             return decimalText(fuelUsedMl);
         }
 
+        public String weatherCategoryName() {
+            return weatherCategory == null ? null : weatherCategory.name();
+        }
+
         private static String decimalText(BigDecimal value) {
             return value == null ? null : value.toPlainString();
         }
     }
 
+    public static WeatherCategory weatherCategoryFromStored(String value) {
+        return value == null ? null : WeatherCategory.valueOf(value);
+    }
+
     public record Raw(JsonNode purpose, JsonNode weather, JsonNode temperatureCelsius, JsonNode windSpeedKmh,
             JsonNode windGustKmh, JsonNode windDirectionDegrees, JsonNode airPressureHpa, JsonNode humidityPercent,
-            JsonNode sunDurationSeconds, JsonNode energyUsedWh, JsonNode fuelUsedMl,
+            JsonNode sunDurationSeconds, JsonNode weatherCategory, JsonNode energyUsedWh, JsonNode fuelUsedMl,
             JsonNode motorRunTimeSeconds) {
     }
 
@@ -154,6 +169,7 @@ public final class FlightContext {
                 parseDecimal(raw.airPressureHpa(), FIELD_AIR_PRESSURE, "Air pressure"),
                 parseDecimal(raw.humidityPercent(), FIELD_HUMIDITY, "Humidity"),
                 parseInteger(raw.sunDurationSeconds(), FIELD_SUN_DURATION, "Sun duration"),
+                parseWeatherCategory(raw.weatherCategory()),
                 parseDecimal(raw.energyUsedWh(), FIELD_ENERGY_USED, "Energy used"),
                 parseDecimal(raw.fuelUsedMl(), FIELD_FUEL_USED, "Fuel used"),
                 parseInteger(raw.motorRunTimeSeconds(), FIELD_MOTOR_RUN_TIME, "Motor run time")),
@@ -174,6 +190,7 @@ public final class FlightContext {
                         HUMIDITY_ERROR),
                 requireBounded(input.sunDurationSeconds(), SUN_DURATION_MIN, SUN_DURATION_MAX,
                         FIELD_SUN_DURATION, SUN_DURATION_ERROR),
+                input.weatherCategory(),
                 requirePositive(input.energyUsedWh(), FIELD_ENERGY_USED, "Energy used", "Wh"),
                 requirePositive(input.fuelUsedMl(), FIELD_FUEL_USED, "Fuel used", "ml"),
                 requireMotorRunTime(input.motorRunTimeSeconds(), durationSeconds));
@@ -190,6 +207,20 @@ public final class FlightContext {
             return FlightPurpose.valueOf(node.stringValue());
         } catch (IllegalArgumentException exception) {
             throw invalid(FIELD_PURPOSE, PURPOSE_ERROR);
+        }
+    }
+
+    private static WeatherCategory parseWeatherCategory(JsonNode node) {
+        if (isNull(node)) {
+            return null;
+        }
+        if (!node.isString()) {
+            throw invalid(FIELD_WEATHER_CATEGORY, WEATHER_CATEGORY_ERROR);
+        }
+        try {
+            return WeatherCategory.valueOf(node.stringValue());
+        } catch (IllegalArgumentException exception) {
+            throw invalid(FIELD_WEATHER_CATEGORY, WEATHER_CATEGORY_ERROR);
         }
     }
 
@@ -310,10 +341,12 @@ public final class FlightContext {
         }
     }
 
-    /** Adds the nullable enum member to the generated purpose schema properties. */
+    /** Adds the nullable enum members to the generated purpose and weather category schema properties. */
     @Component
     static final class FlightContextSchemaCustomizer implements OpenApiCustomizer {
-        private static final List<String> SCHEMAS = List.of("FlightRequest", "FlightResponse", "FlightRecord");
+        private static final List<String> SCHEMAS = List.of("FlightRequest", "FlightResponse", "FlightRecord",
+                "WeatherSuggestionResponse");
+        private static final List<String> ENUM_PROPERTIES = List.of(FIELD_PURPOSE, FIELD_WEATHER_CATEGORY);
         private static final List<String> POSITIVE_PROPERTIES = List.of("energyUsedWh", "fuelUsedMl");
 
         @Override
@@ -323,7 +356,9 @@ public final class FlightContext {
             }
             for (String name : SCHEMAS) {
                 Schema<?> schema = openApi.getComponents().getSchemas().get(name);
-                appendNullEnumValue(schema);
+                for (String field : ENUM_PROPERTIES) {
+                    appendNullEnumValue(schema, field);
+                }
                 requireStrictlyPositive(schema);
             }
         }
@@ -341,19 +376,19 @@ public final class FlightContext {
             }
         }
 
-        private void appendNullEnumValue(Schema<?> owner) {
-            Schema<?> property = purposeProperty(owner);
+        private void appendNullEnumValue(Schema<?> owner, String field) {
+            Schema<?> property = enumProperty(owner, field);
             if (property == null || property.getEnum() == null || property.getEnum().contains(null)) {
                 return;
             }
             setEnumWithNull(property);
         }
 
-        private Schema<?> purposeProperty(Schema<?> owner) {
+        private Schema<?> enumProperty(Schema<?> owner, String field) {
             if (owner == null || owner.getProperties() == null) {
                 return null;
             }
-            Object value = owner.getProperties().get(FIELD_PURPOSE);
+            Object value = owner.getProperties().get(field);
             return value instanceof Schema<?> schema ? schema : null;
         }
 
@@ -423,6 +458,24 @@ public final class FlightContext {
                 return FlightPurpose.valueOf(parser.getText());
             } catch (IllegalArgumentException exception) {
                 throw MismatchedInputException.from(parser, FlightPurpose.class, PURPOSE_ERROR);
+            }
+        }
+    }
+
+    public static final class StrictWeatherCategoryDeserializer extends JsonDeserializer<WeatherCategory> {
+        @Override
+        public WeatherCategory deserialize(JsonParser parser, DeserializationContext context) throws IOException {
+            JsonToken token = parser.currentToken();
+            if (token == JsonToken.VALUE_NULL) {
+                return null;
+            }
+            if (token != JsonToken.VALUE_STRING) {
+                throw MismatchedInputException.from(parser, WeatherCategory.class, WEATHER_CATEGORY_ERROR);
+            }
+            try {
+                return WeatherCategory.valueOf(parser.getText());
+            } catch (IllegalArgumentException exception) {
+                throw MismatchedInputException.from(parser, WeatherCategory.class, WEATHER_CATEGORY_ERROR);
             }
         }
     }

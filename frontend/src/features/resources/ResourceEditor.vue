@@ -277,6 +277,16 @@
               <input id="flight-sun-duration" v-model="form.sunDurationSeconds" class="form-control"
                 type="number" min="0" max="600" step="1" />
             </FormField>
+            <FormField label="Weather category" field-id="flight-weather-category"
+              :error="fieldErrors.weatherCategory">
+              <select id="flight-weather-category" v-model="form.weatherCategory" class="form-control">
+                <option value="">Not recorded</option>
+                <option value="SUNNY">Sunny</option>
+                <option value="CLOUDY">Cloudy</option>
+                <option value="VERY_CLOUDY">Very cloudy</option>
+                <option value="FOG">Fog</option>
+              </select>
+            </FormField>
             <div v-if="auth.hasRole('ADMIN', 'PILOT')" class="form-field form-field-full weather-suggestion">
               <button ref="weatherSuggestionButton" class="button button-secondary" type="button"
                 :disabled="weatherSuggestionPending" :aria-busy="weatherSuggestionPending"
@@ -437,7 +447,7 @@ const form = reactive({ name: '', description: '', registration: '', latitude: '
   takeoffAt: '', durationSeconds: 300, takeoffLandingCount: 1, event: '',
   purpose: '', weather: '', temperatureCelsius: '', windSpeedKmh: '', windGustKmh: '',
   windDirectionDegrees: '', airPressureHpa: '', humidityPercent: '', sunDurationSeconds: '',
-  energyUsedWh: '', fuelUsedMl: '', motorRunTimeSeconds: '' })
+  weatherCategory: '', energyUsedWh: '', fuelUsedMl: '', motorRunTimeSeconds: '' })
 const createHeading = computed(() => `Add ${resourceLabels[props.kind].singular}`)
 const pickerHasDraftCenter = computed(() => {
   const latitude = coordinateNumber(form.latitude)
@@ -656,7 +666,7 @@ function resetForm(): void {
       .toISOString().slice(0, 16), durationSeconds: 300, takeoffLandingCount: 1, event: '',
     purpose: '', weather: '', temperatureCelsius: '', windSpeedKmh: '', windGustKmh: '',
     windDirectionDegrees: '', airPressureHpa: '', humidityPercent: '', sunDurationSeconds: '',
-    energyUsedWh: '', fuelUsedMl: '', motorRunTimeSeconds: '' })
+    weatherCategory: '', energyUsedWh: '', fuelUsedMl: '', motorRunTimeSeconds: '' })
   Object.keys(fieldErrors).forEach((key) => delete fieldErrors[key])
   formError.value = ''
   copySourceOperation++
@@ -928,6 +938,7 @@ async function submit(): Promise<void> {
           airPressureHpa: nullableNumber(form.airPressureHpa),
           humidityPercent: nullableNumber(form.humidityPercent),
           sunDurationSeconds: nullableNumber(form.sunDurationSeconds),
+          weatherCategory: (form.weatherCategory || null) as FlightRequest['weatherCategory'],
           energyUsedWh: nullableNumber(form.energyUsedWh),
           fuelUsedMl: nullableNumber(form.fuelUsedMl),
           motorRunTimeSeconds: nullableNumber(form.motorRunTimeSeconds) })

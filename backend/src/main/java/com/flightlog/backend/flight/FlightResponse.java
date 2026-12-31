@@ -9,7 +9,8 @@ import java.util.List;
 @Schema(requiredProperties = {"id", "pilotId", "airfieldId", "modelId", "modelImageUrl", "batteryIds",
         "takeoffAt", "durationSeconds", "takeoffLandingCount", "event", "batteryConnectionMode", "purpose",
         "weather", "temperatureCelsius", "windSpeedKmh", "windGustKmh", "windDirectionDegrees", "airPressureHpa",
-        "humidityPercent", "sunDurationSeconds", "energyUsedWh", "fuelUsedMl", "motorRunTimeSeconds"})
+        "humidityPercent", "sunDurationSeconds", "weatherCategory", "energyUsedWh", "fuelUsedMl",
+        "motorRunTimeSeconds"})
 public record FlightResponse(Long id, Long pilotId,
         @Schema(types = {"integer", "null"}) Long airfieldId, Long modelId, String modelImageUrl,
         List<Long> batteryIds,
@@ -42,6 +43,8 @@ public record FlightResponse(Long id, Long pilotId,
         @Schema(types = {"integer", "null"}, format = "int32", minimum = "0", maximum = "600",
                 description = FlightContext.SUN_DURATION_DESCRIPTION)
         Integer sunDurationSeconds,
+        @Schema(types = {"string", "null"}, description = FlightContext.WEATHER_CATEGORY_DESCRIPTION)
+        WeatherCategory weatherCategory,
         @Schema(types = {"number", "null"}, description = FlightContext.ENERGY_USED_DESCRIPTION)
         BigDecimal energyUsedWh,
         @Schema(types = {"number", "null"}, description = FlightContext.FUEL_USED_DESCRIPTION)
@@ -60,7 +63,8 @@ public record FlightResponse(Long id, Long pilotId,
                 decimal(flight.getTemperatureCelsius()), decimal(flight.getWindSpeedKmh()),
                 decimal(flight.getWindGustKmh()), flight.getWindDirectionDegrees(),
                 decimal(flight.getAirPressureHpa()), decimal(flight.getHumidityPercent()),
-                flight.getSunDurationSeconds(), decimal(flight.getEnergyUsedWh()),
+                flight.getSunDurationSeconds(), FlightContext.weatherCategoryFromStored(flight.getWeatherCategory()),
+                decimal(flight.getEnergyUsedWh()),
                 decimal(flight.getFuelUsedMl()),
                 flight.getMotorRunTimeSeconds());
     }

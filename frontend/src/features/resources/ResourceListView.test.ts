@@ -2803,7 +2803,7 @@ describe('flight-copy-register', () => {
     takeoffLandingCount: 2, event: 'Past incident', batteryConnectionMode: 'SERIES',
     purpose: 'TRAINING', weather: 'Clear skies', temperatureCelsius: 14.5, windSpeedKmh: 6.5,
     windGustKmh: 9.5, windDirectionDegrees: 180, airPressureHpa: 1013.25, humidityPercent: 55.5,
-    sunDurationSeconds: 124, energyUsedWh: 30.5, fuelUsedMl: 5.5,
+    sunDurationSeconds: 124, weatherCategory: 'CLOUDY', energyUsedWh: 30.5, fuelUsedMl: 5.5,
     motorRunTimeSeconds: 200,
   }
 
@@ -3016,6 +3016,7 @@ describe('flight-copy-register', () => {
     expect((wrapper.get('#flight-air-pressure').element as HTMLInputElement).value).toBe('1013.25')
     expect((wrapper.get('#flight-humidity').element as HTMLInputElement).value).toBe('55.5')
     expect((wrapper.get('#flight-sun-duration').element as HTMLInputElement).value).toBe('124')
+    expect((wrapper.get('#flight-weather-category').element as HTMLSelectElement).value).toBe('CLOUDY')
     expect((wrapper.get('#flight-energy-used').element as HTMLInputElement).value).toBe('30.5')
     expect((wrapper.get('#flight-fuel-used').element as HTMLInputElement).value).toBe('5.5')
     expect((wrapper.get('#flight-motor-run-time').element as HTMLInputElement).value).toBe('200')
@@ -3049,6 +3050,7 @@ describe('flight-copy-register', () => {
       airPressureHpa: 1013.25,
       humidityPercent: 55.5,
       sunDurationSeconds: 124,
+      weatherCategory: 'CLOUDY',
       energyUsedWh: 30.5,
       fuelUsedMl: 5.5,
       motorRunTimeSeconds: 200,

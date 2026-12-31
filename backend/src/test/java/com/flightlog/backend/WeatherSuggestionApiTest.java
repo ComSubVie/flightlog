@@ -53,46 +53,63 @@ class WeatherSuggestionApiTest {
     private static final String ADMIN_PASSWORD = "StrongTestPassword123!";
     private static final String PATH = "/api/weather/suggestion";
     private static final String TAKEOFF_AT = "2026-01-02T10:15:00Z";
-    private static final String OPERATION_DESCRIPTION = "Returns a weather, wind, air pressure, humidity, and sun "
-            + "duration suggestion for a read-only airfield. The backend selects the nearest active GeoSphere "
-            + "Austria klima-v2-10min station within 50 km of the airfield coordinates and reads the closest "
-            + "10-minute observation at the takeoff time. `ADMIN`, `PILOT`, and `VIEWER` callers may read it when "
-            + "they can read the airfield. A provider failure, missing station, missing usable parameters, or "
-            + "malformed provider response returns `200` with `available` false and every other property null. "
-            + "The user may overwrite every suggested value before saving.";
+    private static final String OPERATION_DESCRIPTION = "Returns a weather, wind, air pressure, humidity, sun "
+            + "duration, and weather category suggestion for a read-only airfield. The backend selects the "
+            + "nearest active GeoSphere Austria klima-v2-10min station within 50 km of the airfield coordinates "
+            + "and reads the closest 10-minute observation at the takeoff time, and selects the nearest active "
+            + "GeoSphere Austria SYNOP station within 50 km of the airfield coordinates and reads the closest "
+            + "hourly observation at the takeoff time to derive a weather category. `ADMIN`, `PILOT`, and "
+            + "`VIEWER` callers may read it when they can read the airfield. Provider failures, missing "
+            + "stations, missing usable parameters, or malformed provider responses leave the affected values "
+            + "null; when no numeric value or category is available, `available` is false and every other "
+            + "property null. The user may overwrite every suggested value before saving.";
     private static final String AIRFIELD_ID_DESCRIPTION = "Readable airfield identifier as a positive 64-bit "
             + "integer. Missing, non-numeric, or non-positive text returns 400; an unknown airfield or an airfield "
             + "the caller cannot read returns 404.";
     private static final String TAKEOFF_AT_DESCRIPTION = "Takeoff instant as an ISO-8601 date-time with offset. "
             + "Missing or invalid text returns 400. The observation uses the 10-minute UTC boundary at or before "
             + "this instant.";
+    private static final String WEATHER_CATEGORY_DESCRIPTION = "Derived weather category from the nearest active "
+            + "SYNOP station: FOG when ww is 40 through 49, or when ww is missing and decoded VV visibility is "
+            + "below 1000 metres; otherwise SUNNY for 0 through 2 cloud eighths, CLOUDY for 3 through 6, and "
+            + "VERY_CLOUDY for 7 through 8; null when no category is available.";
+    private static final String WEATHER_CATEGORY_STATION_DESCRIPTION = "Name of the selected active SYNOP station "
+            + "that supplied weatherCategory, or null when weatherCategory is null.";
+    private static final String WEATHER_CATEGORY_OBSERVED_AT_DESCRIPTION = "SYNOP observation timestamp that "
+            + "supplied weatherCategory, or null when weatherCategory is null.";
     private static final Set<String> RESPONSE_PROPERTIES = Set.of("available", "stationName", "observedAt",
             "temperatureCelsius", "windSpeedKmh", "windGustKmh", "windDirectionDegrees", "airPressureHpa",
-            "humidityPercent", "sunDurationSeconds");
+            "humidityPercent", "sunDurationSeconds", "weatherCategory", "weatherCategoryStationName",
+            "weatherCategoryObservedAt");
     private static final List<String> NULLABLE_PROPERTIES = List.of("stationName", "observedAt",
             "temperatureCelsius", "windSpeedKmh", "windGustKmh", "windDirectionDegrees", "airPressureHpa",
-            "humidityPercent", "sunDurationSeconds");
-    private static final Map<String, String> PROPERTY_DESCRIPTIONS = Map.of(
-            "available", "True when a nearby active station provided usable weather values; false when no "
-                    + "suggestion is available, in which case every other property is null.",
-            "stationName", "Name of the selected active klima-v2-10min station, or null when no numeric weather "
-                    + "measurement is available.",
-            "observedAt", "Observation timestamp of the klima-v2-10min measurement returned by the provider, or "
-                    + "null when no numeric weather measurement is available.",
-            "temperatureCelsius", "Temperature in degrees Celsius rounded half up to one decimal place, or null "
-                    + "when the provider has no value or no suggestion is available.",
-            "windSpeedKmh", "Wind speed in km/h converted from m/s and rounded half up to one decimal place, or "
-                    + "null when the provider has no value or no suggestion is available.",
-            "windGustKmh", "Wind gust in km/h converted from m/s and rounded half up to one decimal place, or "
-                    + "null when the provider has no value or no suggestion is available.",
-            "windDirectionDegrees", "Wind direction in whole degrees from 0 through 359 rounded half up, or null "
-                    + "when the provider has no value or no suggestion is available.",
-            "airPressureHpa", "Air pressure in hPa rounded half up to one decimal place, or null when the "
-                    + "provider has no value or no suggestion is available.",
-            "humidityPercent", "Relative humidity in percent rounded half up to one decimal place, or null when "
-                    + "the provider has no value or no suggestion is available.",
-            "sunDurationSeconds", "Sunshine duration in whole seconds rounded half up, or null when the provider "
-                    + "has no value or no suggestion is available.");
+            "humidityPercent", "sunDurationSeconds", "weatherCategory", "weatherCategoryStationName",
+            "weatherCategoryObservedAt");
+    private static final Map<String, String> PROPERTY_DESCRIPTIONS = Map.ofEntries(
+            Map.entry("available", "True when at least one nearby active station provided a usable weather "
+                    + "measurement or weather category; false when no suggestion is available, in which case "
+                    + "every other property is null."),
+            Map.entry("stationName", "Name of the selected active klima-v2-10min station, or null when no numeric "
+                    + "weather measurement is available."),
+            Map.entry("observedAt", "Observation timestamp of the klima-v2-10min measurement returned by the "
+                    + "provider, or null when no numeric weather measurement is available."),
+            Map.entry("temperatureCelsius", "Temperature in degrees Celsius rounded half up to one decimal place, "
+                    + "or null when the provider has no value or no suggestion is available."),
+            Map.entry("windSpeedKmh", "Wind speed in km/h converted from m/s and rounded half up to one decimal "
+                    + "place, or null when the provider has no value or no suggestion is available."),
+            Map.entry("windGustKmh", "Wind gust in km/h converted from m/s and rounded half up to one decimal "
+                    + "place, or null when the provider has no value or no suggestion is available."),
+            Map.entry("windDirectionDegrees", "Wind direction in whole degrees from 0 through 359 rounded half up, "
+                    + "or null when the provider has no value or no suggestion is available."),
+            Map.entry("airPressureHpa", "Air pressure in hPa rounded half up to one decimal place, or null when "
+                    + "the provider has no value or no suggestion is available."),
+            Map.entry("humidityPercent", "Relative humidity in percent rounded half up to one decimal place, or "
+                    + "null when the provider has no value or no suggestion is available."),
+            Map.entry("sunDurationSeconds", "Sunshine duration in whole seconds rounded half up, or null when the "
+                    + "provider has no value or no suggestion is available."),
+            Map.entry("weatherCategory", WEATHER_CATEGORY_DESCRIPTION),
+            Map.entry("weatherCategoryStationName", WEATHER_CATEGORY_STATION_DESCRIPTION),
+            Map.entry("weatherCategoryObservedAt", WEATHER_CATEGORY_OBSERVED_AT_DESCRIPTION));
 
     private static final StubServer STUB = new StubServer();
 
@@ -120,6 +137,9 @@ class WeatherSuggestionApiTest {
     private long rateLimitedAirfieldId;
     private long privateAirfieldId;
     private long managedPrivateAirfieldId;
+    private long numericOnlyAirfieldId;
+    private long categoryOnlyAirfieldId;
+    private long synopUnavailableAirfieldId;
 
     @BeforeAll
     void createFixture() throws Exception {
@@ -145,6 +165,12 @@ class WeatherSuggestionApiTest {
                 "PRIVATE");
         managedPrivateAirfieldId = createAirfield(adminToken, "Weather Managed Private Field", 47.0, 17.0,
                 managedPilotId, "PRIVATE");
+        numericOnlyAirfieldId = createAirfield(adminToken, "Weather Numeric Only Field", 48.0, 15.0, null,
+                "PUBLIC");
+        categoryOnlyAirfieldId = createAirfield(adminToken, "Weather Category Only Field", 48.0, 15.2, null,
+                "PUBLIC");
+        synopUnavailableAirfieldId = createAirfield(adminToken, "Weather Synop Unavailable Field", 48.0, 15.4,
+                null, "PUBLIC");
     }
 
     @AfterAll
@@ -177,6 +203,9 @@ class WeatherSuggestionApiTest {
             assertDecimal(response, "humidityPercent", "55.6");
             assertTrue(response.path("sunDurationSeconds").isIntegralNumber());
             assertEquals(124, response.path("sunDurationSeconds").intValue());
+            assertEquals("CLOUDY", response.path("weatherCategory").asText());
+            assertEquals("Synop Cloudy Station", response.path("weatherCategoryStationName").asText());
+            assertEquals("2026-01-02T10:00:00+00:00", response.path("weatherCategoryObservedAt").asText());
             assertFalse(body.contains("normal-station"), "response must not expose a station ID");
             assertFalse(body.contains("station_id"), "response must not expose raw provider fields");
             assertFalse(body.contains("\"features\""), "response must not expose raw provider data");
@@ -198,13 +227,68 @@ class WeatherSuggestionApiTest {
             JsonNode response = MAPPER.readTree(body);
             assertEquals(RESPONSE_PROPERTIES, fieldNames(response), "unavailable response properties");
             assertTrue(response.path("available").isBoolean());
-            assertFalse(response.path("available").booleanValue());
+            assertFalse(response.path("available").booleanValue(), "airfield " + airfieldId + ": " + body);
             for (String field : NULLABLE_PROPERTIES) {
                 assertTrue(response.has(field), field + " must be present");
                 assertTrue(response.path(field).isNull(), field + " must be explicit null");
             }
         }
         assertEquals(countsBefore, tableCounts(), "unavailable suggestions write no rows or audits");
+    }
+
+    @Test
+    void numericSuggestionWithoutSynopCategoryKeepsNumericValuesAndNullCategoryFields() throws Exception {
+        String body = mockMvc.perform(authenticated(get(PATH)
+                        .param("airfieldId", String.valueOf(numericOnlyAirfieldId))
+                        .param("takeoffAt", TAKEOFF_AT), adminToken))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode response = MAPPER.readTree(body);
+        assertEquals(RESPONSE_PROPERTIES, fieldNames(response));
+        assertTrue(response.path("available").booleanValue());
+        assertEquals("Normal Station", response.path("stationName").asText());
+        assertEquals("2026-01-02T10:10:00+00:00", response.path("observedAt").asText());
+        assertDecimal(response, "temperatureCelsius", "12.3");
+        assertTrue(response.path("weatherCategory").isNull(), "weatherCategory must be null");
+        assertTrue(response.path("weatherCategoryStationName").isNull(), "weatherCategoryStationName must be null");
+        assertTrue(response.path("weatherCategoryObservedAt").isNull(), "weatherCategoryObservedAt must be null");
+    }
+
+    @Test
+    void categoryOnlySuggestionKeepsNumericSourceFieldsNull() throws Exception {
+        String body = mockMvc.perform(authenticated(get(PATH)
+                        .param("airfieldId", String.valueOf(categoryOnlyAirfieldId))
+                        .param("takeoffAt", TAKEOFF_AT), adminToken))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode response = MAPPER.readTree(body);
+        assertEquals(RESPONSE_PROPERTIES, fieldNames(response));
+        assertTrue(response.path("available").booleanValue());
+        assertTrue(response.path("stationName").isNull(), "stationName must be null");
+        assertTrue(response.path("observedAt").isNull(), "observedAt must be null");
+        for (String field : List.of("temperatureCelsius", "windSpeedKmh", "windGustKmh",
+                "windDirectionDegrees", "airPressureHpa", "humidityPercent", "sunDurationSeconds")) {
+            assertTrue(response.path(field).isNull(), field + " must be null");
+        }
+        assertEquals("FOG", response.path("weatherCategory").asText());
+        assertEquals("Synop Fog Station", response.path("weatherCategoryStationName").asText());
+        assertEquals("2026-01-02T10:00:00+00:00", response.path("weatherCategoryObservedAt").asText());
+    }
+
+    @Test
+    void unavailableSynopLookupLeavesNumericSuggestionAvailable() throws Exception {
+        String body = mockMvc.perform(authenticated(get(PATH)
+                        .param("airfieldId", String.valueOf(synopUnavailableAirfieldId))
+                        .param("takeoffAt", TAKEOFF_AT), adminToken))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode response = MAPPER.readTree(body);
+        assertTrue(response.path("available").booleanValue());
+        assertEquals("Normal Station", response.path("stationName").asText());
+        assertDecimal(response, "temperatureCelsius", "12.3");
+        assertTrue(response.path("weatherCategory").isNull(), "weatherCategory must be null");
+        assertTrue(response.path("weatherCategoryStationName").isNull(), "weatherCategoryStationName must be null");
+        assertTrue(response.path("weatherCategoryObservedAt").isNull(), "weatherCategoryObservedAt must be null");
     }
 
     @Test
@@ -363,6 +447,17 @@ class WeatherSuggestionApiTest {
         assertNullableType(schema.path("properties").path("humidityPercent"), "number", null, "humidityPercent");
         assertNullableType(schema.path("properties").path("sunDurationSeconds"), "integer", "int32",
                 "sunDurationSeconds");
+        assertNullableType(schema.path("properties").path("weatherCategory"), "string", null, "weatherCategory");
+        List<Object> categoryEnum = new java.util.ArrayList<>();
+        for (JsonNode value : schema.path("properties").path("weatherCategory").path("enum")) {
+            categoryEnum.add(value.isNull() ? null : value.asText());
+        }
+        assertEquals(java.util.Arrays.asList("SUNNY", "CLOUDY", "VERY_CLOUDY", "FOG", null), categoryEnum,
+                "weatherCategory enum values including null");
+        assertNullableType(schema.path("properties").path("weatherCategoryStationName"), "string", null,
+                "weatherCategoryStationName");
+        assertNullableType(schema.path("properties").path("weatherCategoryObservedAt"), "string", "date-time",
+                "weatherCategoryObservedAt");
     }
 
     private static void assertNullableType(JsonNode property, String type, String format, String label) {
@@ -522,15 +617,24 @@ class WeatherSuggestionApiTest {
             if (path.equals("/v1/station/historical/klima-v2-10min/filter")) {
                 return new Response(200, stations(), 0);
             }
+            if (path.equals("/v1/station/historical/synop-v1-1h/filter")) {
+                return new Response(200, synopStations(), 0);
+            }
             if (path.equals("/v1/station/historical/klima-v2-10min")) {
-                String stationId = query == null ? "" : query.replaceAll(".*station_ids=([^&]+).*", "$1");
-                return observationFor(stationId);
+                return observationFor(stationId(query));
+            }
+            if (path.equals("/v1/station/historical/synop-v1-1h")) {
+                return synopObservationFor(stationId(query));
             }
             return new Response(404, "{}", 0);
         }
 
+        private static String stationId(String query) {
+            return query == null ? "" : query.replaceAll(".*station_ids=([^&]+).*", "$1");
+        }
+
         private static Response observationFor(String stationId) {
-            if (stationId.equals("error-station")) {
+            if (stationId.equals("error-station") || stationId.equals("unavailable-station")) {
                 return new Response(500, "{\"error\":\"provider unavailable\"}", 0);
             }
             if (stationId.equals("malformed-station")) {
@@ -558,6 +662,44 @@ class WeatherSuggestionApiTest {
                     + "\"p_flag\":{\"data\":[0]},\"rf_flag\":{\"data\":[0]}}}}]}", 0);
         }
 
+        private static Response synopObservationFor(String stationId) {
+            if (stationId.equals("synop-cloudy")) {
+                return synopObservation("{\"data\":[4]}", null, null);
+            }
+            if (stationId.equals("synop-fog")) {
+                return synopObservation("{\"data\":[8]}", "{\"data\":[45]}", null);
+            }
+            if (stationId.equals("synop-malformed")) {
+                return new Response(200, "not-json", 0);
+            }
+            if (stationId.equals("synop-nulls")) {
+                return synopObservation("{\"data\":[null]}", "{\"data\":[]}", "{\"data\":[null]}");
+            }
+            if (stationId.equals("synop-unavailable")) {
+                return new Response(500, "{\"error\":\"provider unavailable\"}", 0);
+            }
+            return synopObservation("{\"data\":[9]}", null, null);
+        }
+
+        private static Response synopObservation(String cloudCover, String presentWeather, String visibility) {
+            StringBuilder parameters = new StringBuilder();
+            appendSynopParameter(parameters, "N", cloudCover);
+            appendSynopParameter(parameters, "ww", presentWeather);
+            appendSynopParameter(parameters, "VV", visibility);
+            return new Response(200, "{\"timestamps\":[\"2026-01-02T10:00:00+00:00\"],"
+                    + "\"features\":[{\"properties\":{\"parameters\":{" + parameters + "}}}]}", 0);
+        }
+
+        private static void appendSynopParameter(StringBuilder parameters, String name, String value) {
+            if (value == null) {
+                return;
+            }
+            if (parameters.length() > 0) {
+                parameters.append(',');
+            }
+            parameters.append('"').append(name).append("\":").append(value);
+        }
+
         private static String stations() {
             return "{\"matching_stations\":["
                     + "{\"id\":\"normal-station\",\"name\":\"Normal Station\",\"lat\":47.0,\"lon\":15.0},"
@@ -566,7 +708,38 @@ class WeatherSuggestionApiTest {
                     + "{\"id\":\"nulls-station\",\"name\":\"Nulls Station\",\"lat\":47.0,\"lon\":15.6},"
                     + "{\"id\":\"timeout-station\",\"name\":\"Timeout Station\",\"lat\":47.0,\"lon\":15.8},"
                     + "{\"id\":\"rate-limit-station\",\"name\":\"Rate Limit Station\",\"lat\":47.0,"
-                    + "\"lon\":16.0}"
+                    + "\"lon\":16.0},"
+                    + "{\"id\":\"numeric-only-station\",\"name\":\"Normal Station\",\"lat\":48.0,"
+                    + "\"lon\":15.0},"
+                    + "{\"id\":\"unavailable-station\",\"name\":\"Unavailable Station\",\"lat\":48.0,"
+                    + "\"lon\":15.2},"
+                    + "{\"id\":\"synop-unavailable-station\",\"name\":\"Normal Station\",\"lat\":48.0,"
+                    + "\"lon\":15.4}"
+                    + "]}";
+        }
+
+        private static String synopStations() {
+            return "{\"matching_stations\":["
+                    + "{\"id\":\"synop-cloudy\",\"name\":\"Synop Cloudy Station\",\"lat\":47.0,\"lon\":15.0},"
+                    + "{\"id\":\"synop-none-error\",\"name\":\"Synop Error Station\",\"lat\":47.0,"
+                    + "\"lon\":15.2},"
+                    + "{\"id\":\"synop-malformed\",\"name\":\"Synop Malformed Station\",\"lat\":47.0,"
+                    + "\"lon\":15.4},"
+                    + "{\"id\":\"synop-nulls\",\"name\":\"Synop Nulls Station\",\"lat\":47.0,\"lon\":15.6},"
+                    + "{\"id\":\"synop-none-timeout\",\"name\":\"Synop Timeout Station\",\"lat\":47.0,"
+                    + "\"lon\":15.8},"
+                    + "{\"id\":\"synop-none-rate\",\"name\":\"Synop Rate Station\",\"lat\":47.0,\"lon\":16.0},"
+                    + "{\"id\":\"synop-none-nostation\",\"name\":\"Synop No Station\",\"lat\":47.0,"
+                    + "\"lon\":16.6},"
+                    + "{\"id\":\"synop-none-private\",\"name\":\"Synop Private Station\",\"lat\":47.0,"
+                    + "\"lon\":16.8},"
+                    + "{\"id\":\"synop-none-managed\",\"name\":\"Synop Managed Station\",\"lat\":47.0,"
+                    + "\"lon\":17.0},"
+                    + "{\"id\":\"synop-none-numeric\",\"name\":\"Synop None Numeric\",\"lat\":48.0,"
+                    + "\"lon\":15.0},"
+                    + "{\"id\":\"synop-fog\",\"name\":\"Synop Fog Station\",\"lat\":48.0,\"lon\":15.2},"
+                    + "{\"id\":\"synop-unavailable\",\"name\":\"Synop Unavailable Station\",\"lat\":48.0,"
+                    + "\"lon\":15.4}"
                     + "]}";
         }
 

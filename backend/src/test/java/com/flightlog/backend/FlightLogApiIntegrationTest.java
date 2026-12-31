@@ -349,15 +349,15 @@ class FlightLogApiIntegrationTest {
         assertEquals(Set.of("pilotId", "airfieldId", "modelId", "batteryIds", "takeoffAt",
                         "durationSeconds", "takeoffLandingCount", "event", "batteryConnectionMode", "purpose",
                         "weather", "temperatureCelsius", "windSpeedKmh", "windGustKmh", "windDirectionDegrees",
-                        "airPressureHpa", "humidityPercent", "sunDurationSeconds", "energyUsedWh", "fuelUsedMl",
-                        "motorRunTimeSeconds"),
+                        "airPressureHpa", "humidityPercent", "sunDurationSeconds", "weatherCategory",
+                        "energyUsedWh", "fuelUsedMl", "motorRunTimeSeconds"),
                 ((Map<String, Object>) JsonPath.read(document,
                         "$.components.schemas.FlightRequest.properties")).keySet());
         assertEquals(Set.of("id", "pilotId", "airfieldId", "modelId", "batteryIds", "takeoffAt",
                         "durationSeconds", "takeoffLandingCount", "event", "modelImageUrl", "batteryConnectionMode",
                         "purpose", "weather", "temperatureCelsius", "windSpeedKmh", "windGustKmh",
                         "windDirectionDegrees", "airPressureHpa", "humidityPercent", "sunDurationSeconds",
-                        "energyUsedWh", "fuelUsedMl", "motorRunTimeSeconds"),
+                        "weatherCategory", "energyUsedWh", "fuelUsedMl", "motorRunTimeSeconds"),
                 ((Map<String, Object>) JsonPath.read(document,
                         "$.components.schemas.FlightResponse.properties")).keySet());
         Map<String, Object> countRequest = JsonPath.read(document,
@@ -570,7 +570,7 @@ class FlightLogApiIntegrationTest {
         Map<String, Map<String, Object>> schemas = JsonPath.read(document, "$.components.schemas");
         List<String> contextFields = List.of("purpose", "weather", "temperatureCelsius", "windSpeedKmh",
                 "windGustKmh", "windDirectionDegrees", "airPressureHpa", "humidityPercent", "sunDurationSeconds",
-                "energyUsedWh", "fuelUsedMl", "motorRunTimeSeconds");
+                "weatherCategory", "energyUsedWh", "fuelUsedMl", "motorRunTimeSeconds");
         assertEquals(Set.of("pilotId", "airfieldId", "modelId", "batteryIds", "takeoffAt", "durationSeconds"),
                 Set.copyOf((List<?>) schemas.get("FlightRequest").get("required")));
         for (String field : contextFields) {
@@ -627,6 +627,14 @@ class FlightLogApiIntegrationTest {
             assertNumberBound(properties, schemaName, "sunDurationSeconds", "maximum", 600);
             assertContainsDescription(properties, schemaName, "sunDurationSeconds", "whole seconds", "0", "600",
                     "JSON integer", "fractional", "Omission or null", "clears");
+            assertGeneratedType(properties, schemaName, "weatherCategory", List.of("string", "null"));
+            assertEquals(java.util.Arrays.asList("SUNNY", "CLOUDY", "VERY_CLOUDY", "FOG", null),
+                    ((Map<?, ?>) properties.get("weatherCategory")).get("enum"),
+                    schemaName + ".weatherCategory enum");
+            assertContainsDescription(properties, schemaName, "weatherCategory", "SUNNY", "CLOUDY",
+                    "VERY_CLOUDY", "FOG", "Omission or null", "clears");
+            assertFalse(((Map<?, ?>) properties.get("weatherCategory")).containsKey("format"),
+                    schemaName + ".weatherCategory format");
             for (String field : List.of("energyUsedWh", "fuelUsedMl")) {
                 assertGeneratedType(properties, schemaName, field, List.of("number", "null"));
                 assertNumberBound(properties, schemaName, field, "exclusiveMinimum", 0);
@@ -644,6 +652,42 @@ class FlightLogApiIntegrationTest {
             assertContainsDescription(properties, schemaName, "motorRunTimeSeconds", "whole seconds", "1",
                     "2147483647", "JSON integer", "must not be greater than durationSeconds");
         }
+    }
+
+    @Test
+    void weatherSuggestionResponseOpenApiExposesWeatherCategoryContract() throws Exception {
+        String document = mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        Map<String, Map<String, Object>> schemas = JsonPath.read(document, "$.components.schemas");
+        Map<String, Object> schema = schemas.get("WeatherSuggestionResponse");
+        Set<String> expectedProperties = Set.of("available", "stationName", "observedAt",
+                "temperatureCelsius", "windSpeedKmh", "windGustKmh", "windDirectionDegrees", "airPressureHpa",
+                "humidityPercent", "sunDurationSeconds", "weatherCategory", "weatherCategoryStationName",
+                "weatherCategoryObservedAt");
+        assertEquals(expectedProperties, ((Map<String, Object>) schema.get("properties")).keySet());
+        assertEquals(expectedProperties, Set.copyOf((List<?>) schema.get("required")));
+        Map<String, Object> properties = (Map<String, Object>) schema.get("properties");
+        assertGeneratedType(properties, "WeatherSuggestionResponse", "weatherCategory",
+                List.of("string", "null"));
+        assertEquals(java.util.Arrays.asList("SUNNY", "CLOUDY", "VERY_CLOUDY", "FOG", null),
+                ((Map<?, ?>) properties.get("weatherCategory")).get("enum"),
+                "WeatherSuggestionResponse.weatherCategory enum");
+        assertContainsDescription(properties, "WeatherSuggestionResponse", "weatherCategory", "FOG", "40", "49",
+                "VV", "1000", "SUNNY", "CLOUDY", "VERY_CLOUDY", "null");
+        assertGeneratedType(properties, "WeatherSuggestionResponse", "weatherCategoryStationName",
+                List.of("string", "null"));
+        assertContainsDescription(properties, "WeatherSuggestionResponse", "weatherCategoryStationName",
+                "SYNOP", "null when weatherCategory is null");
+        assertGeneratedType(properties, "WeatherSuggestionResponse", "weatherCategoryObservedAt",
+                List.of("string", "null"));
+        assertEquals("date-time",
+                ((Map<?, ?>) properties.get("weatherCategoryObservedAt")).get("format"));
+        assertContainsDescription(properties, "WeatherSuggestionResponse", "weatherCategoryObservedAt",
+                "SYNOP", "null when weatherCategory is null");
+        assertEquals("True when at least one nearby active station provided a usable weather measurement or "
+                        + "weather category; false when no suggestion is available, in which case every other "
+                        + "property is null.",
+                ((Map<?, ?>) properties.get("available")).get("description"));
     }
 
     private void assertGeneratedType(Map<String, Object> properties, String schemaName, String field,
@@ -1196,12 +1240,12 @@ class FlightLogApiIntegrationTest {
                 Map.entry("AirfieldResponse", List.of("elevationMeters", "websiteUrl", "madbId")),
                 Map.entry("FlightRequest", List.of("event", "batteryConnectionMode", "purpose", "weather",
                         "temperatureCelsius", "windSpeedKmh", "windGustKmh", "windDirectionDegrees",
-                        "airPressureHpa", "humidityPercent", "sunDurationSeconds", "energyUsedWh", "fuelUsedMl",
-                        "motorRunTimeSeconds")),
+                        "airPressureHpa", "humidityPercent", "sunDurationSeconds", "weatherCategory",
+                        "energyUsedWh", "fuelUsedMl", "motorRunTimeSeconds")),
                 Map.entry("FlightResponse", List.of("event", "batteryConnectionMode", "purpose", "weather",
                         "temperatureCelsius", "windSpeedKmh", "windGustKmh", "windDirectionDegrees",
-                        "airPressureHpa", "humidityPercent", "sunDurationSeconds", "energyUsedWh", "fuelUsedMl",
-                        "motorRunTimeSeconds")),
+                        "airPressureHpa", "humidityPercent", "sunDurationSeconds", "weatherCategory",
+                        "energyUsedWh", "fuelUsedMl", "motorRunTimeSeconds")),
                 Map.entry("RegisterRequest", List.of("role")));
         nullableFields.forEach((name, fields) -> fields.forEach(field -> {
             Map<String, Object> property = JsonPath.read(document,

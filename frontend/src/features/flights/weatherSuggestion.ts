@@ -18,6 +18,7 @@ export type WeatherSuggestionDraft = {
   airPressureHpa: string | number
   humidityPercent: string | number
   sunDurationSeconds: string | number
+  weatherCategory: string
 }
 
 export type WeatherSuggestionInput = {
@@ -37,7 +38,8 @@ export function weatherSuggestionTarget(
 }
 
 export function weatherSuggestionMessage(suggestion: WeatherSuggestionResponse): string {
-  return `Weather suggestion from ${suggestion.stationName ?? ''}. You can edit the values before saving.`
+  const station = suggestion.stationName ?? suggestion.weatherCategoryStationName ?? ''
+  return `Weather suggestion from ${station}. You can edit the values before saving.`
 }
 
 export function applyWeatherSuggestion(
@@ -53,6 +55,7 @@ export function applyWeatherSuggestion(
   draft.humidityPercent = suggestion.humidityPercent == null ? '' : String(suggestion.humidityPercent)
   draft.sunDurationSeconds = suggestion.sunDurationSeconds == null ? ''
     : String(suggestion.sunDurationSeconds)
+  draft.weatherCategory = suggestion.weatherCategory ?? ''
 }
 
 export function useWeatherSuggestion() {

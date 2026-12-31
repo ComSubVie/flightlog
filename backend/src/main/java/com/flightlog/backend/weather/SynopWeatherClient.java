@@ -1,0 +1,297 @@
+package com.flightlog.backend.weather;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.flightlog.backend.flight.WeatherCategory;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+
+@Component
+public class SynopWeatherClient {
+    private static final String STATION_FILTER_PATH = "/station/historical/synop-v1-1h/filter?is_active=true";
+    private static final String OBSERVATION_PATH = "/station/historical/synop-v1-1h";
+    private static final String OBSERVATION_PARAMETERS = "parameters=N,ww,VV";
+    private static final String TIMESTAMP_PATTERN = "yyyy-MM-dd'T'HH:mm";
+    private static final String PARAMETER_CLOUD_COVER = "N";
+    private static final String PARAMETER_PRESENT_WEATHER = "ww";
+    private static final String PARAMETER_VISIBILITY = "VV";
+    private static final String ACCEPT_HEADER = "application/json";
+    private static final long HOUR_SECONDS = 3600L;
+    private static final double EARTH_RADIUS_KM = 6371.0;
+    private static final double MAX_STATION_DISTANCE_KM = 50.0;
+    private static final double DISTANCE_EPSILON_KM = 1e-9;
+    private static final int CLOUD_COVER_MAX = 9;
+    private static final int CODE_MIN = 0;
+    private static final int CODE_MAX = 99;
+    private static final int FOG_PRESENT_WEATHER_MIN = 40;
+    private static final int FOG_PRESENT_WEATHER_MAX = 49;
+    private static final int FOG_VISIBILITY_MAX = 9;
+    private static final int SUNNY_CLOUD_MAX = 2;
+    private static final int CLOUDY_CLOUD_MAX = 6;
+    private static final int VERY_CLOUDY_CLOUD_MAX = 8;
+    private static final int HTTP_OK = 200;
+    private static final Duration STATION_CACHE_DURATION = Duration.ofHours(1);
+
+    private final String baseUrl;
+    private final long timeoutMillis;
+    private final Clock clock;
+    private final HttpClient httpClient;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final DateTimeFormatter timestampFormatter = DateTimeFormatter.ofPattern(TIMESTAMP_PATTERN)
+            .withZone(ZoneOffset.UTC);
+    private JsonNode cachedStations;
+    private Instant stationCacheExpiry;
+
+    @Autowired
+    public SynopWeatherClient(
+            @Value("${flightlog.weather.geosphere.base-url:https://dataset.api.hub.geosphere.at/v1}")
+            String baseUrl,
+            @Value("${flightlog.weather.geosphere.timeout-millis:5000}") long timeoutMillis) {
+        this(baseUrl, timeoutMillis, Clock.systemUTC());
+    }
+
+    public SynopWeatherClient(String baseUrl, long timeoutMillis, Clock clock) {
+        String trimmed = baseUrl.trim();
+        this.baseUrl = trimmed.endsWith("/") ? trimmed.substring(0, trimmed.length() - 1) : trimmed;
+        this.timeoutMillis = timeoutMillis;
+        this.clock = clock;
+        this.httpClient = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofMillis(timeoutMillis))
+                .build();
+    }
+
+    public SynopWeatherSuggestion suggest(double latitude, double longitude, Instant takeoffAt) {
+        JsonNode stations = activeStations();
+        JsonNode station = nearestStation(stations, latitude, longitude);
+        if (station == null) {
+            return SynopWeatherSuggestion.none();
+        }
+        Instant boundary = truncateToHour(takeoffAt);
+        JsonNode fetched = getJson(observationUrl(station.path("id").asText(), boundary));
+        return observationSuggestion(fetched, station.path("name").asText(), boundary);
+    }
+
+    private synchronized JsonNode activeStations() {
+        Instant now = clock.instant();
+        if (cachedStations != null && now.isBefore(stationCacheExpiry)) {
+            return cachedStations;
+        }
+        JsonNode root = getJson(baseUrl + STATION_FILTER_PATH);
+        JsonNode loaded = loadStations(root);
+        if (loaded == null) {
+            return null;
+        }
+        cachedStations = loaded;
+        stationCacheExpiry = now.plus(STATION_CACHE_DURATION);
+        return loaded;
+    }
+
+    private static JsonNode loadStations(JsonNode root) {
+        if (root == null) {
+            return null;
+        }
+        JsonNode stations = root.path("matching_stations");
+        if (!stations.isArray()) {
+            return null;
+        }
+        for (JsonNode station : stations) {
+            if (!isValidStation(station)) {
+                return null;
+            }
+        }
+        return stations;
+    }
+
+    private static boolean isValidStation(JsonNode station) {
+        if (!station.isObject()) {
+            return false;
+        }
+        JsonNode id = station.path("id");
+        return id.isTextual() && !id.asText().isBlank() && station.path("name").isTextual()
+                && station.path("lat").isNumber() && station.path("lon").isNumber();
+    }
+
+    private static JsonNode nearestStation(JsonNode stations, double latitude, double longitude) {
+        if (stations == null) {
+            return null;
+        }
+        JsonNode nearest = null;
+        double nearestDistance = Double.MAX_VALUE;
+        for (JsonNode station : stations) {
+            double distance = distanceKm(latitude, longitude,
+                    station.path("lat").asDouble(), station.path("lon").asDouble());
+            if (distance <= MAX_STATION_DISTANCE_KM + DISTANCE_EPSILON_KM && distance < nearestDistance) {
+                nearestDistance = distance;
+                nearest = station;
+            }
+        }
+        return nearest;
+    }
+
+    private static double distanceKm(double lat1, double lon1, double lat2, double lon2) {
+        double deltaLat = Math.toRadians(lat2 - lat1);
+        double deltaLon = Math.toRadians(lon2 - lon1);
+        double sinLat = Math.sin(deltaLat / 2);
+        double sinLon = Math.sin(deltaLon / 2);
+        double a = sinLat * sinLat
+                + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2)) * sinLon * sinLon;
+        return 2 * EARTH_RADIUS_KM * Math.asin(Math.min(1, Math.sqrt(a)));
+    }
+
+    private static Instant truncateToHour(Instant takeoffAt) {
+        long seconds = Math.floorDiv(takeoffAt.getEpochSecond(), HOUR_SECONDS) * HOUR_SECONDS;
+        return Instant.ofEpochSecond(seconds);
+    }
+
+    private String observationUrl(String stationId, Instant boundary) {
+        String hour = timestampFormatter.format(boundary);
+        return baseUrl + OBSERVATION_PATH + "?" + OBSERVATION_PARAMETERS
+                + "&start=" + hour + "&end=" + hour + "&station_ids=" + stationId;
+    }
+
+    private JsonNode getJson(String url) {
+        HttpRequest request = HttpRequest.newBuilder(URI.create(url))
+                .timeout(Duration.ofMillis(timeoutMillis))
+                .header("Accept", ACCEPT_HEADER)
+                .GET()
+                .build();
+        try {
+            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() != HTTP_OK) {
+                return null;
+            }
+            return objectMapper.readTree(response.body());
+        } catch (IOException exception) {
+            return null;
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            return null;
+        }
+    }
+
+    private static SynopWeatherSuggestion observationSuggestion(JsonNode root, String stationName,
+            Instant boundary) {
+        if (root == null) {
+            return SynopWeatherSuggestion.none();
+        }
+        String observedAt = matchingTimestamp(root.path("timestamps"), boundary);
+        if (observedAt == null) {
+            return SynopWeatherSuggestion.none();
+        }
+        JsonNode features = root.path("features");
+        if (!features.isArray() || features.isEmpty()) {
+            return SynopWeatherSuggestion.none();
+        }
+        JsonNode parameters = features.get(0).path("properties").path("parameters");
+        if (!parameters.isObject()) {
+            return SynopWeatherSuggestion.none();
+        }
+        WeatherCategory category = deriveCategory(
+                readCode(parameters, PARAMETER_CLOUD_COVER, CLOUD_COVER_MAX),
+                readCode(parameters, PARAMETER_PRESENT_WEATHER, CODE_MAX),
+                readCode(parameters, PARAMETER_VISIBILITY, CODE_MAX));
+        if (category == null) {
+            return SynopWeatherSuggestion.none();
+        }
+        return new SynopWeatherSuggestion(category, stationName, observedAt);
+    }
+
+    private static String matchingTimestamp(JsonNode timestamps, Instant boundary) {
+        if (!timestamps.isArray()) {
+            return null;
+        }
+        for (JsonNode timestamp : timestamps) {
+            if (!timestamp.isTextual()) {
+                return null;
+            }
+            String text = timestamp.asText();
+            if (boundary.equals(parseTimestamp(text))) {
+                return text;
+            }
+        }
+        return null;
+    }
+
+    private static Instant parseTimestamp(String text) {
+        try {
+            return Instant.parse(text);
+        } catch (RuntimeException exception) {
+            return null;
+        }
+    }
+
+    private static WeatherCategory deriveCategory(Integer cloudCover, Integer presentWeather,
+            Integer visibility) {
+        if (hasFogSignal(presentWeather, visibility)) {
+            return WeatherCategory.FOG;
+        }
+        return cloudCategory(cloudCover);
+    }
+
+    private static boolean hasFogSignal(Integer presentWeather, Integer visibility) {
+        return isFogPresentWeather(presentWeather) || isFogVisibility(presentWeather, visibility);
+    }
+
+    private static boolean isFogPresentWeather(Integer presentWeather) {
+        return presentWeather != null
+                && presentWeather >= FOG_PRESENT_WEATHER_MIN && presentWeather <= FOG_PRESENT_WEATHER_MAX;
+    }
+
+    private static boolean isFogVisibility(Integer presentWeather, Integer visibility) {
+        return presentWeather == null && visibility != null && visibility <= FOG_VISIBILITY_MAX;
+    }
+
+    private static WeatherCategory cloudCategory(Integer cloudCover) {
+        if (cloudCover == null) {
+            return null;
+        }
+        if (cloudCover <= SUNNY_CLOUD_MAX) {
+            return WeatherCategory.SUNNY;
+        }
+        if (cloudCover <= CLOUDY_CLOUD_MAX) {
+            return WeatherCategory.CLOUDY;
+        }
+        if (cloudCover <= VERY_CLOUDY_CLOUD_MAX) {
+            return WeatherCategory.VERY_CLOUDY;
+        }
+        return null;
+    }
+
+    private static Integer readCode(JsonNode parameters, String name, int max) {
+        JsonNode value = firstDataValue(parameters.path(name));
+        if (value == null) {
+            return null;
+        }
+        return wholeCode(value, max);
+    }
+
+    private static JsonNode firstDataValue(JsonNode parameter) {
+        if (!parameter.isObject()) {
+            return null;
+        }
+        JsonNode data = parameter.path("data");
+        if (!data.isArray() || data.isEmpty()) {
+            return null;
+        }
+        return data.get(0);
+    }
+
+    private static Integer wholeCode(JsonNode value, int max) {
+        if (!value.isIntegralNumber() || !value.canConvertToInt()) {
+            return null;
+        }
+        int code = value.intValue();
+        return code >= CODE_MIN && code <= max ? code : null;
+    }
+}

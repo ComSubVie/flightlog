@@ -147,7 +147,8 @@ class FlightWeatherBackfillApiTest {
                 "windDirectionDegrees", 0,
                 "airPressureHpa", new BigDecimal("1013.3"),
                 "humidityPercent", new BigDecimal("55.6"),
-                "sunDurationSeconds", 124));
+                "sunDurationSeconds", 124,
+                "weatherCategory", "SUNNY"));
         String allSetBefore = readFlight(allSetId);
 
         Map<String, Object> partialFields = new LinkedHashMap<>();
@@ -156,6 +157,7 @@ class FlightWeatherBackfillApiTest {
         partialFields.put("batteryConnectionMode", "SERIES");
         partialFields.put("purpose", "TRAINING");
         partialFields.put("weather", "  Preserved weather  ");
+        partialFields.put("weatherCategory", "FOG");
         partialFields.put("temperatureCelsius", new BigDecimal("15.50"));
         partialFields.put("energyUsedWh", new BigDecimal("123.4500"));
         partialFields.put("fuelUsedMl", new BigDecimal("12.5000"));
@@ -197,6 +199,7 @@ class FlightWeatherBackfillApiTest {
         assertEquals("SERIES", partial.path("batteryConnectionMode").asText());
         assertEquals("TRAINING", partial.path("purpose").asText());
         assertEquals("Preserved weather", partial.path("weather").asText());
+        assertEquals("FOG", partial.path("weatherCategory").asText());
         assertEquals(480, partial.path("durationSeconds").intValue());
         assertEquals(45, partial.path("motorRunTimeSeconds").intValue());
         assertDecimal(partial, "temperatureCelsius", "15.50");
@@ -216,6 +219,10 @@ class FlightWeatherBackfillApiTest {
         assertEquals("123.4500", storedDecimal(partialId, "energy_used_wh"));
         assertEquals("12.5000", storedDecimal(partialId, "fuel_used_ml"));
         assertEquals("Preserved weather", storedString(partialId, "weather"));
+        assertEquals("FOG", storedString(partialId, "weather_category"));
+        assertEquals("SUNNY", storedString(allSetId, "weather_category"));
+        assertTrue(storedString(secondId, "weather_category") == null,
+                "Backfill never writes a weather category");
         assertSameFlight(allSetBefore, readFlight(allSetId), "all-set flight stays unchanged");
         assertEquals(1, auditCount(partialId, "Weather suggestion applied"));
         assertEquals(0, auditCount(allSetId, "Weather suggestion applied"));
@@ -228,6 +235,8 @@ class FlightWeatherBackfillApiTest {
         assertDecimal(second, "airPressureHpa", "1000.0");
         assertDecimal(second, "humidityPercent", "50.0");
         assertEquals(60, second.path("sunDurationSeconds").intValue());
+        assertTrue(second.path("weatherCategory").isNull(),
+                "Backfill leaves a null weather category as null");
 
         int requestsBeforeSecondRun = STUB.requests().size();
         String secondBody = mockMvc.perform(authenticated(post("/api/flights/weather-backfill"), adminToken))

@@ -36,8 +36,8 @@ class BackupImportFlightApplier {
                     item.details().windSpeedKmh(), item.details().windGustKmh(),
                     item.details().windDirectionDegrees(), item.details().airPressureHpa(),
                     item.details().humidityPercent(), item.details().sunDurationSeconds(),
-                    item.details().energyUsedWh(), item.details().fuelUsedMl(),
-                    item.details().motorRunTimeSeconds()), item.durationSeconds());
+                    item.details().weatherCategory(), item.details().energyUsedWh(),
+                    item.details().fuelUsedMl(), item.details().motorRunTimeSeconds()), item.durationSeconds());
             row.restoreBackupFields(new Flight.BackupValues(state.pilots().get(item.pilotKey()),
                     state.airfields().get(item.airfieldKey()), state.models().get(item.modelKey()), flightBatteries,
                     item.takeoffAt(), item.durationSeconds(), item.details().takeoffLandingCount(),
