@@ -184,7 +184,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Feature-T56](tickets/done/Feature-T56.md) | done | Add flying-day summaries and a calendar view | 2026-12-30 | 86121974 |
 | [Feature-T57](tickets/done/Feature-T57.md) | done | Add text search to pilot, airfield, and flight registers | 2026-12-30 |  |
 | [Feature-T58](tickets/done/Feature-T58.md) | done | Add global search | 2026-12-30 |  |
-| [Feature-T59](tickets/Feature-T59.md) | to-do | Add saved register and statistics views |  |  |
+| [Feature-T59](tickets/done/Feature-T59.md) | done | Add saved register and statistics views | 2026-12-31 |  |
 | [Feature-T60](tickets/Feature-T60.md) | to-do | Add user theme and timezone preferences |  |  |
 | [Feature-T61](tickets/done/Feature-T61.md) | done | Use klima-v2-10min weather data and add pressure, humidity, and sun duration | 2026-12-30 |  |
 | [Feature-T62](tickets/done/Feature-T62.md) | done | Fill missing flight weather values from GeoSphere Austria | 2026-12-30 |  |
