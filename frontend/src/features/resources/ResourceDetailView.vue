@@ -1153,7 +1153,7 @@ const detailFields = computed<DetailField[]>(() => {
       ['Air pressure', formattedUnit(flightItem.airPressureHpa, 'hPa')],
       ['Humidity', formattedUnit(flightItem.humidityPercent, '%')],
       ['Sun duration', formattedUnit(flightItem.sunDurationSeconds, 's')],
-      ['Weather category', flightItem.weatherCategory ? humanize(flightItem.weatherCategory) : '—'],
+      ['Weather category', weatherCategoryLabel(flightItem.weatherCategory)],
       ['Energy used', formattedUnit(flightItem.energyUsedWh, 'Wh')],
       ['Fuel used', formattedUnit(flightItem.fuelUsedMl, 'ml')],
       ['Motor run time', formatDuration(flightItem.motorRunTimeSeconds)],
@@ -1235,6 +1235,14 @@ function formattedDegrees(value: unknown): string {
 
 function humanize(value?: string): string {
   return (value ?? 'Unknown event').replaceAll('_', ' ').toLowerCase().replace(/(^| )\w/g, (letter) => letter.toUpperCase())
+}
+
+const weatherCategoryLabels: Record<string, string> = {
+  SUNNY: 'Sunny', CLOUDY: 'Cloudy', VERY_CLOUDY: 'Very cloudy', FOG: 'Fog',
+}
+
+function weatherCategoryLabel(value?: string | null): string {
+  return value ? weatherCategoryLabels[value] ?? humanize(value) : '—'
 }
 
 function safeExternalUrl(value: unknown): string {

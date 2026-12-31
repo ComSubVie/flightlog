@@ -2073,6 +2073,31 @@ class BackupMergeApiTest {
         ensureSnapshotAdmin();
         token = login("snapshot-admin", PASSWORD);
 
+        for (String category : List.of("SUNNY", "CLOUDY", "VERY_CLOUDY", "FOG")) {
+            ObjectNode categoryReplacement = snapshot.deepCopy();
+            ((ObjectNode) findByKey(categoryReplacement.path("flights"), targetKey))
+                    .put("weatherCategory", category);
+            JsonNode replacementAdmin = findByKey(exportedSnapshot(token).path("users"),
+                    "snapshot-admin-key");
+            ((com.fasterxml.jackson.databind.node.ArrayNode) categoryReplacement.path("users"))
+                    .add(replacementAdmin.deepCopy());
+            String categoryInput = MAPPER.writeValueAsString(categoryReplacement);
+            JsonNode categoryPreview = MAPPER.readTree(replacePreview(categoryInput, token)
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+            replaceImport(categoryInput, token, categoryPreview.path("previewToken").asText(), true)
+                    .andExpect(status().isOk());
+            String categoryToken = login("snapshot-admin", PASSWORD);
+            JsonNode categoryExport = EXACT_MAPPER.readTree(export(categoryToken));
+            assertEquals(category,
+                    findByKey(categoryExport.path("flights"), targetKey).path("weatherCategory").asText(),
+                    "Replace round-trip for " + category);
+            assertEquals(unrelatedFlight, findByKey(categoryExport.path("flights"), unrelatedFlightKey));
+            assertEquals(unrelatedComment, findByKey(categoryExport.path("comments"), unrelatedCommentKey));
+            assertEquals(unrelatedAudit, findByKey(categoryExport.path("auditEntries"), unrelatedAuditKey));
+            ensureSnapshotAdmin();
+            token = login("snapshot-admin", PASSWORD);
+        }
+
         JsonNode beforeInvalid = exportedSnapshot(token);
         long auditsBeforeInvalid = audits.count();
         for (String invalidName : List.of("temperature-range", "purpose-enum", "category-enum",

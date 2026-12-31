@@ -263,6 +263,21 @@ describe('flight context frontend', () => {
     }
   })
 
+  it('renders the exact human label for every weather category and a dash for null', async () => {
+    for (const [category, label] of [
+      ['SUNNY', 'Sunny'], ['CLOUDY', 'Cloudy'], ['VERY_CLOUDY', 'Very cloudy'], ['FOG', 'Fog'],
+    ] as const) {
+      mocks.getFlight.mockResolvedValue({ ...flightRecord, weatherCategory: category })
+      const wrapper = trackedMount(ResourceDetailView)
+      await flushPromises()
+      expect(cellValue(wrapper, 'Weather category'), category).toBe(label)
+    }
+    mocks.getFlight.mockResolvedValue({ ...flightRecord, weatherCategory: null })
+    const empty = trackedMount(ResourceDetailView)
+    await flushPromises()
+    expect(cellValue(empty, 'Weather category')).toBe('—')
+  })
+
   it('shows a stored sun duration of zero seconds instead of a dash', async () => {
     mocks.getFlight.mockResolvedValue({ ...emptyContextFlight, sunDurationSeconds: 0 })
     const wrapper = trackedMount(ResourceDetailView)
