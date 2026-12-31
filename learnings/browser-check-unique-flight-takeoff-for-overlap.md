@@ -4,7 +4,7 @@ A late browser-check scenario that creates a flight can hit a same-model overlap
 
 ## What Happened
 
-In FlightLog Feature-T51 run `Feature-T51-20261229-1930`, the new `flight-context-admin` scenario in [browser-check.mjs](../frontend/tools/browser-check.mjs:45328) creates a synthetic flight. Its first run used a relative takeoff time helper and failed with a `409 /api/flights` overlap response, as retained at line 89 of `harness/runs/Feature-T51-20261229-1930/evidence/frontend-browser-check-failed-overlap.log` (`The aircraft model is already flying during this interval`). The scenario now sends the explicit `takeoffAt: "2035-06-15T12:00:00Z"` and the final browser run passes every scenario including `ADMIN: flight-context-admin`. Evaluator pass 1 verified the failure log, the scenario value, and the final passing log in `harness/runs/Feature-T51-20261229-1930/evidence/evaluator-1/`.
+In FlightLog Feature-T51 run `Feature-T51-20261229-1930`, the new `flight-context-admin` scenario in [browser-check.mjs](../frontend/tools/browser-check.mjs:46015) creates a synthetic flight. Its first run used a relative takeoff time helper and failed with a `409 /api/flights` overlap response, as retained at line 89 of `harness/runs/Feature-T51-20261229-1930/evidence/frontend-browser-check-failed-overlap.log` (`The aircraft model is already flying during this interval`). The scenario now sends the explicit `takeoffAt: "2035-06-15T12:00:00Z"` and the final browser run passes every scenario including `ADMIN: flight-context-admin`. Evaluator pass 1 verified the failure log, the scenario value, and the final passing log in `harness/runs/Feature-T51-20261229-1930/evidence/evaluator-1/`.
 
 ## Takeaway
 

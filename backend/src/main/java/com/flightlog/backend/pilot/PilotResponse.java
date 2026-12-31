@@ -15,8 +15,8 @@ public record PilotResponse(Long id, String name, @Schema(types = {"string", "nu
                 description = "Sum of durationSeconds across all recorded flights for this pilot; 0 when none exist.")
         Long totalDurationSeconds,
         @Schema(types = {"string", "null"}, format = "date",
-                description = "UTC date of the latest recorded flight for this pilot, or null when the pilot has no "
-                        + "recorded flights.")
+                description = "Date of the latest recorded flight for this pilot in the caller's preferred timezone, or "
+                        + "null when the pilot has no recorded flights.")
         LocalDate lastFlightDate) {
     public static PilotResponse from(Pilot pilot, long flightCount, long totalDurationSeconds,
             LocalDate lastFlightDate) {

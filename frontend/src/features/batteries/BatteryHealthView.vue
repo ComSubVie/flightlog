@@ -370,8 +370,8 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .battery-health { display: grid; min-width: 0; gap: 14px; }
-.battery-health-heading h2 { margin: 4px 0 0; color: #35443a; font-family: 'Barlow Condensed', sans-serif; font-size: 26px; font-weight: 600; }
-.battery-health-heading p { max-width: 660px; margin: 7px 0 0; color: #7d8980; font-size: 12px; line-height: 1.6; }
+.battery-health-heading h2 { margin: 4px 0 0; color: var(--c-35443a); font-family: 'Barlow Condensed', sans-serif; font-size: 26px; font-weight: 600; }
+.battery-health-heading p { max-width: 660px; margin: 7px 0 0; color: var(--c-7d8980); font-size: 12px; line-height: 1.6; }
 .battery-health-loading { display: grid; gap: 14px; }
 .battery-health-loading p { margin: 0; }
 .battery-health-filters { display: grid; min-width: 0; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 11px; }
@@ -379,14 +379,14 @@ onBeforeUnmount(() => {
 .filter-field .filter-input, .filter-field .filter-select { width: 100%; min-width: 0; box-sizing: border-box; }
 .filter-actions { display: grid; grid-template-rows: subgrid; grid-row: span 3; gap: 5px; align-items: start; }
 .filter-actions .button { grid-row: 2; justify-self: start; }
-.battery-health-summary { margin: 0; color: #637168; font-size: 11px; }
+.battery-health-summary { margin: 0; color: var(--c-637168); font-size: 11px; }
 .battery-health-group { display: grid; min-width: 0; gap: 9px; }
-.battery-health-group h3 { margin: 6px 0 0; color: #35443a; font-family: 'Barlow Condensed', sans-serif; font-size: 21px; font-weight: 600; }
+.battery-health-group h3 { margin: 6px 0 0; color: var(--c-35443a); font-family: 'Barlow Condensed', sans-serif; font-size: 21px; font-weight: 600; }
 .battery-health-tabs { display: grid; min-width: 0; gap: 10px; }
 .battery-health-tablist { display: flex; min-width: 0; flex-wrap: wrap; gap: 6px; }
-.battery-health-tab { box-sizing: border-box; max-width: 100%; min-height: 36px; padding: 6px 10px; color: #35443a; background: #fff; border: 1px solid #dfe4dc; border-radius: 4px; cursor: pointer; font-family: 'Manrope', sans-serif; font-size: 11px; font-weight: 600; line-height: 1.3; text-align: left; overflow-wrap: anywhere; }
-.battery-health-tab:hover { background: #f0f2ed; border-color: #bdc8be; }
-.battery-health-tab[aria-selected="true"] { color: #fff; background: #24352d; border-color: #24352d; }
+.battery-health-tab { box-sizing: border-box; max-width: 100%; min-height: 36px; padding: 6px 10px; color: var(--c-35443a); background: var(--surface); border: 1px solid var(--c-dfe4dc); border-radius: 4px; cursor: pointer; font-family: 'Manrope', sans-serif; font-size: 11px; font-weight: 600; line-height: 1.3; text-align: left; overflow-wrap: anywhere; }
+.battery-health-tab:hover { background: var(--c-f0f2ed); border-color: var(--c-bdc8be); }
+.battery-health-tab[aria-selected="true"] { color: var(--inverse-text); background: var(--c-24352d); border-color: var(--c-24352d); }
 .battery-health-tabpanel { display: block; box-sizing: border-box; width: 100%; min-width: 0; }
 .battery-health-invalid { margin: 0; }
 </style>

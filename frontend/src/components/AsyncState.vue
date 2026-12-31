@@ -37,5 +37,5 @@ defineEmits<{ retry: [] }>()
 </script>
 
 <style scoped>
-.async-symbol-error { color: #b4513d; background: #f9e9e3; }
+.async-symbol-error { color: var(--c-b4513d); background: var(--c-f9e9e3); }
 </style>

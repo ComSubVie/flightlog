@@ -4,6 +4,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { ApiError } from '../../api/client'
 import type { ModelStatisticsResponse, PilotStatisticsResponse } from '../../api/types'
 import ResourceStatisticsSection from './ResourceStatisticsSection.vue'
+import { FLIGHT_STATISTICS_CHART_DESCRIPTIONS } from '../statistics/flightStatistics'
 
 const mocks = vi.hoisted(() => ({
   pilotStatistics: vi.fn(),
@@ -204,6 +205,7 @@ describe.each(['ADMIN', 'PILOT', 'VIEWER'])('ResourceStatisticsSection for %s', 
     expect(wrapper.text()).not.toContain('airfieldId')
 
     const heatmap = assertChartAccessibility(wrapper, 'Flight calendar heatmap', 'Flights per day')
+    expect(heatmap.get('svg > desc').text()).toBe(FLIGHT_STATISTICS_CHART_DESCRIPTIONS.calendarHeatmap)
     expect(heatmap.findAll('table thead th').map((header) => header.text())).toEqual(['Date', 'Flights'])
     expect(heatmap.findAll('tbody tr').map((row) => [...row.findAll('th, td')].map((cell) => cell.text())))
       .toEqual([
@@ -213,6 +215,7 @@ describe.each(['ADMIN', 'PILOT', 'VIEWER'])('ResourceStatisticsSection for %s', 
         ['2025-02-03', '1'],
       ])
     const flights = assertChartAccessibility(wrapper, 'Monthly flights', 'Flights')
+    expect(flights.get('svg > desc').text()).toBe(FLIGHT_STATISTICS_CHART_DESCRIPTIONS.monthlyFlights)
     expect(flights.findAll('table thead th').map((header) => header.text()))
       .toEqual(['Month', 'Flights', 'Flight time'])
     expect(flights.findAll('table tbody tr').map((row) => [...row.findAll('th, td')].map((cell) => cell.text())))
@@ -222,8 +225,9 @@ describe.each(['ADMIN', 'PILOT', 'VIEWER'])('ResourceStatisticsSection for %s', 
         ['2025-02', '0', '—'],
       ])
     expect(flights.findAll('svg .chart-axis-label').map((label) => label.text()))
-      .toEqual(expect.arrayContaining(['Flights', 'Month (UTC)']))
+      .toEqual(expect.arrayContaining(['Flights', 'Month (preferred timezone)']))
     const hours = assertChartAccessibility(wrapper, 'Monthly flight hours', 'Flight hours')
+    expect(hours.get('svg > desc').text()).toBe(FLIGHT_STATISTICS_CHART_DESCRIPTIONS.monthlyFlightHours)
     expect(hours.findAll('table thead th').map((header) => header.text()))
       .toEqual(['Month', 'Flights', 'Flight hours'])
     expect(hours.findAll('table tbody tr').map((row) => [...row.findAll('th, td')].map((cell) => cell.text())))
@@ -233,7 +237,7 @@ describe.each(['ADMIN', 'PILOT', 'VIEWER'])('ResourceStatisticsSection for %s', 
         ['2025-02', '0', '0.0 h'],
       ])
     expect(hours.findAll('svg .chart-axis-label').map((label) => label.text()))
-      .toEqual(expect.arrayContaining(['Flight hours', 'Month (UTC)']))
+      .toEqual(expect.arrayContaining(['Flight hours', 'Month (preferred timezone)']))
 
     expect(mocks.pilotStatistics).toHaveBeenCalledTimes(1)
     expect(mocks.pilotStatistics).toHaveBeenCalledWith(12)
@@ -278,6 +282,7 @@ describe.each(['ADMIN', 'PILOT', 'VIEWER'])('ResourceStatisticsSection for %s', 
     expect(wrapper.text()).not.toContain('Hidden airfield')
 
     const flights = assertChartAccessibility(wrapper, 'Monthly flights', 'Flights')
+    expect(flights.get('svg > desc').text()).toBe(FLIGHT_STATISTICS_CHART_DESCRIPTIONS.monthlyFlights)
     expect(flights.findAll('table thead th').map((header) => header.text()))
       .toEqual(['Month', 'Flights', 'Flight time'])
     expect(flights.findAll('table tbody tr').map((row) => [...row.findAll('th, td')].map((cell) => cell.text())))
@@ -286,6 +291,7 @@ describe.each(['ADMIN', 'PILOT', 'VIEWER'])('ResourceStatisticsSection for %s', 
         ['2025-01', '4', '1h 02m'],
       ])
     const hours = assertChartAccessibility(wrapper, 'Monthly flight hours', 'Flight hours')
+    expect(hours.get('svg > desc').text()).toBe(FLIGHT_STATISTICS_CHART_DESCRIPTIONS.monthlyFlightHours)
     expect(hours.findAll('table thead th').map((header) => header.text()))
       .toEqual(['Month', 'Flights', 'Flight hours'])
     expect(hours.findAll('table tbody tr').map((row) => [...row.findAll('th, td')].map((cell) => cell.text())))

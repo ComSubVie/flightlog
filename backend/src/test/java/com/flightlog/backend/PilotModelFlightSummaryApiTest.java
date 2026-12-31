@@ -460,8 +460,8 @@ class PilotModelFlightSummaryApiTest {
         assertEquals(java.util.List.of("string", "null"), textList(property.path("type")),
                 "PilotResponse.lastFlightDate type");
         assertEquals("date", property.path("format").asText(), "PilotResponse.lastFlightDate format");
-        assertEquals("UTC date of the latest recorded flight for this pilot, or null when the pilot has no "
-                + "recorded flights.", property.path("description").asText(),
+        assertEquals("Date of the latest recorded flight for this pilot in the caller's preferred timezone, "
+                + "or null when the pilot has no recorded flights.", property.path("description").asText(),
                 "PilotResponse.lastFlightDate description");
         assertFalse(property.has("nullable"), "lastFlightDate must not set nullable");
         assertFalse(property.has("anyOf"), "lastFlightDate must not use anyOf");

@@ -20,6 +20,9 @@ const mocks = vi.hoisted(() => {
     removeSavedView: vi.fn(),
     replace,
     router: { replace },
+    loadPreferences: vi.fn(),
+    applyPreferencesTheme: vi.fn(),
+    resetPreferences: vi.fn(),
     role: 'ADMIN',
     route: { name: 'statistics', query: {} as Record<string, string | string[] | undefined> },
   }
@@ -60,10 +63,19 @@ vi.mock('../../stores/auth', () => ({
   }),
 }))
 
+vi.mock('../../stores/preferences', () => ({
+  usePreferencesStore: () => ({
+    load: mocks.loadPreferences,
+    applyTheme: mocks.applyPreferencesTheme,
+    reset: mocks.resetPreferences,
+  }),
+}))
+
 import AppLayout from '../../layouts/AppLayout.vue'
 import StatisticsView from './StatisticsView.vue'
 import { clearSavedViewsCache } from '../savedViews/savedViews'
 import {
+  FLIGHT_STATISTICS_CHART_DESCRIPTIONS,
   FLIGHT_STATISTICS_CHART_TITLES,
   FLIGHT_STATISTICS_SECTION_TITLES,
   HOUR_KEYS,
@@ -313,6 +325,9 @@ beforeEach(() => {
   mocks.createSavedView.mockReset()
   mocks.removeSavedView.mockReset()
   clearSavedViewsCache()
+  mocks.loadPreferences.mockResolvedValue(undefined)
+  mocks.applyPreferencesTheme.mockReset()
+  mocks.resetPreferences.mockReset()
   mocks.statistics.mockResolvedValue(statisticsFixture())
   mocks.replace.mockImplementation((location: { query?: Record<string, string | string[] | undefined> }) => {
     mocks.route.query = { ...(location.query ?? {}) }
@@ -413,12 +428,12 @@ describe('StatisticsView role parity and content', () => {
     ])
     const hourTable = chartFigure(wrapper, 'Flights by hour of day').get('table')
     expect(hourTable.findAll('thead th').map((header) => header.text()))
-      .toEqual(['Hour (UTC)', 'Flights', 'Flight time'])
+      .toEqual(['Hour (preferred timezone)', 'Flights', 'Flight time'])
     expect(tableRows(hourTable)).toHaveLength(24)
     expect(tableRows(hourTable)[10]).toEqual(['10', '3', '10m 00s'])
     const monthTable = chartFigure(wrapper, 'Flights by month').get('table')
     expect(monthTable.findAll('thead th').map((header) => header.text()))
-      .toEqual(['Month (UTC)', 'Flights', 'Flight time'])
+      .toEqual(['Month (preferred timezone)', 'Flights', 'Flight time'])
     expect(tableRows(monthTable)[0]).toEqual(['Jan', '11', '1h 02m'])
 
     const airfieldsTable = wrapper.get('table[aria-label="Top airfields"]')
@@ -899,6 +914,7 @@ function buildLayoutRouter() {
           { path: 'statistics', name: 'statistics', component: StatisticsView },
           { path: 'users', name: 'users', component: StubPage('users') },
           { path: 'data-transfer', name: 'data-transfer', component: StubPage('data-transfer') },
+          { path: 'preferences', name: 'preferences', component: StubPage('preferences') },
         ],
       },
     ],
@@ -1022,6 +1038,15 @@ describe('StatisticsView chart tooltips', () => {
     }
 
     expect(wrapper.findAll('figure[data-chart-title]')).toHaveLength(7)
+    const descriptions: Record<string, string> = {
+      [FLIGHT_STATISTICS_CHART_TITLES.calendarHeatmap]: FLIGHT_STATISTICS_CHART_DESCRIPTIONS.calendarHeatmap,
+      [FLIGHT_STATISTICS_CHART_TITLES.monthlyFlights]: FLIGHT_STATISTICS_CHART_DESCRIPTIONS.monthlyFlights,
+      [FLIGHT_STATISTICS_CHART_TITLES.monthlyFlightHours]: FLIGHT_STATISTICS_CHART_DESCRIPTIONS.monthlyFlightHours,
+      [FLIGHT_STATISTICS_CHART_TITLES.durationDistribution]: FLIGHT_STATISTICS_CHART_DESCRIPTIONS.durationDistribution,
+      [FLIGHT_STATISTICS_CHART_TITLES.weekdayFlights]: FLIGHT_STATISTICS_CHART_DESCRIPTIONS.weekdayFlights,
+      [FLIGHT_STATISTICS_CHART_TITLES.hourFlights]: FLIGHT_STATISTICS_CHART_DESCRIPTIONS.hourFlights,
+      [FLIGHT_STATISTICS_CHART_TITLES.monthFlights]: FLIGHT_STATISTICS_CHART_DESCRIPTIONS.monthFlights,
+    }
     for (const title of CHART_TITLES) {
       const figure = chartFigure(wrapper, title)
       const capId = figure.attributes('aria-labelledby')
@@ -1036,6 +1061,7 @@ describe('StatisticsView chart tooltips', () => {
       expect(figure.findAll('svg title')).toHaveLength(1)
       expect(figure.findAll('svg > title')).toHaveLength(1)
       expect(figure.findAll('svg > desc')).toHaveLength(1)
+      expect(figure.get('svg > desc').text()).toBe(descriptions[title])
       expect(figure.findAll('svg rect title, svg circle title, svg polygon title, svg path title'))
         .toHaveLength(0)
       const tooltip = figure.get('.chart-tooltip')

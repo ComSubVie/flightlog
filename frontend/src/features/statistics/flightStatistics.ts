@@ -30,13 +30,13 @@ export const FLIGHT_STATISTICS_CHART_TITLES = {
 } as const
 
 export const FLIGHT_STATISTICS_CHART_DESCRIPTIONS = {
-  calendarHeatmap: 'UTC flight counts per calendar day from the matching flights; intensity is supplementary and the data table lists every day.',
-  monthlyFlights: 'Number of matching flights per UTC calendar month; values are whole flight counts.',
-  monthlyFlightHours: 'Flight hours per UTC calendar month; values are totalDurationSeconds divided by 3600 to one decimal place.',
+  calendarHeatmap: 'Flight counts per calendar day in your preferred timezone from the matching flights; intensity is supplementary and the data table lists every day.',
+  monthlyFlights: 'Number of matching flights per calendar month in your preferred timezone; values are whole flight counts.',
+  monthlyFlightHours: 'Flight hours per calendar month in your preferred timezone; values are totalDurationSeconds divided by 3600 to one decimal place.',
   durationDistribution: 'Number of matching flights in each fixed duration bucket in seconds.',
-  weekdayFlights: 'Number of matching flights per UTC weekday; values are whole flight counts.',
-  hourFlights: 'Number of matching flights per UTC takeoff hour; values are whole flight counts.',
-  monthFlights: 'Number of matching flights per UTC calendar month; values are whole flight counts.',
+  weekdayFlights: 'Number of matching flights per weekday in your preferred timezone; values are whole flight counts.',
+  hourFlights: 'Number of matching flights per takeoff hour in your preferred timezone; values are whole flight counts.',
+  monthFlights: 'Number of matching flights per calendar month in your preferred timezone; values are whole flight counts.',
 } as const
 
 export const FLIGHT_STATISTICS_LEGENDS = {
@@ -46,9 +46,9 @@ export const FLIGHT_STATISTICS_LEGENDS = {
 } as const
 
 export const FLIGHT_STATISTICS_AXIS_LABELS = {
-  monthUtc: 'Month (UTC)',
-  weekdayUtc: 'Weekday (UTC)',
-  hourUtc: 'Hour (UTC)',
+  monthUtc: 'Month (preferred timezone)',
+  weekdayUtc: 'Weekday (preferred timezone)',
+  hourUtc: 'Hour (preferred timezone)',
 } as const
 
 export const DETAIL_STATISTICS_SECTION_TITLE = 'Flight statistics'

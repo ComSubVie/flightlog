@@ -177,18 +177,18 @@ watch(() => route.query.q, () => {
 .search-page-label { white-space: nowrap; }
 .search-page-input { flex: 1 1 220px; min-width: 0; }
 .search-page-submit { flex: 0 0 auto; }
-.search-prompt, .search-loading, .search-empty { margin: 0; color: #7d8980; font-size: 12px; }
-.search-error { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0 0 14px; padding: 12px 14px; color: #a34938; background: #fff; border: 1px solid #dfe4dc; border-radius: 4px; font-size: 12px; }
+.search-prompt, .search-loading, .search-empty { margin: 0; color: var(--c-7d8980); font-size: 12px; }
+.search-error { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0 0 14px; padding: 12px 14px; color: var(--c-a34938); background: var(--surface); border: 1px solid var(--c-dfe4dc); border-radius: 4px; font-size: 12px; }
 .search-error p { margin: 0; }
-.search-note { margin: 0 0 14px; color: #7d8980; font-size: 12px; }
+.search-note { margin: 0 0 14px; color: var(--c-7d8980); font-size: 12px; }
 .search-group { display: grid; min-width: 0; gap: 10px; margin-bottom: 22px; }
-.search-group h2 { margin: 0; color: #35443a; font-family: 'Barlow Condensed', sans-serif; font-size: 24px; font-weight: 600; }
+.search-group h2 { margin: 0; color: var(--c-35443a); font-family: 'Barlow Condensed', sans-serif; font-size: 24px; font-weight: 600; }
 .search-result-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; min-width: 0; }
 .search-result-item { min-width: 0; }
-.search-result-link { display: grid; gap: 3px; padding: 10px 12px; background: #fff; border: 1px solid #dfe4dc; border-radius: 4px; min-width: 0; }
-.search-result-link:hover { border-color: #bdc8be; }
-.search-result-label { color: #2f4637; font-size: 12px; font-weight: 700; overflow-wrap: anywhere; }
-.search-result-context { color: #8b978d; font-size: 11px; overflow-wrap: anywhere; }
+.search-result-link { display: grid; gap: 3px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--c-dfe4dc); border-radius: 4px; min-width: 0; }
+.search-result-link:hover { border-color: var(--c-bdc8be); }
+.search-result-label { color: var(--c-2f4637); font-size: 12px; font-weight: 700; overflow-wrap: anywhere; }
+.search-result-context { color: var(--c-8b978d); font-size: 11px; overflow-wrap: anywhere; }
 @media (max-width: 680px) {
   .search-page-form { align-items: stretch; flex-direction: column; }
   .search-page-input { flex: 0 0 auto; width: 100%; box-sizing: border-box; }

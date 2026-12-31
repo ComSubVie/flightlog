@@ -674,6 +674,64 @@ class FlightStatisticsApiTest {
                 "totalDurationSeconds"));
         assertArrayRef(schemas, "FlightStatisticsYearResponse", "months",
                 "#/components/schemas/FlightStatisticsMonthResponse");
+        assertPreferredTimezoneDescriptions(schemas);
+    }
+
+    private void assertPreferredTimezoneDescriptions(JsonNode schemas) {
+        JsonNode response = schemas.path("FlightStatisticsResponse").path("properties");
+        assertEquals("Graphical flight timeline with zero-filled daily and monthly buckets in the caller's "
+                + "preferred timezone.", response.path("timeline").path("description").asText());
+        assertEquals("Fixed weekday, hour-of-day, and month groups in the caller's preferred timezone with "
+                + "zero-filled entries.", response.path("timePatterns").path("description").asText());
+        assertEquals("Zero-filled year totals with twelve months each in the caller's preferred timezone.",
+                response.path("yearOverYear").path("description").asText());
+        JsonNode timeline = schemas.path("FlightStatisticsTimelineResponse").path("properties");
+        assertEquals("One entry per calendar day in the caller's preferred timezone from the earliest to the "
+                + "latest matching takeoff date, including days with 0 flights; empty when no flight matches.",
+                timeline.path("daily").path("description").asText());
+        assertEquals("One entry per calendar month in the caller's preferred timezone from the earliest to the "
+                + "latest matching takeoff month, including months with 0 flights; empty when no flight matches.",
+                timeline.path("monthly").path("description").asText());
+        JsonNode day = schemas.path("FlightStatisticsDayResponse").path("properties");
+        assertEquals("Calendar date in YYYY-MM-DD format in the caller's preferred timezone for this timeline "
+                + "bucket.", day.path("date").path("description").asText());
+        assertEquals("Number of matching flights taking off on this date in the caller's preferred timezone; 0 "
+                + "for days without flights.", day.path("flights").path("description").asText());
+        JsonNode month = schemas.path("FlightStatisticsMonthResponse").path("properties");
+        assertEquals("Calendar year of the month in the caller's preferred timezone; at least 1.",
+                month.path("year").path("description").asText());
+        assertEquals("Calendar month from 1 through 12 in the caller's preferred timezone.",
+                month.path("month").path("description").asText());
+        assertEquals("Number of matching flights taking off in this month in the caller's preferred timezone; 0 "
+                + "for months without flights.", month.path("flights").path("description").asText());
+        assertEquals("Sum of durationSeconds in seconds for matching flights in this month in the caller's "
+                + "preferred timezone; 0 for months without flights.",
+                month.path("totalDurationSeconds").path("description").asText());
+        assertEquals("Group key: the weekday name, the hour number from 0 through 23, or the month number from 1 "
+                + "through 12 in the caller's preferred timezone.",
+                schemas.path("FlightStatisticsPeriodResponse").path("properties").path("key")
+                        .path("description").asText());
+        assertEquals("One entry per calendar year in the caller's preferred timezone from the earliest to the "
+                + "latest matching takeoff year, including years with 0 flights; empty when no flight matches.",
+                schemas.path("FlightStatisticsYearOverYearResponse").path("properties").path("years")
+                        .path("description").asText());
+        JsonNode patterns = schemas.path("FlightStatisticsTimePatternsResponse").path("properties");
+        assertEquals("Twenty-four entries in order with decimal string key values \"0\" through \"23\" for the "
+                + "takeoff hour in the caller's preferred timezone; every entry is present with 0 values when no "
+                + "flight matches.", patterns.path("hours").path("description").asText());
+        assertEquals("Twelve entries in order with decimal string key values \"1\" through \"12\" for the "
+                + "takeoff month in the caller's preferred timezone; every entry is present with 0 values when no "
+                + "flight matches.", patterns.path("months").path("description").asText());
+        JsonNode year = schemas.path("FlightStatisticsYearResponse").path("properties");
+        assertEquals("Calendar year in the caller's preferred timezone; at least 1.",
+                year.path("year").path("description").asText());
+        assertEquals("Number of matching flights taking off in this year in the caller's preferred timezone; 0 "
+                + "for years without flights.", year.path("flights").path("description").asText());
+        assertEquals("Sum of durationSeconds in seconds for matching flights in this year in the caller's "
+                + "preferred timezone; 0 for years without flights.",
+                year.path("totalDurationSeconds").path("description").asText());
+        assertEquals("Always twelve entries for months 1 through 12 in order in the caller's preferred timezone, "
+                + "with 0 values for months without flights.", year.path("months").path("description").asText());
     }
 
     private void createPilots(Account pilotAccount) throws Exception {

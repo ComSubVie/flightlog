@@ -111,12 +111,12 @@ const pageItems = computed<PageItem[]>(() => {
 </script>
 
 <style scoped>
-.pager-total { color: #a3ada5; }
+.pager-total { color: var(--c-a3ada5); }
 :global(.table-scroll:has(~ .pager)) { position: relative; }
 .pager-pages { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px; }
-.pager-page { display: inline-grid; min-width: 26px; height: 30px; padding: 0 6px; place-items: center; color: #596b5e; background: #fff; border: 1px solid #e0e5de; border-radius: 4px; font-family: inherit; font-size: 10px; line-height: 1; cursor: pointer; }
-.pager-page:hover { color: #25322b; border-color: #b6c2b8; }
+.pager-page { display: inline-grid; min-width: 26px; height: 30px; padding: 0 6px; place-items: center; color: var(--c-596b5e); background: var(--surface); border: 1px solid var(--c-e0e5de); border-radius: 4px; font-family: inherit; font-size: 10px; line-height: 1; cursor: pointer; }
+.pager-page:hover { color: var(--c-25322b); border-color: var(--c-b6c2b8); }
 .pager-page-current,
-.pager-page-current:hover { color: #fff; background: #24352d; border-color: #24352d; cursor: default; }
-.pager-ellipsis { display: inline-grid; min-width: 18px; height: 30px; place-items: center; color: #869189; }
+.pager-page-current:hover { color: var(--inverse-text); background: var(--c-24352d); border-color: var(--c-24352d); cursor: default; }
+.pager-ellipsis { display: inline-grid; min-width: 18px; height: 30px; place-items: center; color: var(--c-869189); }
 </style>

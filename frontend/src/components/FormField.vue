@@ -13,5 +13,5 @@ defineProps<{ label: string; fieldId: string; error?: string; hint?: string; req
 </script>
 
 <style scoped>
-.required-mark { color: #d75d3d; }
+.required-mark { color: var(--c-d75d3d); }
 </style>

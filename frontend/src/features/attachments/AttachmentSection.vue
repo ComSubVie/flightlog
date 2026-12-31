@@ -366,7 +366,7 @@ onBeforeUnmount(() => {
 .attachments-panel { display: grid; gap: 12px; }
 .attachments-state { margin: 0; }
 .attachments-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
-.attachments-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid #edf0ec; }
+.attachments-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--c-edf0ec); }
 .attachments-row:last-child { border-bottom: 0; }
 .attachments-meta { display: grid; min-width: 160px; flex: 1; gap: 3px; }
 .attachments-kind { font-family: 'DM Mono', monospace; font-size: 10px; }
@@ -374,7 +374,7 @@ onBeforeUnmount(() => {
 .attachments-size { font-size: 10px; }
 .attachments-preview { width: 72px; height: 72px; border-radius: 4px; object-fit: cover; }
 .attachments-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.attachments-upload { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid #edf0ec; }
+.attachments-upload { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--c-edf0ec); }
 .attachments-upload-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .attachments-file-input { font-size: 11px; }
 </style>

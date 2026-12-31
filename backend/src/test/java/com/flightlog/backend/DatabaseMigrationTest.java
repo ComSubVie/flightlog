@@ -46,7 +46,7 @@ class DatabaseMigrationTest {
             Flyway flyway = context.getBean(Flyway.class);
             assertEquals(0, flyway.info().pending().length);
             assertEquals(flyway.info().all().length, flyway.info().applied().length);
-            assertEquals("14", flyway.info().current().getVersion().getVersion());
+            assertEquals("15", flyway.info().current().getVersion().getVersion());
             assertEquals("validate", context.getEnvironment().getProperty("spring.jpa.hibernate.ddl-auto"));
             JdbcTemplate jdbc = context.getBean(JdbcTemplate.class);
             assertEquals(1, jdbc.queryForObject(
@@ -111,7 +111,7 @@ class DatabaseMigrationTest {
         assertEquals("Synthetic flight", before.get("EVENT"));
         assertEquals(6L, ((Number) before.get("FLIGHT_ID")).longValue());
         assertEquals(4L, ((Number) before.get("BATTERY_ID")).longValue());
-        assertEquals(13, migrations(dataSource, null).migrate().migrationsExecuted);
+        assertEquals(14, migrations(dataSource, null).migrate().migrationsExecuted);
         assertEquals(before, representativeState(jdbc));
         assertEquals(java.util.Set.of("ID", "VERSION", "TRANSFER_KEY", "TARGET_TYPE", "TARGET_ID", "KIND",
                 "FILENAME", "CONTENT_TYPE", "SIZE_BYTES", "CONTENT"),
@@ -130,7 +130,7 @@ class DatabaseMigrationTest {
                 "model_pilots", "batteries", "airfields", "airfield_types", "airfield_shared_pilots", "flights",
                 "flight_batteries", "charges", "charge_cell_voltages", "charge_cell_resistances",
                 "maintenance_entries", "model_images", "comments", "audit_entries", "pilot_images",
-                "battery_pilots", "attachments", "saved_views")),
+                "battery_pilots", "attachments", "saved_views", "user_preferences")),
                 "migration preserves every existing table and adds attachments and saved views");
         jdbc.update("insert into attachments (id, version, transfer_key, target_type, target_id, kind, filename,"
                 + " content_type, size_bytes, content) values (91, 0, 'attachment-key', 'FLIGHT', 6, 'TELEMETRY',"
@@ -177,6 +177,47 @@ class DatabaseMigrationTest {
         assertEquals(0, jdbc.queryForObject(
                 "select count(*) from saved_views where id = 901", Integer.class),
                 "deleting a user removes its saved views through the database cascade");
+        assertEquals(java.util.Set.of("ID", "VERSION", "TRANSFER_KEY", "USER_ID", "THEME", "TIMEZONE"),
+                new java.util.HashSet<>(jdbc.queryForList(
+                        "select column_name from information_schema.columns where table_name = 'USER_PREFERENCES'",
+                        String.class)),
+                "user_preferences table exposes the required columns");
+        assertEquals(2, jdbc.queryForObject(
+                "select count(*) from information_schema.table_constraints where table_name = 'USER_PREFERENCES'"
+                        + " and constraint_type = 'UNIQUE'", Integer.class),
+                "user_preferences has unique transfer key and user constraints");
+        assertEquals("CASCADE", jdbc.queryForObject(
+                "select delete_rule from information_schema.referential_constraints"
+                        + " where constraint_name = 'FK_USER_PREFERENCES_USER'", String.class),
+                "user_preferences user foreign key cascades on delete");
+        assertEquals(0, jdbc.queryForObject(
+                "select count(*) from user_preferences where user_id = 1", Integer.class),
+                "migration does not backfill preference rows for existing users");
+        assertEquals(64, jdbc.queryForObject(
+                "select character_maximum_length from information_schema.columns where table_name ="
+                        + " 'USER_PREFERENCES' and column_name = 'TIMEZONE'", Integer.class),
+                "user_preferences timezone is limited to 64 characters");
+        jdbc.update("insert into users (id, version, transfer_key, username, name, password_hash, role,"
+                + " session_epoch) values (910, 0, 'preference-user', 'preference-user', 'Preference user',"
+                + " 'synthetic-hash', 'PILOT', 0)");
+        jdbc.update("insert into user_preferences (id, version, transfer_key, user_id, theme, timezone)"
+                + " values (911, 0, 'preference-key', 910, 'DARK', 'Europe/Vienna')");
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+                "insert into user_preferences (id, version, transfer_key, user_id, theme, timezone)"
+                        + " values (912, 0, 'preference-key', 910, 'LIGHT', 'UTC')"));
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+                "insert into user_preferences (id, version, transfer_key, user_id, theme, timezone)"
+                        + " values (913, 0, 'preference-user-duplicate', 910, 'LIGHT', 'UTC')"));
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+                "insert into user_preferences (id, version, transfer_key, user_id, theme, timezone)"
+                        + " values (914, 0, 'preference-bad-theme', 1, 'BLUE', 'UTC')"));
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+                "insert into user_preferences (id, version, transfer_key, user_id, theme, timezone)"
+                        + " values (915, 0, 'preference-missing-user', 999, 'LIGHT', 'UTC')"));
+        jdbc.update("delete from users where id = 910");
+        assertEquals(0, jdbc.queryForObject(
+                "select count(*) from user_preferences where id = 911", Integer.class),
+                "deleting a user removes its preference row through the database cascade");
         for (String column : java.util.List.of("health_score", "health_status", "health_trend",
                 "health_algorithm_version")) {
             assertEquals("YES", jdbc.queryForObject(
@@ -244,7 +285,7 @@ class DatabaseMigrationTest {
         assertNull(jdbc.queryForObject(
                 "select aeroclub_baseline_latitude from airfields where id = 5", Double.class));
         assertEquals("pending", jdbc.queryForObject("select review_marker from flights where id = 6", String.class));
-        assertEquals(14, jdbc.queryForObject(
+        assertEquals(15, jdbc.queryForObject(
                 "select count(*) from \"flyway_schema_history\" where \"version\" is not null and \"success\" = true",
                 Integer.class));
         assertEquals(0L, jdbc.queryForObject("select count(*) from pilot_images", Long.class));
@@ -299,7 +340,7 @@ class DatabaseMigrationTest {
                 + " values (1, 0, 'legacy-normal', 'legacy-normal', 'synthetic-hash', 'PILOT', 0)");
         jdbc.update("insert into users (id, version, transfer_key, username, password_hash, role, session_epoch)"
                 + " values (2, 0, 'legacy-email', 'legacy@example.org', 'synthetic-hash', 'ADMIN', 0)");
-        assertEquals(13, migrations(dataSource, null).migrate().migrationsExecuted);
+        assertEquals(14, migrations(dataSource, null).migrate().migrationsExecuted);
         assertEquals("legacy-normal", jdbc.queryForObject(
                 "select name from users where username = 'legacy-normal'", String.class));
         assertNull(jdbc.queryForObject("select email from users where username = 'legacy-normal'", String.class));

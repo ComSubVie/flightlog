@@ -102,6 +102,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/me/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get my preferences
+         * @description Returns the authenticated user's theme and timezone preferences. When no preference row exists, returns the default theme SYSTEM and timezone UTC without writing a row. All authenticated roles can read only their own preferences.
+         */
+        get: operations["getMyPreferences"];
+        /**
+         * Update my preferences
+         * @description Replaces the authenticated user's theme and timezone preferences and returns them. Theme must be LIGHT, DARK, or SYSTEM; timezone is trimmed and must be one of the Java ZoneId available IANA identifiers or UTC. Invalid input returns 400. All authenticated roles can update only their own preferences, sessions stay valid, and no audit entry is written.
+         */
+        put: operations["updateMyPreferences"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/maintenance/{id}": {
         parameters: {
             query?: never;
@@ -1113,7 +1137,7 @@ export interface components {
             totalDurationSeconds: number;
             /**
              * Format: date
-             * @description UTC date of the latest recorded flight for this pilot, or null when the pilot has no recorded flights.
+             * @description Date of the latest recorded flight for this pilot in the caller's preferred timezone, or null when the pilot has no recorded flights.
              */
             lastFlightDate: string | null;
         };
@@ -1223,6 +1247,24 @@ export interface components {
              * @description Sum of durationSeconds across all recorded flights for this model; 0 when none exist.
              */
             totalDurationSeconds: number;
+        };
+        UserPreferencesRequest: {
+            /**
+             * @description Theme preference: LIGHT, DARK, or SYSTEM.
+             * @enum {string}
+             */
+            theme: "LIGHT" | "DARK" | "SYSTEM";
+            /** @description Trimmed IANA timezone identifier from the Java ZoneId available set, at most 64 characters; blank, unknown, or offset-only values return 400. */
+            timezone: string;
+        };
+        UserPreferencesResponse: {
+            /**
+             * @description Preferred color theme; SYSTEM follows the operating system theme and is the default.
+             * @enum {string}
+             */
+            theme: "LIGHT" | "DARK" | "SYSTEM";
+            /** @description Preferred IANA timezone identifier; UTC is the default. */
+            timezone: string;
         };
         MaintenanceRequest: {
             /** Format: date */
@@ -2012,34 +2054,34 @@ export interface components {
         FlightStatisticsDayResponse: {
             /**
              * Format: date
-             * @description UTC calendar date in YYYY-MM-DD format for this timeline bucket.
+             * @description Calendar date in YYYY-MM-DD format in the caller's preferred timezone for this timeline bucket.
              */
             date: string;
             /**
              * Format: int64
-             * @description Number of matching flights taking off on this UTC date; 0 for days without flights.
+             * @description Number of matching flights taking off on this date in the caller's preferred timezone; 0 for days without flights.
              */
             flights: number;
         };
         FlightStatisticsMonthResponse: {
             /**
              * Format: int32
-             * @description UTC calendar year of the month; at least 1.
+             * @description Calendar year of the month in the caller's preferred timezone; at least 1.
              */
             year: number;
             /**
              * Format: int32
-             * @description UTC calendar month from 1 through 12.
+             * @description Calendar month from 1 through 12 in the caller's preferred timezone.
              */
             month: number;
             /**
              * Format: int64
-             * @description Number of matching flights taking off in this UTC month; 0 for months without flights.
+             * @description Number of matching flights taking off in this month in the caller's preferred timezone; 0 for months without flights.
              */
             flights: number;
             /**
              * Format: int64
-             * @description Sum of durationSeconds in seconds for matching flights in this UTC month; 0 for months without flights.
+             * @description Sum of durationSeconds in seconds for matching flights in this month in the caller's preferred timezone; 0 for months without flights.
              */
             totalDurationSeconds: number;
         };
@@ -2063,21 +2105,21 @@ export interface components {
             totalDurationSeconds: number;
         };
         PilotStatisticsActivityResponse: {
-            /** @description One entry for every UTC calendar month from the earliest to the latest recorded flight month for this pilot inclusive, sorted by year and month ascending, with zero-flight months included; empty when the pilot has no recorded flights. */
+            /** @description One entry for every calendar month in the caller's preferred timezone from the earliest to the latest recorded flight month for this pilot inclusive, sorted by year and month ascending, with zero-flight months included; empty when the pilot has no recorded flights. */
             monthly: components["schemas"]["FlightStatisticsMonthResponse"][];
-            /** @description One entry for every UTC calendar date from the earliest to the latest recorded flight date for this pilot inclusive, sorted by date ascending, with zero-flight days included; empty when the pilot has no recorded flights. */
+            /** @description One entry for every calendar date in the caller's preferred timezone from the earliest to the latest recorded flight date for this pilot inclusive, sorted by date ascending, with zero-flight days included; empty when the pilot has no recorded flights. */
             daily: components["schemas"]["FlightStatisticsDayResponse"][];
             /**
              * Format: int32
-             * @description Longest run of consecutive UTC calendar dates with at least one recorded flight for this pilot; 0 when the pilot has no recorded flights.
+             * @description Longest run of consecutive calendar dates in the caller's preferred timezone with at least one recorded flight for this pilot; 0 when the pilot has no recorded flights.
              */
             longestStreakDays: number;
             /**
              * Format: int32
-             * @description Length of the consecutive-day run ending on the last recorded flight date for this pilot; 0 when the pilot has no recorded flights.
+             * @description Length of the consecutive-day run in the caller's preferred timezone ending on the last recorded flight date for this pilot; 0 when the pilot has no recorded flights.
              */
             latestStreakDays: number;
-            /** @description UTC date with the most recorded flights for this pilot, choosing the earliest date on a tie; null when the pilot has no recorded flights. */
+            /** @description Date in the caller's preferred timezone with the most recorded flights for this pilot, choosing the earliest date on a tie; null when the pilot has no recorded flights. */
             busiestDay: components["schemas"]["FlightStatisticsDayResponse"] | null;
         };
         PilotStatisticsFootprintResponse: {
@@ -2107,9 +2149,9 @@ export interface components {
             totalLandings: number;
         };
         PilotStatisticsResponse: {
-            /** @description All-time flight summary for this pilot, calculated from UTC takeoff dates. */
+            /** @description All-time flight summary for this pilot, calculated from takeoff dates in the caller's preferred timezone. */
             summary: components["schemas"]["PilotStatisticsSummaryResponse"];
-            /** @description All-time UTC flight activity timeline, streaks, and busiest day for this pilot. */
+            /** @description All-time flight activity timeline, streaks, and busiest day for this pilot in the caller's preferred timezone. */
             activity: components["schemas"]["PilotStatisticsActivityResponse"];
             /** @description All-time flight footprint for this pilot, with unreadable airfields grouped as one hidden entry. */
             footprint: components["schemas"]["PilotStatisticsFootprintResponse"];
@@ -2122,22 +2164,22 @@ export interface components {
             averageDurationSeconds: number;
             /**
              * Format: date
-             * @description UTC date of the earliest recorded flight for this pilot, or null when the pilot has no recorded flights.
+             * @description Date of the earliest recorded flight for this pilot in the caller's preferred timezone, or null when the pilot has no recorded flights.
              */
             firstFlightDate: string | null;
             /**
              * Format: date
-             * @description UTC date of the latest recorded flight for this pilot, or null when the pilot has no recorded flights.
+             * @description Date of the latest recorded flight for this pilot in the caller's preferred timezone, or null when the pilot has no recorded flights.
              */
             lastFlightDate: string | null;
             /**
              * Format: int32
-             * @description UTC calendar year of the server clock when the statistics were calculated.
+             * @description Calendar year of the server clock in the caller's preferred timezone when the statistics were calculated.
              */
             currentYear: number;
             /**
              * Format: int64
-             * @description Number of recorded flights for this pilot whose takeoffAt UTC date is in currentYear; 0 when none.
+             * @description Number of recorded flights for this pilot whose takeoffAt date in the caller's preferred timezone is in currentYear; 0 when none.
              */
             currentYearFlightCount: number;
         };
@@ -2164,7 +2206,7 @@ export interface components {
             totalPages: number;
         };
         ModelStatisticsActivityResponse: {
-            /** @description One entry for every UTC calendar month from the earliest to the latest recorded flight month for this model inclusive, sorted by year and month ascending, with zero-flight months included; empty when the model has no recorded flights. */
+            /** @description One entry for every calendar month in the caller's preferred timezone from the earliest to the latest recorded flight month for this model inclusive, sorted by year and month ascending, with zero-flight months included; empty when the model has no recorded flights. */
             monthly: components["schemas"]["FlightStatisticsMonthResponse"][];
             /**
              * Format: date
@@ -2173,7 +2215,7 @@ export interface components {
             lastMaintenanceDate: string | null;
             /**
              * Format: int64
-             * @description Number of recorded flights for this model whose takeoffAt UTC date is strictly after lastMaintenanceDate; equal to the model's total recorded flight count when the model has no maintenance entries; 0 when there are no flights.
+             * @description Number of recorded flights for this model whose takeoffAt date in the caller's preferred timezone is strictly after lastMaintenanceDate; equal to the model's total recorded flight count when the model has no maintenance entries; 0 when there are no flights.
              */
             flightsSinceLastMaintenance: number;
         };
@@ -2202,9 +2244,9 @@ export interface components {
             flights: number;
         };
         ModelStatisticsResponse: {
-            /** @description All-time flight summary for this model, calculated from UTC takeoff dates. */
+            /** @description All-time flight summary for this model, calculated from takeoff dates in the caller's preferred timezone. */
             summary: components["schemas"]["ModelStatisticsSummaryResponse"];
-            /** @description All-time UTC flight activity and maintenance data for this model. */
+            /** @description All-time flight activity and maintenance data for this model in the caller's preferred timezone. */
             activity: components["schemas"]["ModelStatisticsActivityResponse"];
             /** @description All-time flight footprint for this model, with unreadable airfields grouped as one hidden entry. */
             footprint: components["schemas"]["ModelStatisticsFootprintResponse"];
@@ -2217,12 +2259,12 @@ export interface components {
             averageDurationSeconds: number;
             /**
              * Format: date
-             * @description UTC date of the earliest recorded flight for this model, or null when the model has no recorded flights.
+             * @description Date of the earliest recorded flight for this model in the caller's preferred timezone, or null when the model has no recorded flights.
              */
             firstFlightDate: string | null;
             /**
              * Format: date
-             * @description UTC date of the latest recorded flight for this model, or null when the model has no recorded flights.
+             * @description Date of the latest recorded flight for this model in the caller's preferred timezone, or null when the model has no recorded flights.
              */
             lastFlightDate: string | null;
             /** @description One entry for every pilot who is currently associated with this model or has at least one recorded flight on this model, sorted by flights descending and pilot ID ascending; current associated pilots with no recorded flights appear with flights 0. */
@@ -2352,7 +2394,7 @@ export interface components {
             p90Seconds: number;
         };
         FlightStatisticsPeriodResponse: {
-            /** @description Group key: the weekday name, the UTC hour number from 0 through 23, or the UTC month number from 1 through 12. */
+            /** @description Group key: the weekday name, the hour number from 0 through 23, or the month number from 1 through 12 in the caller's preferred timezone. */
             key: string;
             /**
              * Format: int64
@@ -2376,17 +2418,17 @@ export interface components {
         FlightStatisticsResponse: {
             /** @description Headline totals for the matching flights: flight count, total, average, median, takeoffs, and landings. */
             summary: components["schemas"]["FlightStatisticsSummaryResponse"];
-            /** @description Graphical flight timeline with zero-filled UTC daily and monthly buckets. */
+            /** @description Graphical flight timeline with zero-filled daily and monthly buckets in the caller's preferred timezone. */
             timeline: components["schemas"]["FlightStatisticsTimelineResponse"];
             /** @description Eight fixed duration histogram buckets and duration percentiles in seconds. */
             durationDistribution: components["schemas"]["FlightStatisticsDurationDistributionResponse"];
-            /** @description Fixed UTC weekday, hour-of-day, and month groups with zero-filled entries. */
+            /** @description Fixed weekday, hour-of-day, and month groups in the caller's preferred timezone with zero-filled entries. */
             timePatterns: components["schemas"]["FlightStatisticsTimePatternsResponse"];
             /** @description Pilot, model, and airfield rankings; airfields the caller cannot read are grouped as one hidden entry. */
             rankings: components["schemas"]["FlightStatisticsRankingsResponse"];
             /** @description Battery pack totals and per-battery flight counts and time in seconds. */
             batteryUsage: components["schemas"]["FlightStatisticsBatteryUsageResponse"];
-            /** @description Zero-filled UTC year totals with twelve months each. */
+            /** @description Zero-filled year totals with twelve months each in the caller's preferred timezone. */
             yearOverYear: components["schemas"]["FlightStatisticsYearOverYearResponse"];
         };
         FlightStatisticsSummaryResponse: {
@@ -2424,38 +2466,38 @@ export interface components {
         FlightStatisticsTimePatternsResponse: {
             /** @description Seven entries in Monday-to-Sunday order with key values MONDAY through SUNDAY; every entry is present with 0 values when no flight matches. */
             weekdays: components["schemas"]["FlightStatisticsPeriodResponse"][];
-            /** @description Twenty-four entries in order with decimal string key values "0" through "23" for the UTC takeoff hour; every entry is present with 0 values when no flight matches. */
+            /** @description Twenty-four entries in order with decimal string key values "0" through "23" for the takeoff hour in the caller's preferred timezone; every entry is present with 0 values when no flight matches. */
             hours: components["schemas"]["FlightStatisticsPeriodResponse"][];
-            /** @description Twelve entries in order with decimal string key values "1" through "12" for the UTC takeoff month; every entry is present with 0 values when no flight matches. */
+            /** @description Twelve entries in order with decimal string key values "1" through "12" for the takeoff month in the caller's preferred timezone; every entry is present with 0 values when no flight matches. */
             months: components["schemas"]["FlightStatisticsPeriodResponse"][];
         };
         FlightStatisticsTimelineResponse: {
-            /** @description One entry per UTC calendar day from the earliest to the latest matching takeoff date, including days with 0 flights; empty when no flight matches. */
+            /** @description One entry per calendar day in the caller's preferred timezone from the earliest to the latest matching takeoff date, including days with 0 flights; empty when no flight matches. */
             daily: components["schemas"]["FlightStatisticsDayResponse"][];
-            /** @description One entry per UTC calendar month from the earliest to the latest matching takeoff month, including months with 0 flights; empty when no flight matches. */
+            /** @description One entry per calendar month in the caller's preferred timezone from the earliest to the latest matching takeoff month, including months with 0 flights; empty when no flight matches. */
             monthly: components["schemas"]["FlightStatisticsMonthResponse"][];
         };
         FlightStatisticsYearOverYearResponse: {
-            /** @description One entry per UTC calendar year from the earliest to the latest matching takeoff year, including years with 0 flights; empty when no flight matches. */
+            /** @description One entry per calendar year in the caller's preferred timezone from the earliest to the latest matching takeoff year, including years with 0 flights; empty when no flight matches. */
             years: components["schemas"]["FlightStatisticsYearResponse"][];
         };
         FlightStatisticsYearResponse: {
             /**
              * Format: int32
-             * @description UTC calendar year; at least 1.
+             * @description Calendar year in the caller's preferred timezone; at least 1.
              */
             year: number;
             /**
              * Format: int64
-             * @description Number of matching flights taking off in this UTC year; 0 for years without flights.
+             * @description Number of matching flights taking off in this year in the caller's preferred timezone; 0 for years without flights.
              */
             flights: number;
             /**
              * Format: int64
-             * @description Sum of durationSeconds in seconds for matching flights in this UTC year; 0 for years without flights.
+             * @description Sum of durationSeconds in seconds for matching flights in this year in the caller's preferred timezone; 0 for years without flights.
              */
             totalDurationSeconds: number;
-            /** @description Always twelve entries for UTC months 1 through 12 in order, with 0 values for months without flights. */
+            /** @description Always twelve entries for months 1 through 12 in order in the caller's preferred timezone, with 0 values for months without flights. */
             months: components["schemas"]["FlightStatisticsMonthResponse"][];
         };
         FlightDayResponse: {
@@ -3614,6 +3656,86 @@ export interface operations {
             };
             /** @description Resource not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    getMyPreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserPreferencesResponse"];
+                };
+            };
+            /** @description Invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    updateMyPreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserPreferencesRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserPreferencesResponse"];
+                };
+            };
+            /** @description Invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

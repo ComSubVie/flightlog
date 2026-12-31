@@ -18,7 +18,7 @@
             @focus="handleGridFocus" @blur="handleGridBlur" @keydown="handleGridKeydown">
             <rect v-for="cell in heatmap.cells" :key="cell.date" class="heatmap-cell" :data-date="cell.date"
               :data-flights="cell.flights" :data-level="cell.level" :x="cell.x" :y="cell.y"
-              :width="CALENDAR_CELL_SIZE" :height="CALENDAR_CELL_SIZE" :fill="HEATMAP_FILLS[cell.level]"
+              :width="CALENDAR_CELL_SIZE" :height="CALENDAR_CELL_SIZE" :style="{ fill: HEATMAP_FILLS[cell.level] }"
               @pointerenter="handleCellPointerEnter(cell, $event)" @pointerleave="handleCellPointerLeave(cell)" />
             <rect v-if="gridFocused && inspectedCell" class="chart-focus-ring" :x="inspectedCell.x - 1"
               :y="inspectedCell.y - 1" :width="CALENDAR_CELL_SIZE + 2" :height="CALENDAR_CELL_SIZE + 2" />
@@ -101,7 +101,7 @@ import {
 
 const props = defineProps<{ timeline: StatisticsTimeline }>()
 
-const HEATMAP_FILLS = ['#edf0ec', '#d4e0d2', '#98c17c', '#527360', '#2f4637']
+const HEATMAP_FILLS = ['var(--heatmap-level-0)', 'var(--heatmap-level-1)', 'var(--heatmap-level-2)', 'var(--heatmap-level-3)', 'var(--heatmap-level-4)']
 // The widest calendar heatmap can scale its SVG shorter than the tooltip.
 // Keep the canvas tall enough for the tooltip heading and one row.
 const heatmapCanvasStyle = { minHeight: '52px' }
@@ -284,13 +284,13 @@ const monthlyHourRows = computed(() => props.timeline.monthly.map((entry) => ({
   min-width: 0;
   gap: 10px;
   padding: 14px;
-  color: #35443a;
-  background: #fff;
-  border: 1px solid #dfe4dc;
+  color: var(--c-35443a);
+  background: var(--surface);
+  border: 1px solid var(--c-dfe4dc);
   border-radius: 5px;
 }
 .chart-caption {
-  color: #35443a;
+  color: var(--c-35443a);
   font-family: 'Barlow Condensed', sans-serif;
   font-size: 20px;
   font-weight: 600;
@@ -301,7 +301,7 @@ const monthlyHourRows = computed(() => props.timeline.monthly.map((entry) => ({
   gap: 6px 14px;
   margin: 0;
   padding: 0;
-  color: #516057;
+  color: var(--c-516057);
   font-size: 11px;
   list-style: none;
 }
@@ -313,7 +313,7 @@ const monthlyHourRows = computed(() => props.timeline.monthly.map((entry) => ({
   overflow-wrap: anywhere;
 }
 .legend-marker {
-  color: #2f4637;
+  color: var(--c-2f4637);
   font-family: 'DM Mono', monospace;
   font-size: 13px;
 }
@@ -335,22 +335,22 @@ const monthlyHourRows = computed(() => props.timeline.monthly.map((entry) => ({
 }
 .chart-focus-ring {
   fill: none;
-  stroke: #e86a45;
+  stroke: var(--c-e86a45);
   stroke-width: 2;
   pointer-events: none;
 }
 .chart-empty {
   margin: 10px 0 0;
-  color: #637168;
+  color: var(--c-637168);
   font-size: 11px;
 }
 .chart-data {
   min-width: 0;
-  color: #536158;
+  color: var(--c-536158);
   font-size: 11px;
 }
 .chart-data summary {
-  color: #2f4637;
+  color: var(--c-2f4637);
   cursor: pointer;
   font-weight: 700;
 }
@@ -366,20 +366,20 @@ const monthlyHourRows = computed(() => props.timeline.monthly.map((entry) => ({
 }
 .chart-table caption {
   padding-bottom: 6px;
-  color: #637168;
+  color: var(--c-637168);
   font-size: 10px;
   text-align: left;
 }
 .chart-table th,
 .chart-table td {
   padding: 6px 8px;
-  border-bottom: 1px solid #edf0ec;
+  border-bottom: 1px solid var(--c-edf0ec);
   overflow-wrap: anywhere;
   font-size: 10px;
 }
 .chart-table thead th {
-  color: #516057;
-  background: #fafbf9;
+  color: var(--c-516057);
+  background: var(--c-fafbf9);
   font-family: 'DM Mono', monospace;
   font-weight: 500;
 }

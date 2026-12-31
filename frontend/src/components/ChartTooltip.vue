@@ -77,8 +77,8 @@ onBeforeUnmount(() => {
   box-sizing: border-box;
   max-width: calc(100% - 8px);
   padding: 6px 8px;
-  color: #f4f4ee;
-  background: #24352d;
+  color: var(--c-f4f4ee);
+  background: var(--c-24352d);
   border-radius: 4px;
   font-family: 'Manrope', sans-serif;
   font-size: 11px;

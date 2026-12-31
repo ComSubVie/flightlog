@@ -42,6 +42,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'statistics', name: 'statistics', component: () => import('../features/statistics/StatisticsView.vue') },
       { path: 'users', name: 'users', component: () => import('../features/users/UserManagementView.vue'), meta: { admin: true } },
       { path: 'data-transfer', name: 'data-transfer', component: () => import('../features/dataTransfer/DataTransferView.vue') },
+      { path: 'preferences', name: 'preferences', component: () => import('../features/preferences/PreferencesView.vue') },
     ],
   },
 ]

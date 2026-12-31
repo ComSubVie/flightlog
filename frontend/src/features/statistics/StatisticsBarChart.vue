@@ -232,13 +232,13 @@ onBeforeUnmount(() => {
   min-width: 0;
   gap: 10px;
   padding: 14px;
-  color: #35443a;
-  background: #fff;
-  border: 1px solid #dfe4dc;
+  color: var(--c-35443a);
+  background: var(--surface);
+  border: 1px solid var(--c-dfe4dc);
   border-radius: 5px;
 }
 .chart-caption {
-  color: #35443a;
+  color: var(--c-35443a);
   font-family: 'Barlow Condensed', sans-serif;
   font-size: 20px;
   font-weight: 600;
@@ -249,7 +249,7 @@ onBeforeUnmount(() => {
   gap: 6px 14px;
   margin: 0;
   padding: 0;
-  color: #516057;
+  color: var(--c-516057);
   font-size: 11px;
   list-style: none;
 }
@@ -262,7 +262,7 @@ onBeforeUnmount(() => {
   overflow-wrap: anywhere;
 }
 .legend-marker {
-  color: #2f4637;
+  color: var(--c-2f4637);
   font-family: 'DM Mono', monospace;
   font-size: 13px;
 }
@@ -278,40 +278,40 @@ onBeforeUnmount(() => {
 }
 .chart-axis,
 .chart-tick-line {
-  stroke: #516057;
+  stroke: var(--c-516057);
   stroke-width: 1.2;
   fill: none;
 }
 .chart-bar {
-  fill: #527360;
-  stroke: #2f4637;
+  fill: var(--c-527360);
+  stroke: var(--c-2f4637);
   stroke-width: 0.8;
   outline: none;
 }
 .chart-focus-ring {
   fill: none;
-  stroke: #e86a45;
+  stroke: var(--c-e86a45);
   stroke-width: 2;
   pointer-events: none;
 }
 .chart-tick-label,
 .chart-axis-label {
-  fill: #637168;
+  fill: var(--c-637168);
   font-family: 'DM Mono', monospace;
   font-size: var(--chart-label-size, 12px);
 }
 .chart-empty {
   margin: 10px 0 0;
-  color: #637168;
+  color: var(--c-637168);
   font-size: 11px;
 }
 .chart-data {
   min-width: 0;
-  color: #536158;
+  color: var(--c-536158);
   font-size: 11px;
 }
 .chart-data summary {
-  color: #2f4637;
+  color: var(--c-2f4637);
   cursor: pointer;
   font-weight: 700;
 }
@@ -327,20 +327,20 @@ onBeforeUnmount(() => {
 }
 .chart-table caption {
   padding-bottom: 6px;
-  color: #637168;
+  color: var(--c-637168);
   font-size: 10px;
   text-align: left;
 }
 .chart-table th,
 .chart-table td {
   padding: 6px 8px;
-  border-bottom: 1px solid #edf0ec;
+  border-bottom: 1px solid var(--c-edf0ec);
   overflow-wrap: anywhere;
   font-size: 10px;
 }
 .chart-table thead th {
-  color: #516057;
-  background: #fafbf9;
+  color: var(--c-516057);
+  background: var(--c-fafbf9);
   font-family: 'DM Mono', monospace;
   font-weight: 500;
 }

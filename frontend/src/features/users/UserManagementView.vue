@@ -352,36 +352,36 @@ onMounted(load)
 .admin-section .section-band { margin: 0 0 11px; }
 .admin-section .section-band h2 { margin-top: 5px; }
 .role-select { min-width: 125px; }
-.assignment-list { overflow: hidden; background: #fff; border: 1px solid #dfe4dc; border-radius: 5px; }
-.assignment-row { display: grid; grid-template-columns: minmax(170px, 1.1fr) minmax(170px, 1fr) minmax(185px, .9fr); align-items: center; gap: 15px; min-height: 69px; padding: 10px 15px; border-bottom: 1px solid #edf0ec; }
+.assignment-list { overflow: hidden; background: var(--surface); border: 1px solid var(--c-dfe4dc); border-radius: 5px; }
+.assignment-row { display: grid; grid-template-columns: minmax(170px, 1.1fr) minmax(170px, 1fr) minmax(185px, .9fr); align-items: center; gap: 15px; min-height: 69px; padding: 10px 15px; border-bottom: 1px solid var(--c-edf0ec); }
 .assignment-row:last-child { border-bottom: 0; }
 .assignment-pilot { display: flex; min-width: 0; align-items: center; gap: 10px; }
 .assignment-pilot div { display: grid; min-width: 0; gap: 3px; }
-.assignment-pilot strong { overflow: hidden; color: #3c4a40; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
-.assignment-pilot small { color: #99a49b; font-size: 9px; }
+.assignment-pilot strong { overflow: hidden; color: var(--c-3c4a40); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.assignment-pilot small { color: var(--c-99a49b); font-size: 9px; }
 .assigned-managers { display: flex; flex-wrap: wrap; gap: 6px; }
-.assigned-managers .manager-tag { display: inline-flex; align-items: center; gap: 3px; padding: 1px 3px 1px 8px; color: #617367; background: #f0f3ee; border: 1px solid #e1e8df; border-radius: 4px; font-size: 9px; }
-.manager-tag .icon-button { width: 23px; height: 23px; color: #8b998f; }
-.unassigned-mark { color: #a98151; font-family: 'DM Mono', monospace; font-size: 8px; }
+.assigned-managers .manager-tag { display: inline-flex; align-items: center; gap: 3px; padding: 1px 3px 1px 8px; color: var(--c-617367); background: var(--c-f0f3ee); border: 1px solid var(--c-e1e8df); border-radius: 4px; font-size: 9px; }
+.manager-tag .icon-button { width: 23px; height: 23px; color: var(--c-8b998f); }
+.unassigned-mark { color: var(--c-a98151); font-family: 'DM Mono', monospace; font-size: 8px; }
 .assign-control { display: flex; justify-content: flex-end; gap: 5px; }
 .assign-control select { min-width: 0; flex: 1; }
-.assign-button { color: #58745e; border: 1px solid #dfe4dc; }
-.assign-button:hover { color: #35483a; background: #edf2eb; }
-.assign-button:disabled { color: #b9c2bb; cursor: default; }
+.assign-button { color: var(--c-58745e); border: 1px solid var(--c-dfe4dc); }
+.assign-button:hover { color: var(--c-35483a); background: var(--c-edf2eb); }
+.assign-button:disabled { color: var(--c-b9c2bb); cursor: default; }
 .table-primary { display: block; }
-.muted-secondary { color: #b3bcb4; }
+.muted-secondary { color: var(--c-b3bcb4); }
 .row-actions { display: flex; gap: 6px; }
 .button-small { min-height: 30px; padding: 0 9px; font-size: 10px; }
-.button-danger { color: #fff; background: #b64c39; }
-.button-danger:hover { background: #9d3f2f; }
+.button-danger { color: var(--danger-text); background: var(--danger-bg-strong); }
+.button-danger:hover { background: var(--c-9d3f2f); }
 .modal-panel.account-editor, .modal-panel.account-confirm { width: min(520px, 100%); }
 .modal-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 18px 22px 0; }
 .modal-heading h2 { margin-top: 4px; }
 .account-form { display: grid; }
 .account-form .field-label { margin-top: 2px; }
-.text-input { min-height: 40px; padding: 0 11px; color: #39483e; background: #fff; border: 1px solid #d7ddd4; border-radius: 4px; font-size: 12px; }
-.text-input.input-invalid { border-color: #cf6a55; background: #fff6f3; }
-.input-invalid { border-color: #cf6a55; }
+.text-input { min-height: 40px; padding: 0 11px; color: var(--c-39483e); background: var(--surface); border: 1px solid var(--c-d7ddd4); border-radius: 4px; font-size: 12px; }
+.text-input.input-invalid { border-color: var(--c-cf6a55); background: var(--c-fff6f3); }
+.input-invalid { border-color: var(--c-cf6a55); }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 @media (max-width: 780px) { .assignment-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; } .assignment-pilot { grid-column: 1 / -1; } .assign-control { grid-column: 1 / -1; } }
 </style>

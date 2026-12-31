@@ -94,8 +94,8 @@ class OpenApiResponseRequirednessTest {
                 "$.components.schemas.PilotResponse.properties.lastFlightDate.type"));
         assertEquals("date", JsonPath.read(openApi,
                 "$.components.schemas.PilotResponse.properties.lastFlightDate.format"));
-        assertEquals("UTC date of the latest recorded flight for this pilot, or null when the pilot has no "
-                + "recorded flights.", JsonPath.read(openApi,
+        assertEquals("Date of the latest recorded flight for this pilot in the caller's preferred timezone, "
+                + "or null when the pilot has no recorded flights.", JsonPath.read(openApi,
                 "$.components.schemas.PilotResponse.properties.lastFlightDate.description"));
         assertEquals("string", JsonPath.read(openApi, "$.components.schemas.PilotResponse.properties.name.type"));
         assertEquals("string", JsonPath.read(openApi, "$.components.schemas.PilotResponse.properties.imageUrl.type"));

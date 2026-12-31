@@ -1017,6 +1017,7 @@ class FlightLogApiIntegrationTest {
                 "DELETE /api/{entityType}/{entityId}/attachments/{attachmentId}",
                 "GET /api/users", "PATCH /api/users/{id}/role", "PUT /api/users/{id}",
                 "DELETE /api/users/{id}",
+                "GET /api/me/preferences", "PUT /api/me/preferences",
                 "GET /api/battery-transfers/export",
                 "POST /api/battery-transfers/preview", "POST /api/battery-transfers/import",
                 "GET /api/flight-transfers/export", "GET /api/flight-transfers/references",

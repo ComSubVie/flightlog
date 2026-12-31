@@ -190,33 +190,33 @@ watch(() => route.query.month, () => {
 
 <style scoped>
 .calendar-page { min-width: 0; }
-.calendar-utc-note { margin: -14px 0 16px; color: #7d8980; font-size: 12px; }
+.calendar-utc-note { margin: -14px 0 16px; color: var(--c-7d8980); font-size: 12px; }
 .calendar-month-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 16px; min-width: 0; }
-.calendar-month-label { flex: 1; min-width: 140px; margin: 0; color: #35443a; font-family: 'Barlow Condensed', sans-serif; font-size: 24px; font-weight: 600; text-align: center; }
-.calendar-loading { margin: 0 0 14px; color: #637168; font-size: 12px; }
-.calendar-empty { margin: 14px 0 0; color: #536158; font-size: 12px; }
-.calendar-error { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0 0 14px; padding: 12px 14px; color: #a34938; background: #fff; border: 1px solid #dfe4dc; border-radius: 4px; font-size: 12px; }
+.calendar-month-label { flex: 1; min-width: 140px; margin: 0; color: var(--c-35443a); font-family: 'Barlow Condensed', sans-serif; font-size: 24px; font-weight: 600; text-align: center; }
+.calendar-loading { margin: 0 0 14px; color: var(--c-637168); font-size: 12px; }
+.calendar-empty { margin: 14px 0 0; color: var(--c-536158); font-size: 12px; }
+.calendar-error { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0 0 14px; padding: 12px 14px; color: var(--c-a34938); background: var(--surface); border: 1px solid var(--c-dfe4dc); border-radius: 4px; font-size: 12px; }
 .calendar-error p { margin: 0; }
 .calendar-grid-shell { max-width: 100%; min-width: 0; overflow: hidden; }
-.calendar-grid { width: 100%; max-width: 100%; table-layout: fixed; border-collapse: collapse; background: #fff; }
-.calendar-grid th { padding: 8px 4px; color: #88958b; background: #fafbf9; border-bottom: 1px solid #e8ebe6; font-family: 'DM Mono', monospace; font-size: 9px; font-weight: 500; text-transform: uppercase; overflow-wrap: anywhere; }
-.calendar-grid td { height: 64px; min-width: 0; padding: 6px; vertical-align: top; color: #28362d; border: 1px solid #edf0ec; font-size: 10px; overflow-wrap: anywhere; }
-.calendar-blank-cell { background: #fafbf9; }
+.calendar-grid { width: 100%; max-width: 100%; table-layout: fixed; border-collapse: collapse; background: var(--surface); }
+.calendar-grid th { padding: 8px 4px; color: var(--c-88958b); background: var(--c-fafbf9); border-bottom: 1px solid var(--c-e8ebe6); font-family: 'DM Mono', monospace; font-size: 9px; font-weight: 500; text-transform: uppercase; overflow-wrap: anywhere; }
+.calendar-grid td { height: 64px; min-width: 0; padding: 6px; vertical-align: top; color: var(--c-28362d); border: 1px solid var(--c-edf0ec); font-size: 10px; overflow-wrap: anywhere; }
+.calendar-blank-cell { background: var(--c-fafbf9); }
 .calendar-day { display: grid; min-width: 0; gap: 4px; }
-.calendar-day-number { color: #28362d; font-family: 'Barlow Condensed', sans-serif; font-size: 18px; font-weight: 600; line-height: 1; }
-.calendar-day-summary { color: #536158; font-size: 10px; line-height: 1.35; }
-.calendar-day-with-flights { padding: 4px; color: #2f4637; background: #fff; border: 1px solid #bdc8be; border-radius: 3px; }
+.calendar-day-number { color: var(--c-28362d); font-family: 'Barlow Condensed', sans-serif; font-size: 18px; font-weight: 600; line-height: 1; }
+.calendar-day-summary { color: var(--c-536158); font-size: 10px; line-height: 1.35; }
+.calendar-day-with-flights { padding: 4px; color: var(--c-2f4637); background: var(--surface); border: 1px solid var(--c-bdc8be); border-radius: 3px; }
 .calendar-day-with-flights:hover { text-decoration: underline; text-underline-offset: 3px; }
 .calendar-flying-days { display: grid; min-width: 0; gap: 10px; margin-top: 22px; }
 .calendar-flying-days .section-band { margin: 0; }
-.calendar-flying-days h2 { margin: 0; color: #35443a; font-family: 'Barlow Condensed', sans-serif; font-size: 24px; font-weight: 600; }
+.calendar-flying-days h2 { margin: 0; color: var(--c-35443a); font-family: 'Barlow Condensed', sans-serif; font-size: 24px; font-weight: 600; }
 .flying-day-list { display: grid; margin: 0; padding: 0; gap: 8px; list-style: none; min-width: 0; }
-.flying-day-row { min-width: 0; background: #fff; border: 1px solid #dfe4dc; border-radius: 4px; }
-.flying-day-link { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-width: 0; padding: 10px 14px; color: #2f4637; font-size: 12px; }
+.flying-day-row { min-width: 0; background: var(--surface); border: 1px solid var(--c-dfe4dc); border-radius: 4px; }
+.flying-day-link { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-width: 0; padding: 10px 14px; color: var(--c-2f4637); font-size: 12px; }
 .flying-day-link:hover { text-decoration: underline; text-underline-offset: 3px; }
-.flying-day-date { color: #536158; font-family: 'DM Mono', monospace; font-size: 11px; }
-.flying-day-airfield { color: #28362d; font-weight: 700; }
-.flying-day-count, .flying-day-duration { color: #536158; }
+.flying-day-date { color: var(--c-536158); font-family: 'DM Mono', monospace; font-size: 11px; }
+.flying-day-airfield { color: var(--c-28362d); font-weight: 700; }
+.flying-day-count, .flying-day-duration { color: var(--c-536158); }
 
 @media (max-width: 680px) {
   .calendar-utc-note { margin: -8px 0 10px; }

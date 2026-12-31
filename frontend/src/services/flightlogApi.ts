@@ -59,6 +59,8 @@ import type {
   SavedViewRequest,
   SavedViewResponse,
   SearchResponse,
+  UserPreferencesRequest,
+  UserPreferencesResponse,
   UserResponse,
   UserUpdateRequest,
   WeatherSuggestionQuery,
@@ -203,6 +205,11 @@ function batteryImportBody(file: File, assignments: Record<string, number[]> = {
 export const flightlogApi = {
   login: (data: LoginRequest) => http.post<AuthResponse>('/api/auth/login', data),
   register: (data: RegisterRequest) => http.post<AuthResponse>('/api/auth/register', data),
+
+  preferences: {
+    get: () => http.get<UserPreferencesResponse>('/api/me/preferences'),
+    update: (data: UserPreferencesRequest) => http.put<UserPreferencesResponse>('/api/me/preferences', data),
+  },
 
   search: {
     query: (q: string) => http.get<SearchResponse>(`/api/search${http.queryString({ q })}`),

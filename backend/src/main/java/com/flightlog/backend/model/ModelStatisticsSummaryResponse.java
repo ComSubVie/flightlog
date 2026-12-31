@@ -17,12 +17,12 @@ public record ModelStatisticsSummaryResponse(
                         + "nearest whole second; 0 when the model has no recorded flights.")
         Long averageDurationSeconds,
         @Schema(types = {"string", "null"}, format = "date",
-                description = "UTC date of the earliest recorded flight for this model, or null when the model has "
-                        + "no recorded flights.")
+                description = "Date of the earliest recorded flight for this model in the caller's preferred "
+                        + "timezone, or null when the model has no recorded flights.")
         LocalDate firstFlightDate,
         @Schema(types = {"string", "null"}, format = "date",
-                description = "UTC date of the latest recorded flight for this model, or null when the model has no "
-                        + "recorded flights.")
+                description = "Date of the latest recorded flight for this model in the caller's preferred timezone, "
+                        + "or null when the model has no recorded flights.")
         LocalDate lastFlightDate,
         @Schema(description = "One entry for every pilot who is currently associated with this model or has at "
                 + "least one recorded flight on this model, sorted by flights descending and pilot ID ascending; "

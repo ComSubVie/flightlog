@@ -2587,6 +2587,21 @@ async function startChrome(chromePath, signal) {
             event.savedViewRequestSummaryUnavailable = true;
           }
         }
+        if (
+          ["PUT"].includes(method) &&
+          pathname === "/api/me/preferences" &&
+          request.postData
+        ) {
+          try {
+            const body = JSON.parse(request.postData);
+            event.preferencesRequestSummary = {
+              theme: body.theme ?? null,
+              timezone: body.timezone ?? null,
+            };
+          } catch {
+            event.preferencesRequestSummaryUnavailable = true;
+          }
+        }
         apiEvents.push(event);
       }
     });
@@ -13075,9 +13090,9 @@ async function verifyStatisticsRole({
     ["Duration", "Minimum seconds", "Maximum seconds", "Flights"], `${role} duration table headers`);
   assertEqualJson(state.tableHeaders["Flights by weekday data table"], ["Weekday", "Flights", "Flight time"],
     `${role} weekday table headers`);
-  assertEqualJson(state.tableHeaders["Flights by hour of day data table"], ["Hour (UTC)", "Flights", "Flight time"],
+  assertEqualJson(state.tableHeaders["Flights by hour of day data table"], ["Hour (preferred timezone)", "Flights", "Flight time"],
     `${role} hour table headers`);
-  assertEqualJson(state.tableHeaders["Flights by month data table"], ["Month (UTC)", "Flights", "Flight time"],
+  assertEqualJson(state.tableHeaders["Flights by month data table"], ["Month (preferred timezone)", "Flights", "Flight time"],
     `${role} month table headers`);
   assertEqualJson(state.tableHeaders["Monthly flights data table"], ["Month", "Flights", "Flight time"],
     `${role} monthly flights table headers`);
@@ -22161,6 +22176,678 @@ async function verifySavedViewsAdmin({
   ) {
     fail(`The ADMIN saved-view list requests were not exactly one per kind: ${JSON.stringify(kindCounts)}.`);
   }
+}
+
+
+function flattenContrastColor(foreground, background) {
+  const alpha = foreground.a ?? 1;
+  return {
+    r: foreground.r * alpha + background.r * (1 - alpha),
+    g: foreground.g * alpha + background.g * (1 - alpha),
+    b: foreground.b * alpha + background.b * (1 - alpha),
+  };
+}
+
+function styleContrastRatio(foreground, background) {
+  const solidForeground = flattenContrastColor(foreground, background);
+  const solidBackground = { r: background.r, g: background.g, b: background.b };
+  return chartTooltipContrastRatio(solidForeground, solidBackground);
+}
+
+async function readStyleContrastSamples(cdp, samples) {
+  return browserEvaluate(
+    cdp,
+    `(() => {
+    const parseColor = (value) => {
+      if (!value) return null;
+      const match = /rgba?\\(\\s*([\\d.]+)[,\\s]+([\\d.]+)[,\\s]+([\\d.]+)(?:\\s*[,/]\\s*([\\d.]+))?\\s*\\)/u.exec(value);
+      if (!match) return null;
+      return {
+        r: Number(match[1]),
+        g: Number(match[2]),
+        b: Number(match[3]),
+        a: match[4] === undefined ? 1 : Number(match[4]),
+      };
+    };
+    const composite = (top, bottom) => {
+      const alpha = top.a + bottom.a * (1 - top.a);
+      if (alpha <= 0) return { r: 0, g: 0, b: 0, a: 0 };
+      return {
+        r: (top.r * top.a + bottom.r * bottom.a * (1 - top.a)) / alpha,
+        g: (top.g * top.a + bottom.g * bottom.a * (1 - top.a)) / alpha,
+        b: (top.b * top.a + bottom.b * bottom.a * (1 - top.a)) / alpha,
+        a: alpha,
+      };
+    };
+    const effectiveBackground = (element) => {
+      const chain = [];
+      for (let current = element; current; current = current.parentElement) {
+        const parsed = parseColor(getComputedStyle(current).backgroundColor);
+        if (parsed && parsed.a > 0) chain.push(parsed);
+      }
+      let result = { r: 255, g: 255, b: 255, a: 1 };
+      for (let index = chain.length - 1; index >= 0; index -= 1) {
+        result = composite(chain[index], result);
+      }
+      return result;
+    };
+    const visible = (element) => {
+      if (!element.getClientRects().length) return false;
+      for (let current = element; current; current = current.parentElement) {
+        const style = getComputedStyle(current);
+        if (style.display === "none" || style.visibility === "hidden"
+          || Number.parseFloat(style.opacity) <= 0) return false;
+      }
+      return true;
+    };
+    const result = {};
+    for (const sample of ${JSON.stringify(samples)}) {
+      const matches = [...document.querySelectorAll(sample.selector)].filter(visible);
+      if (matches.length === 0) {
+        result[sample.label] = { error: "no visible match", selector: sample.selector };
+        continue;
+      }
+      if (!sample.all && matches.length !== 1) {
+        result[sample.label] = { error: "expected one visible match", count: matches.length, selector: sample.selector };
+        continue;
+      }
+      result[sample.label] = {
+        entries: matches.map((element) => {
+          const style = getComputedStyle(element);
+          const cssProperty = sample.property.replace(/[A-Z]/g, (letter) => "-" + letter.toLowerCase());
+          const foreground = parseColor(style.getPropertyValue(cssProperty));
+          const background = sample.parentBackground && element.parentElement
+            ? effectiveBackground(element.parentElement)
+            : effectiveBackground(element);
+          return {
+            selector: sample.selector,
+            property: sample.property,
+            foreground,
+            background,
+            fontSize: Number.parseFloat(style.fontSize),
+            raw: {
+              foreground: style.getPropertyValue(cssProperty),
+              backgroundColor: style.backgroundColor,
+            },
+          };
+        }),
+      };
+    }
+    return result;
+  })()`,
+  );
+}
+
+async function assertDarkStyleContrasts(cdp, samples, label) {
+  const state = await readStyleContrastSamples(cdp, samples);
+  for (const sample of samples) {
+    const result = state[sample.label];
+    if (!result || result.error) {
+      throw new Error(`${label} ${sample.label} could not be measured: ${JSON.stringify(result)}.`);
+    }
+    for (const entry of result.entries) {
+      if (!entry.foreground || !entry.background) {
+        throw new Error(`${label} ${sample.label} did not expose parseable colors: ${JSON.stringify(entry)}.`);
+      }
+      const ratio = styleContrastRatio(entry.foreground, entry.background);
+      if (!(ratio >= sample.minRatio)) {
+        throw new Error(
+          `${label} ${sample.label} contrast was ${ratio.toFixed(2)} instead of at least ${sample.minRatio}: ${JSON.stringify(entry)}.`,
+        );
+      }
+    }
+  }
+  return state;
+}
+
+async function readStyleValues(cdp, specs) {
+  return browserEvaluate(
+    cdp,
+    `(() => {
+    const result = {};
+    for (const spec of ${JSON.stringify(specs)}) {
+      const matches = [...document.querySelectorAll(spec.selector)].filter((element) =>
+        getComputedStyle(element).display !== "none" || spec.allowHidden);
+      if (matches.length === 0) {
+        result[spec.key] = { error: "no match", selector: spec.selector };
+        continue;
+      }
+      const cssProperty = spec.property.replace(/[A-Z]/g, (letter) => "-" + letter.toLowerCase());
+      const values = matches.map((element) => getComputedStyle(element).getPropertyValue(cssProperty).trim());
+      if (spec.requireAllSame) {
+        result[spec.key] = new Set(values).size === 1
+          ? values[0]
+          : { error: "varying values", values };
+      } else if (matches.length === 1) {
+        result[spec.key] = values[0];
+      } else {
+        result[spec.key] = { error: "ambiguous match", count: matches.length, values };
+      }
+    }
+    return result;
+  })()`,
+  );
+}
+
+const PREFERENCES_LIGHT_SPECS = [
+  { key: "htmlBackground", selector: "html", property: "backgroundColor" },
+  { key: "topbarBackground", selector: ".topbar", property: "backgroundColor" },
+  { key: "topbarBorder", selector: ".topbar", property: "borderBottomColor" },
+  { key: "breadcrumbStrong", selector: ".breadcrumbs strong", property: "color" },
+  { key: "sidebarBackground", selector: ".sidebar", property: "backgroundColor" },
+  { key: "navLinkColor", selector: '.primary-nav a[href="/pilots"]', property: "color" },
+  { key: "fieldLabel", selector: 'label[for="preferences-theme"]', property: "color" },
+  { key: "fieldHint", selector: ".field-hint", property: "color" },
+  { key: "selectBackground", selector: "#preferences-theme", property: "backgroundColor" },
+  { key: "selectColor", selector: "#preferences-theme", property: "color" },
+  { key: "selectBorder", selector: "#preferences-theme", property: "borderTopColor" },
+  { key: "inputBackground", selector: "#preferences-timezone", property: "backgroundColor" },
+  { key: "inputColor", selector: "#preferences-timezone", property: "color" },
+  { key: "inputBorder", selector: "#preferences-timezone", property: "borderTopColor" },
+  { key: "submitBackground", selector: ".preferences-actions button.button-primary", property: "backgroundColor" },
+  { key: "submitColor", selector: ".preferences-actions button.button-primary", property: "color" },
+];
+
+const PREFERENCES_LIGHT_EXPECTED = {
+  htmlBackground: "rgb(245, 246, 242)",
+  topbarBackground: "rgba(245, 246, 242, 0.94)",
+  topbarBorder: "rgb(223, 228, 220)",
+  breadcrumbStrong: "rgb(42, 53, 46)",
+  sidebarBackground: "rgb(36, 53, 45)",
+  navLinkColor: "rgb(196, 206, 198)",
+  fieldLabel: "rgb(81, 96, 87)",
+  fieldHint: "rgb(140, 152, 142)",
+  selectBackground: "rgb(255, 255, 255)",
+  selectColor: "rgb(38, 53, 43)",
+  selectBorder: "rgb(220, 227, 220)",
+  inputBackground: "rgb(255, 255, 255)",
+  inputColor: "rgb(38, 53, 43)",
+  inputBorder: "rgb(220, 227, 220)",
+  submitBackground: "rgb(232, 106, 69)",
+  submitColor: "rgb(255, 255, 255)",
+};
+
+const DASHBOARD_LIGHT_SPECS = [
+  { key: "htmlBackground", selector: "html", property: "backgroundColor" },
+  { key: "topbarBackground", selector: ".topbar", property: "backgroundColor" },
+  { key: "topbarBorder", selector: ".topbar", property: "borderBottomColor" },
+  { key: "bannerBackground", selector: ".dashboard-banner", property: "backgroundColor" },
+  { key: "bannerHeading", selector: ".dashboard-banner h1", property: "color" },
+  { key: "statCardBackground", selector: ".stat-card", property: "backgroundColor", requireAllSame: true },
+  { key: "statCardBorder", selector: ".stat-card:not(.stat-card-accent)", property: "borderTopColor", requireAllSame: true },
+  { key: "statValue", selector: ".stat-value", property: "color", requireAllSame: true },
+  { key: "statFoot", selector: ".stat-foot", property: "color", requireAllSame: true },
+  { key: "tableShellBackground", selector: ".dashboard-ranking-card", property: "backgroundColor", requireAllSame: true },
+  { key: "tableShellBorder", selector: ".dashboard-ranking-card", property: "borderTopColor", requireAllSame: true },
+  { key: "tableHeaderBackground", selector: '.data-table[aria-label="Top pilots"] th:first-child', property: "backgroundColor" },
+  { key: "tableHeaderColor", selector: '.data-table[aria-label="Top pilots"] th:first-child', property: "color" },
+  { key: "tableHeaderBorder", selector: '.data-table[aria-label="Top pilots"] th:first-child', property: "borderBottomColor" },
+  { key: "tableCellColor", selector: '.data-table[aria-label="Top pilots"] td:first-child', property: "color", requireAllSame: true },
+  { key: "chartBackground", selector: 'figure[data-chart-title="Monthly flights"]', property: "backgroundColor" },
+  { key: "chartBorder", selector: 'figure[data-chart-title="Monthly flights"]', property: "borderTopColor" },
+  { key: "chartCaption", selector: 'figure[data-chart-title="Monthly flights"] .chart-caption', property: "color" },
+  { key: "chartLegend", selector: 'figure[data-chart-title="Monthly flights"] .chart-legend', property: "color" },
+  { key: "chartBarFill", selector: 'figure[data-chart-title="Monthly flights"] rect.chart-bar', property: "fill", requireAllSame: true },
+  { key: "chartBarStroke", selector: 'figure[data-chart-title="Monthly flights"] rect.chart-bar', property: "stroke", requireAllSame: true },
+  { key: "chartAxisStroke", selector: 'figure[data-chart-title="Monthly flights"] line.chart-axis', property: "stroke", requireAllSame: true },
+  { key: "chartTickFill", selector: 'figure[data-chart-title="Monthly flights"] text.chart-tick-label', property: "fill", requireAllSame: true },
+  { key: "tooltipBackground", selector: 'figure[data-chart-title="Monthly flights"] .chart-tooltip', property: "backgroundColor", allowHidden: true },
+  { key: "tooltipColor", selector: 'figure[data-chart-title="Monthly flights"] .chart-tooltip', property: "color", allowHidden: true },
+  { key: "statusChipBackground", selector: ".fleet-row .status-chip", property: "backgroundColor", requireAllSame: true },
+  { key: "statusChipColor", selector: ".fleet-row .status-chip", property: "color", requireAllSame: true },
+  { key: "statusChipBorder", selector: ".fleet-row .status-chip", property: "borderTopColor", requireAllSame: true },
+];
+
+const DASHBOARD_LIGHT_EXPECTED = {
+  htmlBackground: "rgb(245, 246, 242)",
+  topbarBackground: "rgba(245, 246, 242, 0.94)",
+  topbarBorder: "rgb(223, 228, 220)",
+  bannerBackground: "rgb(48, 68, 58)",
+  bannerHeading: "rgb(245, 244, 234)",
+  statCardBackground: "rgb(255, 255, 255)",
+  statCardBorder: "rgb(223, 228, 220)",
+  statValue: "rgb(40, 54, 45)",
+  statFoot: "rgb(134, 146, 137)",
+  tableShellBackground: "rgb(255, 255, 255)",
+  tableShellBorder: "rgb(223, 228, 220)",
+  tableHeaderBackground: "rgb(250, 251, 249)",
+  tableHeaderColor: "rgb(136, 149, 139)",
+  tableHeaderBorder: "rgb(232, 235, 230)",
+  tableCellColor: "rgb(83, 97, 88)",
+  chartBackground: "rgb(255, 255, 255)",
+  chartBorder: "rgb(223, 228, 220)",
+  chartCaption: "rgb(53, 68, 58)",
+  chartLegend: "rgb(81, 96, 87)",
+  chartBarFill: "rgb(82, 115, 96)",
+  chartBarStroke: "rgb(47, 70, 55)",
+  chartAxisStroke: "rgb(81, 96, 87)",
+  chartTickFill: "rgb(99, 113, 104)",
+  tooltipBackground: "rgb(36, 53, 45)",
+  tooltipColor: "rgb(244, 244, 238)",
+  statusChipBackground: "rgb(232, 238, 230)",
+  statusChipColor: "rgb(81, 109, 88)",
+  statusChipBorder: "rgb(212, 224, 210)",
+};
+
+async function verifyPreferencesAdmin({
+  cdp,
+  browser,
+  signal,
+  credentials,
+  evidenceDir,
+  issues,
+}) {
+  const fail = (message) => {
+    throw new Error(message);
+  };
+  const rootTheme = () => browserEvaluate(cdp, "document.documentElement.getAttribute('data-theme')");
+  const waitForTheme = (theme, label) =>
+    waitForBrowser(
+      cdp,
+      `document.documentElement.getAttribute("data-theme") === ${JSON.stringify(theme)}`,
+      signal,
+      `${label} did not apply the ${theme} root theme.`,
+    );
+  const waitForPreferencesForm = (label) =>
+    waitForBrowser(
+      cdp,
+      `location.pathname === "/preferences"
+        && document.querySelector(".page-heading h1")?.innerText.trim() === "Preferences"
+        && Boolean(document.querySelector("#preferences-theme"))
+        && Boolean(document.querySelector("#preferences-timezone"))
+        && !document.querySelector(".preferences-loading")
+        && !document.querySelector(".preferences-load-error")`,
+      signal,
+      `${label} preferences form did not finish loading.`,
+    );
+  const waitForDashboard = async (label) => {
+    const deadline = Date.now() + 15_000;
+    let state = null;
+    while (Date.now() < deadline) {
+      checkAborted(signal);
+      state = await readStatisticsDashboard(cdp);
+      if (state.pathname === "/" && state.cards.length === 6 && state.timelineCharts.length === 3) return;
+      await delay(100, signal);
+    }
+    fail(`${label} dashboard did not finish loading: ${JSON.stringify(state)}.`);
+  };
+  const requestsAfter = (start, method, pathname) =>
+    browser.apiEvents.filter(
+      (event) => event.type === "request" && event.method === method
+        && event.pathname === pathname && event.startedAtSequence > start,
+    );
+  const waitForSave = async (start, expected) => {
+    const response = await waitForApiEvent(
+      browser,
+      (event) => event.type === "response" && event.method === "PUT"
+        && event.pathname === "/api/me/preferences" && event.status === 200
+        && event.startedAtSequence > start,
+      signal,
+      `The ADMIN preference save ${JSON.stringify(expected)} did not return 200.`,
+    );
+    if (!response) throw new Error("The ADMIN preference save response was unavailable.");
+    const requests = requestsAfter(start, "PUT", "/api/me/preferences");
+    if (requests.length !== 1) {
+      fail(`The ADMIN preference save sent ${requests.length} PUT /api/me/preferences requests.`);
+    }
+    if (!requests[0].preferencesRequestSummary || requests[0].preferencesRequestSummaryUnavailable) {
+      fail("The ADMIN preference PUT body summary was unavailable.");
+    }
+    assertEqualJson(requests[0].preferencesRequestSummary, expected, "ADMIN preference PUT body");
+    await waitForBrowser(
+      cdp,
+      `document.querySelector(".preferences-saved")?.innerText.trim() === "Preferences saved."`,
+      signal,
+      "The ADMIN preference save did not show its success status.",
+    );
+  };
+  const waitForDashboardContentVisible = (label) =>
+    waitForBrowser(
+      cdp,
+      `(() => {
+        const cards = [...document.querySelectorAll(".stat-card")];
+        const figures = [...document.querySelectorAll('figure[data-chart-title]')];
+        return cards.length === 6 && figures.length >= 3
+          && cards.every((card) => card.getAnimations().every((animation) => animation.playState === "finished")
+            && Number.parseFloat(getComputedStyle(card).opacity) > 0.9)
+          && figures.every((figure) => figure.getAnimations().every((animation) => animation.playState === "finished")
+            && Number.parseFloat(getComputedStyle(figure).opacity) > 0.9);
+      })()`,
+      signal,
+      `${label} dashboard content did not finish revealing.`,
+    );
+  const enterSave = async (themeLabel, timezone) => {
+    await selectOption(cdp, "#preferences-theme", themeLabel, signal, { exact: true });
+    await setValue(cdp, "#preferences-timezone", timezone);
+    const start = browser.apiEventSequence;
+    await clickWithBrowserInput(cdp, ".preferences-actions button.button-primary", signal);
+    return start;
+  };
+
+  await signIn(cdp, FRONTEND_URL, credentials, signal);
+  await setBrowserViewport(cdp, 1280, 900, signal);
+  await cdp.send("Emulation.setEmulatedMedia", {
+    features: [{ name: "prefers-color-scheme", value: "light" }],
+  });
+  await visit(cdp, `${FRONTEND_URL}/preferences`, signal);
+  await waitForPreferencesForm("Initial ADMIN");
+  await waitForTheme("light", "Initial SYSTEM preference");
+  const initialForm = await browserEvaluate(
+    cdp,
+    `({
+      theme: document.querySelector("#preferences-theme")?.value ?? null,
+      themeOptions: [...(document.querySelector("#preferences-theme")?.options ?? [])]
+        .map((option) => [option.textContent.trim(), option.value]),
+      timezone: document.querySelector("#preferences-timezone")?.value ?? null,
+      timezoneList: document.querySelector("#preferences-timezone")?.getAttribute("list") ?? null,
+      placeholder: document.querySelector("#preferences-timezone")?.getAttribute("placeholder") ?? null,
+      hint: document.querySelector(".field-hint")?.innerText.trim() ?? null,
+      datalist: [...document.querySelectorAll("#preferences-timezone-options option")].map((option) => option.value),
+      labels: [...document.querySelectorAll("form.preferences-form label")].map((label) => label.innerText.trim()),
+      submit: document.querySelector(".preferences-actions button.button-primary")?.innerText.trim() ?? null,
+    })`,
+  );
+  assertEqualJson(initialForm.theme, "SYSTEM", "ADMIN default theme");
+  assertEqualJson(initialForm.timezone, "UTC", "ADMIN default timezone");
+  assertEqualJson(
+    initialForm.themeOptions,
+    [["Light", "LIGHT"], ["Dark", "DARK"], ["System", "SYSTEM"]],
+    "ADMIN theme options",
+  );
+  assertEqualJson(initialForm.timezoneList, "preferences-timezone-options", "timezone list attribute");
+  assertEqualJson(initialForm.placeholder, "Europe/Vienna", "timezone placeholder");
+  assertEqualJson(initialForm.hint, "Use an IANA timezone name such as Europe/Vienna.", "timezone hint");
+  assertEqualJson(initialForm.labels, ["Theme", "Timezone"], "preference labels");
+  assertEqualJson(initialForm.submit, "Save preferences", "preference submit label");
+  if (!initialForm.datalist.includes("UTC")
+    || new Set(initialForm.datalist).size !== initialForm.datalist.length
+    || JSON.stringify(initialForm.datalist) !== JSON.stringify([...initialForm.datalist].sort((a, b) => a.localeCompare(b)))) {
+    fail(`The preference timezone datalist was not unique, sorted, and UTC-containing: ${JSON.stringify(initialForm.datalist.slice(0, 20))}.`);
+  }
+  if (issues.length) fail(`The initial preferences load produced issues: ${JSON.stringify(issues)}.`);
+
+  await moveMouseAway(cdp);
+  await delay(200, signal);
+  const preferencesLightSnapshot = await readStyleValues(cdp, PREFERENCES_LIGHT_SPECS);
+  assertEqualJson(preferencesLightSnapshot, PREFERENCES_LIGHT_EXPECTED, "ADMIN light preferences computed colors");
+  await waitForPageEntryAnimation(cdp, signal, "ADMIN light preferences evidence");
+  await browserEvaluate(cdp, "window.scrollTo(0, 0); true");
+  await captureTicketEvidence(cdp, evidenceDir, "preferences-light");
+
+  const firstDarkSave = await enterSave("Dark", "Europe/Vienna");
+  await waitForSave(firstDarkSave, { theme: "DARK", timezone: "Europe/Vienna" });
+  await waitForTheme("dark", "Saved DARK preference");
+  await waitForPageEntryAnimation(cdp, signal, "ADMIN dark preferences evidence");
+  await browserEvaluate(cdp, "window.scrollTo(0, 0); true");
+  await captureTicketEvidence(cdp, evidenceDir, "preferences-dark");
+
+  await visit(cdp, `${FRONTEND_URL}/preferences`, signal);
+  await waitForPreferencesForm("Reloaded ADMIN");
+  await waitForTheme("dark", "Reloaded DARK preference");
+  const reloaded = await browserEvaluate(
+    cdp,
+    `({
+      theme: document.querySelector("#preferences-theme")?.value ?? null,
+      timezone: document.querySelector("#preferences-timezone")?.value ?? null,
+    })`,
+  );
+  assertEqualJson(reloaded, { theme: "DARK", timezone: "Europe/Vienna" }, "reloaded saved preferences");
+
+  const systemSave = await enterSave("System", "Europe/Vienna");
+  await waitForSave(systemSave, { theme: "SYSTEM", timezone: "Europe/Vienna" });
+  await waitForTheme("light", "SYSTEM preference with light media");
+  await cdp.send("Emulation.setEmulatedMedia", {
+    features: [{ name: "prefers-color-scheme", value: "dark" }],
+  });
+  await waitForTheme("dark", "SYSTEM preference with dark media");
+  await cdp.send("Emulation.setEmulatedMedia", {
+    features: [{ name: "prefers-color-scheme", value: "light" }],
+  });
+  await waitForTheme("light", "SYSTEM preference returning to light media");
+  await moveMouseAway(cdp);
+  await delay(250, signal);
+  const preferencesLightAfterToggle = await readStyleValues(cdp, PREFERENCES_LIGHT_SPECS);
+  assertEqualJson(preferencesLightAfterToggle, preferencesLightSnapshot,
+    "ADMIN light preferences computed colors after theme toggling");
+
+  await visit(cdp, `${FRONTEND_URL}/`, signal);
+  await waitForDashboard("Light ADMIN");
+  await waitForTheme("light", "Light dashboard");
+  await moveMouseAway(cdp);
+  await delay(250, signal);
+  const dashboardLightSnapshot = await readStyleValues(cdp, DASHBOARD_LIGHT_SPECS);
+  assertEqualJson(dashboardLightSnapshot, DASHBOARD_LIGHT_EXPECTED,
+    "ADMIN light dashboard computed colors");
+
+  await visit(cdp, `${FRONTEND_URL}/preferences`, signal);
+  await waitForPreferencesForm("ADMIN before returning to DARK");
+  const returnDarkSave = await enterSave("Dark", "Europe/Vienna");
+  await waitForSave(returnDarkSave, { theme: "DARK", timezone: "Europe/Vienna" });
+  await waitForTheme("dark", "Returned DARK preference");
+  await moveMouseAway(cdp);
+  await waitForPageEntryAnimation(cdp, signal, "ADMIN dark preferences contrast");
+  await browserEvaluate(cdp, "window.scrollTo(0, 0); true");
+
+  await assertDarkStyleContrasts(cdp, [
+    { label: "page eyebrow", selector: ".eyebrow", property: "color", minRatio: 4.5 },
+    { label: "page heading", selector: ".page-heading h1", property: "color", minRatio: 3 },
+    { label: "form field label", selector: 'label[for="preferences-theme"]', property: "color", minRatio: 4.5 },
+    { label: "form field hint", selector: ".field-hint", property: "color", minRatio: 4.5 },
+    { label: "topbar breadcrumb", selector: ".breadcrumbs strong", property: "color", minRatio: 4.5 },
+    { label: "topbar date", selector: ".topbar-date", property: "color", minRatio: 4.5 },
+    { label: "theme select text", selector: "#preferences-theme", property: "color", minRatio: 4.5 },
+    { label: "theme select border", selector: "#preferences-theme", property: "borderTopColor", minRatio: 3, parentBackground: true },
+    { label: "timezone input text", selector: "#preferences-timezone", property: "color", minRatio: 4.5 },
+    { label: "timezone input border", selector: "#preferences-timezone", property: "borderTopColor", minRatio: 3, parentBackground: true },
+    { label: "save button text", selector: ".preferences-actions button.button-primary", property: "color", minRatio: 4.5 },
+    { label: "save button background", selector: ".preferences-actions button.button-primary", property: "backgroundColor", minRatio: 3, parentBackground: true },
+  ], "ADMIN dark preferences");
+
+  await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+  await focusControlByKeyboard(
+    cdp,
+    (focus) => focus?.tagName === "BUTTON" && focus.text === "Save preferences",
+    "Save preferences",
+    signal,
+  );
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const active = document.activeElement;
+      if (!active || active.innerText.trim() !== "Save preferences") return false;
+      const style = getComputedStyle(active);
+      return style.outlineStyle !== "none" && Number.parseFloat(style.outlineWidth) >= 2;
+    })()`,
+    signal,
+    "The Save preferences button did not show a visible focus indicator in dark theme.",
+  );
+  await assertDarkStyleContrasts(cdp, [
+    { label: "focus indicator", selector: ".preferences-actions button.button-primary:focus-visible", property: "outlineColor", minRatio: 3, parentBackground: true },
+  ], "ADMIN dark focus indicator");
+
+  await setBrowserViewport(cdp, 390, 844, signal);
+  await waitForBrowser(
+    cdp,
+    `window.innerWidth === 390 && window.innerHeight === 844
+      && document.documentElement.getAttribute("data-theme") === "dark"
+      && Boolean(document.querySelector("#preferences-theme"))
+      && document.documentElement.scrollWidth <= window.innerWidth + 1
+      && document.body.scrollWidth <= window.innerWidth + 1`,
+    signal,
+    "The narrow dark ADMIN preferences page overflowed horizontally.",
+  );
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const sidebar = document.querySelector(".sidebar");
+      return !sidebar || (sidebar.getBoundingClientRect().right <= 0
+        && sidebar.getAnimations().every((animation) => animation.playState === "finished"));
+    })()`,
+    signal,
+    "The narrow dark ADMIN preferences sidebar did not finish hiding before evidence capture.",
+  );
+  await waitForPageEntryAnimation(cdp, signal, "ADMIN narrow dark preferences evidence");
+  await browserEvaluate(cdp, "window.scrollTo(0, 0); true");
+  await captureTicketEvidence(cdp, evidenceDir, "preferences-dark");
+  await setBrowserViewport(cdp, 1280, 900, signal);
+  await waitForBrowser(
+    cdp,
+    `window.innerWidth === 1280 && window.innerHeight === 900
+      && document.documentElement.scrollWidth <= window.innerWidth + 1
+      && document.body.scrollWidth <= window.innerWidth + 1`,
+    signal,
+    "The desktop dark ADMIN preferences page overflowed after resizing.",
+  );
+
+  await visit(cdp, `${FRONTEND_URL}/`, signal);
+  await waitForDashboard("Dark ADMIN");
+  await waitForTheme("dark", "Dark dashboard");
+  await waitForBrowser(
+    cdp,
+    `window.innerWidth === 1280 && window.innerHeight === 900
+      && document.documentElement.getAttribute("data-theme") === "dark"
+      && document.documentElement.scrollWidth <= window.innerWidth + 1
+      && document.body.scrollWidth <= window.innerWidth + 1`,
+    signal,
+    "The dark ADMIN dashboard overflowed horizontally at 1280x900.",
+  );
+  await waitForPageEntryAnimation(cdp, signal, "ADMIN dark dashboard contrast");
+  await waitForDashboardContentVisible("ADMIN dark dashboard contrast");
+  await moveMouseAway(cdp);
+  await delay(250, signal);
+  await assertDarkStyleContrasts(cdp, [
+    { label: "page banner eyebrow", selector: ".dashboard-banner .eyebrow", property: "color", minRatio: 4.5 },
+    { label: "page banner heading", selector: ".dashboard-banner h1", property: "color", minRatio: 3 },
+    { label: "page banner lede", selector: ".dashboard-lede", property: "color", minRatio: 4.5 },
+    { label: "topbar breadcrumb", selector: ".breadcrumbs strong", property: "color", minRatio: 4.5 },
+    { label: "topbar date", selector: ".topbar-date", property: "color", minRatio: 4.5 },
+    { label: "card label", selector: ".stat-card .stat-label", property: "color", minRatio: 4.5, all: true },
+    { label: "card foot", selector: ".stat-card .stat-foot", property: "color", minRatio: 4.5, all: true },
+    { label: "card value", selector: ".stat-card .stat-value", property: "color", minRatio: 3, all: true },
+    { label: "card border", selector: ".stat-card", property: "borderTopColor", minRatio: 3, parentBackground: true, all: true },
+    { label: "table header text", selector: '.data-table[aria-label="Top pilots"] th:first-child', property: "color", minRatio: 4.5 },
+    { label: "table cell text", selector: '.data-table[aria-label="Top pilots"] td:first-child', property: "color", minRatio: 4.5, all: true },
+    { label: "table shell border", selector: ".dashboard-ranking-card", property: "borderTopColor", minRatio: 3, parentBackground: true, all: true },
+    { label: "status chip text", selector: ".fleet-row .status-chip", property: "color", minRatio: 4.5, all: true },
+    { label: "status chip border", selector: ".fleet-row .status-chip", property: "borderTopColor", minRatio: 3, parentBackground: true, all: true },
+    { label: "chart caption", selector: 'figure[data-chart-title="Monthly flights"] .chart-caption', property: "color", minRatio: 4.5 },
+    { label: "chart legend", selector: 'figure[data-chart-title="Monthly flights"] .chart-legend', property: "color", minRatio: 4.5 },
+    { label: "chart tick label", selector: 'figure[data-chart-title="Monthly flights"] text.chart-tick-label', property: "fill", minRatio: 4.5, all: true },
+    { label: "chart axis label", selector: 'figure[data-chart-title="Monthly flights"] text.chart-axis-label', property: "fill", minRatio: 4.5, all: true },
+    { label: "chart bar", selector: 'figure[data-chart-title="Monthly flights"] rect.chart-bar', property: "fill", minRatio: 3, all: true },
+    { label: "chart axis", selector: 'figure[data-chart-title="Monthly flights"] line.chart-axis', property: "stroke", minRatio: 3, all: true },
+    { label: "chart surface border", selector: 'figure[data-chart-title="Monthly flights"]', property: "borderTopColor", minRatio: 3, parentBackground: true },
+    { label: "heatmap cell", selector: 'figure[data-chart-title="Flight calendar heatmap"] rect.heatmap-cell', property: "fill", minRatio: 3, all: true },
+    { label: "chart tooltip", selector: 'figure[data-chart-title="Monthly flights"] .chart-tooltip', property: "color", minRatio: 4.5, allowHidden: false },
+  ].filter((sample) => sample.label !== "chart tooltip"), "ADMIN dark dashboard");
+
+  await scrollChartFigureIntoView(cdp, "Monthly flights", "ADMIN dark dashboard", signal);
+  await moveMouseAway(cdp);
+  await settleChartTooltipFrames(cdp);
+  const darkBarTarget = await findChartMarkTarget(
+    cdp,
+    `(${chartTooltipFigureExpression("Monthly flights")})?.querySelector("svg rect.chart-bar")`,
+    signal,
+    "ADMIN dark dashboard Monthly flights bar",
+  );
+  await hoverChartMarkTarget(cdp, darkBarTarget);
+  await waitForBrowser(
+    cdp,
+    `Boolean(((${chartTooltipFigureExpression("Monthly flights")})?.querySelector(".chart-tooltip:not([hidden])")))`,
+    signal,
+    "The dark dashboard chart tooltip did not appear.",
+  );
+  await assertDarkStyleContrasts(cdp, [
+    { label: "chart tooltip", selector: 'figure[data-chart-title="Monthly flights"] .chart-tooltip', property: "color", minRatio: 4.5 },
+  ], "ADMIN dark dashboard");
+  await moveMouseAway(cdp);
+  await settleChartTooltipFrames(cdp);
+
+  await waitForPageEntryAnimation(cdp, signal, "ADMIN dark dashboard evidence");
+  await browserEvaluate(cdp, "window.scrollTo(0, 0); true");
+  await captureTicketEvidence(cdp, evidenceDir, "dashboard-dark");
+
+  await visit(cdp, `${FRONTEND_URL}/pilots`, signal);
+  await waitForElementTextIncludes(cdp, ".page-heading h1", "Pilots", signal, "Pilots page heading");
+  await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+  await clickWithBrowserInput(cdp, ".page-heading button.button-primary", signal);
+  await waitForVisible(cdp, '.modal-panel[role="dialog"][aria-modal="true"]', "dark modal panel", signal);
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const panel = document.querySelector('.modal-panel[role="dialog"][aria-modal="true"]');
+      return Boolean(panel) && Number.parseFloat(getComputedStyle(panel).opacity) > 0.99
+        && panel.getAnimations().every((animation) => animation.playState === "finished");
+    })()`,
+    signal,
+    "The dark modal panel did not finish revealing.",
+  );
+  await waitForPageEntryAnimation(cdp, signal, "ADMIN dark modal contrast");
+  await assertDarkStyleContrasts(cdp, [
+    { label: "modal field label", selector: '.modal-panel .field-label', property: "color", minRatio: 4.5, all: true },
+    { label: "modal input text", selector: '.modal-panel #pilot-name', property: "color", minRatio: 4.5 },
+    { label: "modal input border", selector: '.modal-panel #pilot-name', property: "borderTopColor", minRatio: 3, parentBackground: true },
+    { label: "modal panel border", selector: '.modal-panel[role="dialog"][aria-modal="true"]', property: "borderTopColor", minRatio: 3, parentBackground: true },
+  ], "ADMIN dark modal");
+  await clickWithBrowserInput(cdp, '.modal-panel .modal-close', signal);
+  await waitForBrowser(
+    cdp,
+    `!document.querySelector('.modal-panel[role="dialog"][aria-modal="true"]')`,
+    signal,
+    "The dark modal did not close.",
+  );
+
+  await visit(cdp, `${FRONTEND_URL}/preferences`, signal);
+  await waitForPreferencesForm("ADMIN failed-save preferences");
+  await waitForTheme("dark", "Failed-save DARK preference");
+  await selectOption(cdp, "#preferences-theme", "Light", signal, { exact: true });
+  await setValue(cdp, "#preferences-timezone", "  Bad/Zone  ");
+  const invalidSaveStart = browser.apiEventSequence;
+  await clickWithBrowserInput(cdp, ".preferences-actions button.button-primary", signal);
+  await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "PUT"
+      && event.pathname === "/api/me/preferences" && event.status === 400
+      && event.startedAtSequence > invalidSaveStart,
+    signal,
+    "The invalid preference save did not return 400.",
+  );
+  const invalidRequests = requestsAfter(invalidSaveStart, "PUT", "/api/me/preferences");
+  if (invalidRequests.length !== 1) {
+    fail(`The invalid preference save sent ${invalidRequests.length} PUT /api/me/preferences requests.`);
+  }
+  if (!invalidRequests[0].preferencesRequestSummary || invalidRequests[0].preferencesRequestSummaryUnavailable) {
+    fail("The invalid preference PUT body summary was unavailable.");
+  }
+  assertEqualJson(invalidRequests[0].preferencesRequestSummary,
+    { theme: "LIGHT", timezone: "Bad/Zone" }, "ADMIN invalid preference PUT body");
+  const expectedInvalidIssue = "400 /api/me/preferences";
+  const invalidIssueIndex = issues.indexOf(expectedInvalidIssue);
+  if (invalidIssueIndex < 0) {
+    fail(`The invalid preference save did not record the expected issue ${JSON.stringify(expectedInvalidIssue)}: ${JSON.stringify(issues)}.`);
+  }
+  issues.splice(invalidIssueIndex, 1);
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const alert = document.querySelector('.preferences-error[role="alert"]');
+      const errors = [...document.querySelectorAll('.field-error')].map((item) => item.innerText.trim());
+      return Boolean(alert)
+        && alert.innerText.includes("Timezone must be a valid IANA timezone")
+        && errors.includes("Timezone must be a valid IANA timezone")
+        && !document.querySelector(".preferences-saving")
+        && !document.querySelector(".preferences-saved")
+        && document.querySelector("#preferences-theme")?.value === "LIGHT"
+        && document.querySelector("#preferences-timezone")?.value === "  Bad/Zone  "
+        && document.activeElement?.innerText.trim() === "Save preferences";
+    })()`,
+    signal,
+    "The failed preference save did not keep entered values, show the server alert and field error, and keep focus.",
+  );
+  await waitForTheme("dark", "Stored DARK preference after failed save");
+
+  await cdp.send("Emulation.setEmulatedMedia", { features: [] });
+  await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: false });
 }
 
 async function runRealScenarios(
@@ -50421,6 +51108,12 @@ async function runRealScenarios(
     const fixture = await createRegisterSearchFixture(setup);
     await verifySavedViewsAdmin({
       cdp, browser, signal, credentials: setup.admin, fixture, evidenceDir,
+    });
+  });
+
+  await scenario("ADMIN", "preferences-admin", async () => {
+    await verifyPreferencesAdmin({
+      cdp, browser, signal, credentials: setup.admin, evidenceDir, issues,
     });
   });
 
