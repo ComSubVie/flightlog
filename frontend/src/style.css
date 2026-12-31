@@ -22,6 +22,7 @@
   --danger-text: #fff;
   --danger-bg-strong: #b64c39;
   --marker-border: #fff;
+  --status-neutral-background: #edf0ec;
   --heatmap-level-0: #edf0ec;
   --heatmap-level-1: #d4e0d2;
   --heatmap-level-2: #98c17c;
@@ -273,6 +274,7 @@
   --danger-text: #f2a79a;
   --danger-bg-strong: #4a2925;
   --marker-border: #f4f4ee;
+  --status-neutral-background: #27332c;
   --heatmap-level-0: #4f7a5f;
   --heatmap-level-1: #5f8f70;
   --heatmap-level-2: #86a18b;
@@ -604,7 +606,7 @@ button {
 .status-chip::before { width: 5px; height: 5px; content: ''; border-radius: 50%; background: currentColor; }
 .status-chip.status-warning { color: var(--c-a56532); background: var(--c-fff0dc); border-color: var(--c-efddc3); }
 .status-chip.status-danger { color: var(--c-b34f3c); background: var(--c-fce9e3); border-color: var(--c-f2d2c8); }
-.status-chip.status-neutral { color: var(--c-65726a); background: var(--c-edf0ec); border-color: var(--c-dfe4dc); }
+.status-chip.status-neutral { color: var(--c-65726a); background: var(--status-neutral-background); border-color: var(--c-dfe4dc); }
 .table-shell { overflow: hidden; background: var(--surface); border: 1px solid var(--c-dfe4dc); border-radius: 5px; }
 .table-toolbar { display: flex; min-height: 58px; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--c-e8ebe6); }
 .saved-views { display: flex; min-width: 0; flex: 1 1 100%; flex-direction: column; gap: 8px; }

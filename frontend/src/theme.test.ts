@@ -1,7 +1,35 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { applyTheme, resolveTheme } from './theme'
 
 const originalMatchMedia = window.matchMedia
+
+function readThemeStyles() {
+  const stylesheet = readFileSync(resolve(process.cwd(), 'src/style.css'), 'utf8')
+  const readBlock = (selector: string) => {
+    const start = stylesheet.indexOf(`${selector} {`)
+    if (start < 0) throw new Error(`Missing ${selector} block`)
+    const bodyStart = stylesheet.indexOf('{', start) + 1
+    const bodyEnd = stylesheet.indexOf('}', bodyStart)
+    return new Map(
+      stylesheet
+        .slice(bodyStart, bodyEnd)
+        .split(';')
+        .map((entry) => entry.trim())
+        .filter(Boolean)
+        .map((entry) => {
+          const separator = entry.indexOf(':')
+          return [entry.slice(0, separator).trim(), entry.slice(separator + 1).trim()]
+        }),
+    )
+  }
+  return {
+    stylesheet,
+    light: readBlock(':root'),
+    dark: readBlock(":root[data-theme='dark']"),
+  }
+}
 
 function installMatchMedia(initialDark: boolean) {
   let dark = initialDark
@@ -88,5 +116,21 @@ describe('theme resolution and application', () => {
     expect(resolveTheme('DARK')).toBe('dark')
     applyTheme('DARK')
     expect(document.documentElement.getAttribute('data-theme')).toBe('dark')
+  })
+})
+
+describe('theme neutral status-chip token', () => {
+  it('uses the exact required dark neutral values while preserving the light background', () => {
+    const { stylesheet, light, dark } = readThemeStyles()
+    expect(stylesheet).toContain(
+      '.status-chip.status-neutral { color: var(--c-65726a); background: var(--status-neutral-background); border-color: var(--c-dfe4dc); }',
+    )
+    expect(light.get('--status-neutral-background')).toBe('#edf0ec')
+    expect(dark.get('--status-neutral-background')).toBe('#27332c')
+    expect(light.get('--c-65726a')).toBe('#65726a')
+    expect(dark.get('--c-65726a')).toBe('#c2ccc4')
+    expect(light.get('--c-edf0ec')).toBe('#edf0ec')
+    expect(dark.get('--c-edf0ec')).toBe('#35473c')
+    expect(stylesheet).toContain('border-bottom: 1px solid var(--c-edf0ec);')
   })
 })

@@ -22676,6 +22676,16 @@ async function verifyPreferencesAdmin({
     signal,
     "The narrow dark ADMIN preferences page overflowed horizontally.",
   );
+  await waitForBrowser(
+    cdp,
+    `(() => {
+      const sidebar = document.querySelector(".sidebar");
+      return !sidebar || (sidebar.getBoundingClientRect().right <= 0
+        && sidebar.getAnimations().every((animation) => animation.playState === "finished"));
+    })()`,
+    signal,
+    "The narrow dark ADMIN preferences sidebar did not finish hiding before evidence capture.",
+  );
   await waitForPageEntryAnimation(cdp, signal, "ADMIN narrow dark preferences evidence");
   await browserEvaluate(cdp, "window.scrollTo(0, 0); true");
   await captureTicketEvidence(cdp, evidenceDir, "preferences-dark");
