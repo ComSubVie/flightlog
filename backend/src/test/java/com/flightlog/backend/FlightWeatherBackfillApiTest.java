@@ -66,7 +66,11 @@ class FlightWeatherBackfillApiTest {
             + station("timeout-station", "Timeout Station", 47.0, 15.5) + ","
             + station("rate-limit-station", "Rate Limit Station", 47.0, 15.6) + ","
             + station("recheck-station", "Recheck Station", 47.0, 15.8) + ","
-            + station("skip-recheck-station", "Skip Recheck Station", 47.0, 15.9)
+            + station("skip-recheck-station", "Skip Recheck Station", 47.0, 15.9) + ","
+            + station("hot-station", "Hot Station", 48.0, 16.0) + ","
+            + station("negative-wind-station", "Negative Wind Station", 48.0, 16.1) + ","
+            + station("boundary-station", "Boundary Station", 48.0, 16.2) + ","
+            + station("valid-station", "Valid Station", 48.0, 16.3)
             + "]}";
     private static final AtomicLong TAKEOFF_SEQUENCE = new AtomicLong();
     private static final StubServer STUB = new StubServer();
@@ -284,6 +288,83 @@ class FlightWeatherBackfillApiTest {
         List<RecordedRequest> requests = STUB.requests();
         assertEquals(1, stationListRequests(requests).size());
         assertEquals(5, observationRequests(requests).size());
+        assertNoTawesRequests(requests);
+    }
+
+    @Test
+    void applySkipsSuggestedValuesThatViolateFlightContextRules() throws Exception {
+        Resources resources = createResources("invalid-values", 16.0);
+        long hotAirfieldId = createAirfield("Hot field " + UUID.randomUUID(), 48.0, 16.0, null, "PUBLIC");
+        long negativeWindAirfieldId = createAirfield("Negative wind field " + UUID.randomUUID(), 48.0, 16.1,
+                null, "PUBLIC");
+        long boundaryAirfieldId = createAirfield("Boundary field " + UUID.randomUUID(), 48.0, 16.2, null,
+                "PUBLIC");
+        long validAirfieldId = createAirfield("Valid field " + UUID.randomUUID(), 48.0, 16.3, null, "PUBLIC");
+        Map<String, Object> otherMeasurements = new LinkedHashMap<>();
+        otherMeasurements.put("windSpeedKmh", new BigDecimal("4.1"));
+        otherMeasurements.put("windGustKmh", new BigDecimal("9.0"));
+        otherMeasurements.put("windDirectionDegrees", 180);
+        otherMeasurements.put("airPressureHpa", new BigDecimal("1013.3"));
+        otherMeasurements.put("humidityPercent", new BigDecimal("55.6"));
+        otherMeasurements.put("sunDurationSeconds", 124);
+
+        long hotFlightId = createFlightBody(flightBody(resources, otherMeasurements, hotAirfieldId));
+        Map<String, Object> validTemperatureInvalidWindFields = new LinkedHashMap<>(otherMeasurements);
+        validTemperatureInvalidWindFields.remove("windSpeedKmh");
+        long negativeWindFlightId = createFlightBody(
+                flightBody(resources, validTemperatureInvalidWindFields, negativeWindAirfieldId));
+        long boundaryFlightId = createFlightBody(flightBody(resources, otherMeasurements, boundaryAirfieldId));
+        long validFlightId = createFlightBody(flightBody(resources, Map.of(), validAirfieldId));
+        String hotBefore = readFlight(hotFlightId);
+        String negativeWindBefore = readFlight(negativeWindFlightId);
+        STUB.reset();
+
+        String body = mockMvc.perform(authenticated(post("/api/flights/weather-backfill"), adminToken))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode response = MAPPER.readTree(body);
+        assertCounts(response, 4, 4, 2, 2);
+        assertTrue(response.path("rateLimited").isBoolean(), "rateLimited must be a boolean");
+        assertFalse(response.path("rateLimited").booleanValue());
+        assertEquals(response.path("updatedCount").longValue() + response.path("skippedCount").longValue(),
+                response.path("attemptedCount").longValue());
+
+        assertSameFlight(hotBefore, readFlight(hotFlightId),
+                "out-of-range temperature flight stays unchanged");
+        assertTrue(storedDecimal(hotFlightId, "temperature_celsius") == null,
+                "out-of-range temperature is not stored");
+        assertEquals(0, auditCount(hotFlightId, "Weather suggestion applied"));
+        assertSameFlight(negativeWindBefore, readFlight(negativeWindFlightId),
+                "negative wind flight stays unchanged without partial fill");
+        assertTrue(storedDecimal(negativeWindFlightId, "temperature_celsius") == null,
+                "valid temperature is not partially stored");
+        assertTrue(storedDecimal(negativeWindFlightId, "wind_speed_kmh") == null,
+                "negative wind speed is not stored");
+        assertEquals(0, auditCount(negativeWindFlightId, "Weather suggestion applied"));
+
+        JsonNode boundary = MAPPER.readTree(readFlight(boundaryFlightId));
+        assertDecimal(boundary, "temperatureCelsius", "100.0");
+        assertEquals("100.0", storedDecimal(boundaryFlightId, "temperature_celsius"));
+        assertEquals(1, auditCount(boundaryFlightId, "Weather suggestion applied"));
+        JsonNode valid = MAPPER.readTree(readFlight(validFlightId));
+        assertDecimal(valid, "temperatureCelsius", "12.3");
+        assertDecimal(valid, "windSpeedKmh", "7.2");
+        assertDecimal(valid, "windGustKmh", "10.8");
+        assertEquals(90, valid.path("windDirectionDegrees").intValue());
+        assertDecimal(valid, "airPressureHpa", "1000.0");
+        assertDecimal(valid, "humidityPercent", "50.0");
+        assertEquals(60, valid.path("sunDurationSeconds").intValue());
+        assertEquals(1, auditCount(validFlightId, "Weather suggestion applied"));
+
+        List<RecordedRequest> requests = STUB.requests();
+        assertEquals(1, stationListRequests(requests).size(), "one station list request");
+        List<RecordedRequest> observations = observationRequests(requests);
+        assertEquals(4, observations.size(), "one observation request per attempted flight");
+        assertEquals(5, requests.size(), "no other provider request");
+        assertEquals("hot-station", stationId(observations.get(0).query()));
+        assertEquals("negative-wind-station", stationId(observations.get(1).query()));
+        assertEquals("boundary-station", stationId(observations.get(2).query()));
+        assertEquals("valid-station", stationId(observations.get(3).query()));
         assertNoTawesRequests(requests);
     }
 
@@ -598,6 +679,18 @@ class FlightWeatherBackfillApiTest {
             return "{\"timestamps\":[\"" + timestamp + "\"],\"features\":[{\"properties\":"
                     + "{\"parameters\":{\"tl\":{\"data\":[null]},\"ff\":{\"data\":[]},"
                     + "\"p\":{\"data\":[null]},\"rf\":{\"data\":[]},\"so\":{\"data\":[null]}}}]}";
+        }
+        if (stationId.equals("hot-station")) {
+            return observationResponse(timestamp, "100.1", "2.0", "90.0", "3.0", "1000.0", "50.0", "60.0");
+        }
+        if (stationId.equals("negative-wind-station")) {
+            return observationResponse(timestamp, "20.0", "-2.0", "90.0", "3.0", "1000.0", "50.0", "60.0");
+        }
+        if (stationId.equals("boundary-station")) {
+            return observationResponse(timestamp, "100.0", "2.0", "90.0", "3.0", "1000.0", "50.0", "60.0");
+        }
+        if (stationId.equals("valid-station")) {
+            return observationResponse(timestamp, "12.3", "2.0", "90.0", "3.0", "1000.0", "50.0", "60.0");
         }
         if (stationId.equals("good-station-b") || stationId.equals("recheck-station")
                 || stationId.equals("skip-recheck-station")) {
