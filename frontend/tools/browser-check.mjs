@@ -21775,6 +21775,15 @@ async function verifySavedViewsAdmin({
     signal,
     "The ADMIN register saved view did not add and select the new option.",
   );
+  await waitForBrowser(
+    cdp,
+    `window.innerWidth === 1280 && window.innerHeight === 900
+      && Boolean(document.querySelector("#saved-view-select"))
+      && document.documentElement.scrollWidth <= window.innerWidth + 1
+      && document.body.scrollWidth <= window.innerWidth + 1`,
+    signal,
+    "The desktop ADMIN register saved-view control overflowed the page.",
+  );
   await waitForPageEntryAnimation(cdp, signal, "ADMIN saved register view evidence");
   await browserEvaluate(cdp, "window.scrollTo(0, 0); true");
   await captureTicketEvidence(cdp, evidenceDir, "saved-views-register");
@@ -22091,9 +22100,12 @@ async function verifySavedViewsAdmin({
   await setBrowserViewport(cdp, 1280, 900, signal);
   await waitForBrowser(
     cdp,
-    `Boolean(document.querySelector("#saved-view-select"))`,
+    `window.innerWidth === 1280 && window.innerHeight === 900
+      && Boolean(document.querySelector("#saved-view-select"))
+      && document.documentElement.scrollWidth <= window.innerWidth + 1
+      && document.body.scrollWidth <= window.innerWidth + 1`,
     signal,
-    "The ADMIN statistics saved-view control disappeared after resizing.",
+    "The desktop ADMIN statistics saved-view control disappeared or overflowed after resizing.",
   );
   const selectedSavedViewId = await browserEvaluate(
     cdp,

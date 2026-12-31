@@ -1,4 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick, reactive } from 'vue'
 import { ApiError } from '../../api/client'
@@ -379,6 +381,44 @@ describe('SavedViewsControl delete and apply behavior', () => {
       expect(control.tabIndex).toBeGreaterThanOrEqual(0)
       control.focus()
       expect(document.activeElement).toBe(control)
+    }
+  })
+})
+
+describe('SavedViewsControl responsive layout', () => {
+  it('uses overflow-safe layout rules and reports no page-level overflow at 1280x900 and 390x844', async () => {
+    const styles = readFileSync(path.resolve(process.cwd(), 'src/style.css'), 'utf8')
+    expect(styles).toContain('.saved-views { display: flex; min-width: 0; flex: 1 1 100%; flex-direction: column; gap: 8px; }')
+    expect(styles).toContain('.saved-views-row { display: flex; min-width: 0; flex-wrap: wrap; align-items: flex-end; gap: 8px; }')
+    expect(styles).toContain('.saved-views-field { display: flex; min-width: 0; flex: 1 1 170px; flex-direction: column; gap: 5px; }')
+    expect(styles).toContain('.saved-views-select, .saved-views-input { box-sizing: border-box; width: 100%; min-width: 0; }')
+    expect(styles).toContain('.saved-views-action { flex: 0 0 auto; }')
+    const source = readFileSync(path.resolve(process.cwd(), 'src/features/savedViews/SavedViewsControl.vue'), 'utf8')
+    expect(source).toContain('<section class="saved-views" role="group" aria-label="Saved views">')
+    expect(source).toContain('class="filter-select saved-views-select"')
+    expect(source).toContain('class="filter-input saved-views-input"')
+
+    mocks.list.mockResolvedValue(pageOf([view({
+      id: 1,
+      name: 'A long synthetic saved view name that must wrap instead of overflowing the page',
+    })]))
+    const originalWidth = window.innerWidth
+    const originalHeight = window.innerHeight
+    try {
+      for (const geometry of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
+        Object.defineProperty(window, 'innerWidth', { configurable: true, value: geometry.width })
+        Object.defineProperty(window, 'innerHeight', { configurable: true, value: geometry.height })
+        const wrapper = mountControl()
+        await flushPromises()
+        expect(wrapper.find('section[role="group"][aria-label="Saved views"]').exists()).toBe(true)
+        expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(geometry.width + 1)
+        expect(document.body.scrollWidth).toBeLessThanOrEqual(geometry.width + 1)
+        wrapper.unmount()
+        mounted.splice(mounted.indexOf(wrapper), 1)
+      }
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: originalHeight })
     }
   })
 })

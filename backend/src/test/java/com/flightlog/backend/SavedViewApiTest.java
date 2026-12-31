@@ -230,8 +230,8 @@ class SavedViewApiTest {
             }
             String response = createResponse(admin.token(), kind, "  " + kind + " view  ", filters);
             JsonNode saved = MAPPER.readTree(response);
-            assertEquals(RESPONSE_PROPERTIES, propertyNames(saved));
-            assertTrue(saved.path("id").isIntegralNumber() && saved.path("id").asLong() > 0);
+            assertSavedViewShape(saved, "created " + kind + " view");
+            assertTrue(saved.path("id").asLong() > 0);
             assertEquals(kind, saved.path("kind").asText());
             assertEquals(kind + " view", saved.path("name").asText());
             Map<String, String> expected = new LinkedHashMap<>();
@@ -247,10 +247,11 @@ class SavedViewApiTest {
 
         JsonNode trimmed = MAPPER.readTree(createResponse(admin.token(), "PILOTS", "  Trimmed view  ",
                 Map.of("search", "  Keep me  ", "sort", "   ", "order", "")));
+        assertSavedViewShape(trimmed, "trimmed view");
         assertEquals("Trimmed view", trimmed.path("name").asText());
         assertEquals(Map.of("search", "Keep me"), map(trimmed.path("filters")));
         JsonNode empty = MAPPER.readTree(createResponse(admin.token(), "STATISTICS", "Empty filters", Map.of()));
-        assertTrue(empty.path("filters").isObject());
+        assertSavedViewShape(empty, "empty filters view");
         assertEquals(0, empty.path("filters").size());
 
         Map<String, String> invalidNames = new LinkedHashMap<>();
@@ -265,6 +266,7 @@ class SavedViewApiTest {
         assertApiError(createRawResponse(admin.token(), "PILOTS", overlongName, Map.of()),
                 400, "Name must be 80 characters or fewer", "name");
         JsonNode maxName = MAPPER.readTree(createResponse(admin.token(), "PILOTS", "b".repeat(80), Map.of()));
+        assertSavedViewShape(maxName, "max name view");
         assertEquals("b".repeat(80), maxName.path("name").asText());
 
         for (String kind : KINDS) {
@@ -308,11 +310,15 @@ class SavedViewApiTest {
         String missingKind = mockMvc.perform(authenticatedJson(post("/api/saved-views"), admin.token())
                         .content(json(Map.of("name", "Missing kind", "filters", Map.of()))))
                 .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
-        assertEquals(400, MAPPER.readTree(missingKind).path("status").asInt());
+        JsonNode missingKindError = MAPPER.readTree(missingKind);
+        assertErrorShape(missingKindError, "missing kind error");
+        assertEquals(400, missingKindError.path("status").asInt());
         String invalidKind = mockMvc.perform(authenticatedJson(post("/api/saved-views"), admin.token())
                         .content(json(Map.of("kind", "CALENDAR", "name", "Invalid kind", "filters", Map.of()))))
                 .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
-        assertEquals(400, MAPPER.readTree(invalidKind).path("status").asInt());
+        JsonNode invalidKindError = MAPPER.readTree(invalidKind);
+        assertErrorShape(invalidKindError, "invalid kind error");
+        assertEquals(400, invalidKindError.path("status").asInt());
 
         long expectedRows = KINDS.size() + 6;
         assertEquals(expectedRows, savedViewCount());
@@ -501,8 +507,12 @@ class SavedViewApiTest {
         assertEquals("View type this saved filter set applies to.",
                 requestSchema.path("properties").path("kind").path("description").asText());
         assertEquals("string", requestSchema.path("properties").path("name").path("type").asText());
-        assertEquals(1, requestSchema.path("properties").path("name").path("minLength").asInt());
-        assertEquals(80, requestSchema.path("properties").path("name").path("maxLength").asInt());
+        JsonNode nameMinLength = requestSchema.path("properties").path("name").path("minLength");
+        JsonNode nameMaxLength = requestSchema.path("properties").path("name").path("maxLength");
+        assertTrue(nameMinLength.isIntegralNumber(), "request name minLength integral number");
+        assertTrue(nameMaxLength.isIntegralNumber(), "request name maxLength integral number");
+        assertEquals(1, nameMinLength.asInt());
+        assertEquals(80, nameMaxLength.asInt());
         assertEquals("Trimmed saved-view name.",
                 requestSchema.path("properties").path("name").path("description").asText());
         assertEquals("object", requestSchema.path("properties").path("filters").path("type").asText());
@@ -527,10 +537,13 @@ class SavedViewApiTest {
         }
         String body = mockMvc.perform(request).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        return MAPPER.readTree(body);
+        JsonNode page = MAPPER.readTree(body);
+        assertPageShape(page, "GET /api/saved-views " + query);
+        return page;
     }
 
     private List<Long> ids(JsonNode page) {
+        assertPageShape(page, "saved-view page");
         List<Long> ids = new ArrayList<>();
         for (JsonNode row : page.path("content")) {
             ids.add(row.path("id").asLong());
@@ -539,7 +552,9 @@ class SavedViewApiTest {
     }
 
     private long createView(String token, String kind, String name, Map<String, ?> filters) throws Exception {
-        return MAPPER.readTree(createResponse(token, kind, name, filters)).path("id").asLong();
+        JsonNode saved = MAPPER.readTree(createResponse(token, kind, name, filters));
+        assertSavedViewShape(saved, "created " + kind + " view");
+        return saved.path("id").asLong();
     }
 
     private String createResponse(String token, String kind, String name, Map<String, ?> filters) throws Exception {
@@ -564,11 +579,46 @@ class SavedViewApiTest {
 
     private JsonNode assertApiError(String body, int expectedStatus, String expectedMessage) throws Exception {
         JsonNode error = MAPPER.readTree(body);
-        assertEquals(ERROR_PROPERTIES, propertyNames(error));
+        assertErrorShape(error, "saved-view error");
         assertEquals(expectedStatus, error.path("status").asInt());
         assertEquals(expectedMessage, error.path("message").asText());
-        assertTrue(error.path("fieldErrors").isObject());
         return error;
+    }
+
+    private void assertPageShape(JsonNode page, String label) {
+        assertTrue(page.isObject(), label + " page object");
+        assertEquals(PAGE_PROPERTIES, propertyNames(page), label + " page properties");
+        assertTrue(page.path("content").isArray(), label + " content array");
+        for (JsonNode row : page.path("content")) {
+            assertSavedViewShape(row, label + " content row");
+        }
+        assertTrue(page.path("page").isIntegralNumber(), label + " page integral number");
+        assertTrue(page.path("size").isIntegralNumber(), label + " size integral number");
+        assertTrue(page.path("totalElements").isIntegralNumber(), label + " totalElements integral number");
+        assertTrue(page.path("totalPages").isIntegralNumber(), label + " totalPages integral number");
+    }
+
+    private void assertSavedViewShape(JsonNode saved, String label) {
+        assertTrue(saved.isObject(), label + " object");
+        assertEquals(RESPONSE_PROPERTIES, propertyNames(saved), label + " properties");
+        assertTrue(saved.path("id").isIntegralNumber(), label + " id integral number");
+        assertTrue(saved.path("kind").isTextual(), label + " kind text");
+        assertTrue(saved.path("name").isTextual(), label + " name text");
+        assertTrue(saved.path("filters").isObject(), label + " filters object");
+        for (Map.Entry<String, JsonNode> entry : saved.path("filters").properties()) {
+            assertTrue(entry.getValue().isTextual(), label + " filter value text for " + entry.getKey());
+        }
+    }
+
+    private void assertErrorShape(JsonNode error, String label) {
+        assertTrue(error.isObject(), label + " object");
+        assertEquals(ERROR_PROPERTIES, propertyNames(error), label + " properties");
+        assertTrue(error.path("status").isIntegralNumber(), label + " status integral number");
+        assertTrue(error.path("message").isTextual(), label + " message text");
+        assertTrue(error.path("fieldErrors").isObject(), label + " fieldErrors object");
+        for (Map.Entry<String, JsonNode> entry : error.path("fieldErrors").properties()) {
+            assertTrue(entry.getValue().isTextual(), label + " field error text for " + entry.getKey());
+        }
     }
 
     private JsonNode assertApiError(String body, int expectedStatus, String expectedMessage, String field)
@@ -591,14 +641,22 @@ class SavedViewApiTest {
     }
 
     private List<String> texts(JsonNode array) {
+        assertTrue(array.isArray(), "expected a JSON array");
         List<String> values = new ArrayList<>();
-        array.forEach(item -> values.add(item.asText()));
+        array.forEach(item -> {
+            assertTrue(item.isTextual(), "expected a JSON text array member");
+            values.add(item.asText());
+        });
         return values;
     }
 
     private Map<String, String> map(JsonNode node) {
+        assertTrue(node.isObject(), "expected a JSON object");
         Map<String, String> values = new LinkedHashMap<>();
-        node.fields().forEachRemaining(entry -> values.put(entry.getKey(), entry.getValue().asText()));
+        for (Map.Entry<String, JsonNode> entry : node.properties()) {
+            assertTrue(entry.getValue().isTextual(), "expected a JSON text value for " + entry.getKey());
+            values.put(entry.getKey(), entry.getValue().asText());
+        }
         return values;
     }
 

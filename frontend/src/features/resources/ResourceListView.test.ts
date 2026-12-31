@@ -3618,4 +3618,31 @@ describe('saved-view register control', () => {
     expect(mocks.listSavedViews).toHaveBeenCalledTimes(1)
     expect((wrapper.get('#saved-view-select').element as HTMLSelectElement).value).toBe('1')
   })
+
+  it('keeps no page-level horizontal overflow with the saved-view control at 1280x900 and 390x844', async () => {
+    mocks.role = 'ADMIN'
+    const originalWidth = window.innerWidth
+    const originalHeight = window.innerHeight
+    try {
+      for (const resource of Object.keys(savedViewKinds)) {
+        route.meta.resource = resource
+        route.query = {}
+        route.fullPath = `/${resource}`
+        for (const geometry of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
+          Object.defineProperty(window, 'innerWidth', { configurable: true, value: geometry.width })
+          Object.defineProperty(window, 'innerHeight', { configurable: true, value: geometry.height })
+          const wrapper = trackedMount(true)
+          await flushPromises()
+          expect(wrapper.find('section[role="group"][aria-label="Saved views"]').exists()).toBe(true)
+          expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(geometry.width + 1)
+          expect(document.body.scrollWidth).toBeLessThanOrEqual(geometry.width + 1)
+          wrapper.unmount()
+          mounted.splice(mounted.indexOf(wrapper), 1)
+        }
+      }
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: originalHeight })
+    }
+  })
 })

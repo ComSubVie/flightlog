@@ -1163,4 +1163,30 @@ describe('StatisticsView saved view control', () => {
     expect(mocks.createSavedView).not.toHaveBeenCalled()
     expect(mocks.removeSavedView).not.toHaveBeenCalled()
   })
+
+  it('keeps no page-level horizontal overflow with the saved-view control at 1280x900 and 390x844', async () => {
+    mocks.listSavedViews.mockResolvedValue(pageOf([{
+      id: 1,
+      kind: 'STATISTICS',
+      name: 'A long synthetic statistics view name that must wrap instead of overflowing the page',
+      filters: { pilotId: '2', fromDate: '2031-01-01' },
+    }]))
+    const originalWidth = window.innerWidth
+    const originalHeight = window.innerHeight
+    try {
+      for (const geometry of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
+        Object.defineProperty(window, 'innerWidth', { configurable: true, value: geometry.width })
+        Object.defineProperty(window, 'innerHeight', { configurable: true, value: geometry.height })
+        const wrapper = await mountView()
+        expect(wrapper.find('section[role="group"][aria-label="Saved views"]').exists()).toBe(true)
+        expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(geometry.width + 1)
+        expect(document.body.scrollWidth).toBeLessThanOrEqual(geometry.width + 1)
+        wrapper.unmount()
+        mounted.splice(mounted.indexOf(wrapper), 1)
+      }
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: originalHeight })
+    }
+  })
 })
