@@ -2,6 +2,7 @@ package com.flightlog.backend.flight;
 
 import com.flightlog.backend.audit.AuditService;
 import com.flightlog.backend.common.engagement.EntityType;
+import com.flightlog.backend.common.web.ApiException;
 import com.flightlog.backend.weather.GeosphereWeatherClient;
 import com.flightlog.backend.weather.WeatherLookupResult;
 import com.flightlog.backend.weather.WeatherSuggestionResponse;
@@ -88,11 +89,23 @@ public class FlightWeatherBackfillService {
             if (!changed(current, merged)) {
                 return false;
             }
-            flight.setFlightContext(FlightContext.normalize(merged, flight.getDurationSeconds()));
+            FlightContext.Values normalized = normalize(merged, flight.getDurationSeconds());
+            if (normalized == null) {
+                return false;
+            }
+            flight.setFlightContext(normalized);
             flightRepository.save(flight);
             auditService.record(EntityType.FLIGHT, flight.getId(), "FLIGHT_CORRECTED",
                     "Weather suggestion applied");
             return true;
+        }
+
+        private static FlightContext.Values normalize(FlightContext.Values values, Integer durationSeconds) {
+            try {
+                return FlightContext.normalize(values, durationSeconds);
+            } catch (ApiException exception) {
+                return null;
+            }
         }
 
         private static FlightContext.Values currentValues(Flight flight) {
