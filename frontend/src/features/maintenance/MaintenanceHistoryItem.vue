@@ -115,21 +115,21 @@ async function addComment(): Promise<void> {
 </script>
 
 <style scoped>
-.maintenance-entry { border-bottom: 1px solid #edf0ec; }
+.maintenance-entry { border-bottom: 1px solid var(--c-edf0ec); }
 .maintenance-entry:last-child { border-bottom: 0; }
-.maintenance-row { display: flex; min-height: 50px; align-items: center; gap: 12px; color: #73847a; }
+.maintenance-row { display: flex; min-height: 50px; align-items: center; gap: 12px; color: var(--c-73847a); }
 .maintenance-row > div { display: grid; gap: 3px; flex: 1; }
-.maintenance-row strong { color: #3f5045; font-size: 11px; }
-.maintenance-row span { color: #96a198; font-size: 9px; }
+.maintenance-row strong { color: var(--c-3f5045); font-size: 11px; }
+.maintenance-row span { color: var(--c-96a198); font-size: 9px; }
 .notes-toggle { white-space: nowrap; }
-.history-details { display: grid; gap: 9px; padding: 12px; background: #f7f9f5; border: 1px solid #e8ede6; border-radius: 4px; }
+.history-details { display: grid; gap: 9px; padding: 12px; background: var(--c-f7f9f5); border: 1px solid var(--c-e8ede6); border-radius: 4px; }
 .entry-activity { display: grid; gap: 9px; }
-.entry-event { display: flex; gap: 9px; color: #72847a; }
+.entry-event { display: flex; gap: 9px; color: var(--c-72847a); }
 .entry-event > div { display: grid; gap: 3px; }
-.entry-event strong { color: #47584c; font-size: 10px; }
-.entry-event span { color: #7d8b81; font-size: 10px; }
-.entry-event time { color: #9ba69d; font-family: 'DM Mono', monospace; font-size: 8px; }
-.entry-audit { color: #719278; }
+.entry-event strong { color: var(--c-47584c); font-size: 10px; }
+.entry-event span { color: var(--c-7d8b81); font-size: 10px; }
+.entry-event time { color: var(--c-9ba69d); font-family: 'DM Mono', monospace; font-size: 8px; }
+.entry-audit { color: var(--c-719278); }
 .entry-pagers { display: grid; }
 .entry-pagers :deep(.pager) { padding: 6px 0; border-top: 0; }
 .entry-comment { display: flex; gap: 7px; }

@@ -68,6 +68,6 @@ onBeforeUnmount(clearPreview)
 
 <style scoped>
 .image-field { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
-.image-preview, .image-placeholder { display: grid; width: 112px; height: 112px; flex: 0 0 auto; place-items: center; object-fit: cover; color: #8b998e; background: #eef2ec; border: 1px solid #dfe7dc; border-radius: 4px; }
+.image-preview, .image-placeholder { display: grid; width: 112px; height: 112px; flex: 0 0 auto; place-items: center; object-fit: cover; color: var(--c-8b998e); background: var(--c-eef2ec); border: 1px solid var(--c-dfe7dc); border-radius: 4px; }
 .image-controls { display: grid; min-width: 220px; flex: 1; gap: 9px; }
 </style>

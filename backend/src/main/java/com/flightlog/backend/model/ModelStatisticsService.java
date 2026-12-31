@@ -6,6 +6,7 @@ import com.flightlog.backend.flight.FlightRepository;
 import com.flightlog.backend.flight.FlightSpecifications;
 import com.flightlog.backend.flight.ResourceStatisticsCalculator;
 import com.flightlog.backend.maintenance.MaintenanceRepository;
+import com.flightlog.backend.preference.UserPreferenceService;
 import com.flightlog.backend.security.AccessPolicy;
 import java.util.List;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -20,13 +21,16 @@ public class ModelStatisticsService {
     private final FlightRepository flightRepository;
     private final MaintenanceRepository maintenanceRepository;
     private final AccessPolicy accessPolicy;
+    private final UserPreferenceService preferenceService;
 
     public ModelStatisticsService(ModelService modelService, FlightRepository flightRepository,
-            MaintenanceRepository maintenanceRepository, AccessPolicy accessPolicy) {
+            MaintenanceRepository maintenanceRepository, AccessPolicy accessPolicy,
+            UserPreferenceService preferenceService) {
         this.modelService = modelService;
         this.flightRepository = flightRepository;
         this.maintenanceRepository = maintenanceRepository;
         this.accessPolicy = accessPolicy;
+        this.preferenceService = preferenceService;
     }
 
     @Transactional(readOnly = true)
@@ -35,7 +39,7 @@ public class ModelStatisticsService {
         var model = modelService.findModel(id);
         List<Flight> flights = matchingFlights(id);
         var hidden = ResourceStatisticsCalculator.hiddenAirfieldIds(flights, accessPolicy);
-        var timeline = ResourceStatisticsCalculator.timeline(flights);
+        var timeline = ResourceStatisticsCalculator.timeline(flights, preferenceService.currentZone());
         var daily = timeline.daily();
         long flightCount = flights.size();
         long totalDuration = flights.stream()

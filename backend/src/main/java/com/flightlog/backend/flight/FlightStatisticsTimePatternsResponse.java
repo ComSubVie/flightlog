@@ -4,7 +4,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
-import java.time.ZoneOffset;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -14,10 +14,12 @@ public record FlightStatisticsTimePatternsResponse(
                 + "every entry is present with 0 values when no flight matches.")
         List<FlightStatisticsPeriodResponse> weekdays,
         @Schema(description = "Twenty-four entries in order with decimal string key values \"0\" through \"23\" for "
-                + "the UTC takeoff hour; every entry is present with 0 values when no flight matches.")
+                + "the takeoff hour in the caller's preferred timezone; every entry is present with 0 values when "
+                + "no flight matches.")
         List<FlightStatisticsPeriodResponse> hours,
         @Schema(description = "Twelve entries in order with decimal string key values \"1\" through \"12\" for the "
-                + "UTC takeoff month; every entry is present with 0 values when no flight matches.")
+                + "takeoff month in the caller's preferred timezone; every entry is present with 0 values when no "
+                + "flight matches.")
         List<FlightStatisticsPeriodResponse> months) {
     private static final DayOfWeek[] WEEKDAYS = {DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY,
         DayOfWeek.THURSDAY, DayOfWeek.FRIDAY, DayOfWeek.SATURDAY, DayOfWeek.SUNDAY};
@@ -26,14 +28,14 @@ public record FlightStatisticsTimePatternsResponse(
     private static final int FLIGHT_INDEX = 0;
     private static final int DURATION_INDEX = 1;
 
-    public static FlightStatisticsTimePatternsResponse from(List<Flight> flights) {
+    public static FlightStatisticsTimePatternsResponse from(List<Flight> flights, ZoneId zone) {
         long[][] weekdayTotals = new long[WEEKDAYS.length][2];
         long[][] hourTotals = new long[HOURS][2];
         long[][] monthTotals = new long[MONTHS][2];
         for (Flight flight : flights) {
-            LocalDate date = FlightStatisticsTimelineResponse.utcDate(flight);
+            LocalDate date = FlightStatisticsTimelineResponse.localDate(flight, zone);
             accumulate(weekdayTotals, weekdayIndex(date.getDayOfWeek()), flight.getDurationSeconds());
-            accumulate(hourTotals, LocalTime.ofInstant(flight.getTakeoffAt(), ZoneOffset.UTC).getHour(),
+            accumulate(hourTotals, LocalTime.ofInstant(flight.getTakeoffAt(), zone).getHour(),
                     flight.getDurationSeconds());
             accumulate(monthTotals, date.getMonthValue() - 1, flight.getDurationSeconds());
         }

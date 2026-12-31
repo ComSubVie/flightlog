@@ -9,7 +9,7 @@ import type {
   AirfieldListQuery, AirfieldRequest, AirfieldResponse, BatteryHealthStatus, BatteryHealthSummaryResponse,
   BatteryHealthTrend, BatteryListQuery, FlightDayListQuery, FlightDayResponse, FlightFilters, FlightListQuery,
   LoginRequest, ModelListQuery, PilotRequest, SavedViewKind, SavedViewListQuery, SavedViewRequest,
-  SavedViewResponse,
+  SavedViewResponse, ThemePreference, UserPreferencesRequest, UserPreferencesResponse,
 } from './types'
 
 const requireFromFrontend = createRequire(`${process.cwd()}/package.json`)
@@ -1765,7 +1765,7 @@ describe('generated response contract types', () => {
     ])
     expect(openApi.components.schemas.PilotResponse.properties?.lastFlightDate).toMatchObject({
       type: ['string', 'null'], format: 'date',
-      description: 'UTC date of the latest recorded flight for this pilot, or null when the pilot has no recorded flights.',
+      description: "Date of the latest recorded flight for this pilot in the caller's preferred timezone, or null when the pilot has no recorded flights.",
     })
     const { imageUrl: _omitted, ...withoutImageUrl } = pilot
     expect(validatePilot(withoutImageUrl)).toBe(false)
@@ -3617,5 +3617,64 @@ describe('saved views generated contract types', () => {
     } finally {
       rmSync(temporaryDirectory, { recursive: true, force: true })
     }
+  })
+
+  it('types and validates user preference schemas', () => {
+    expectTypeOf<UserPreferencesResponse>().toEqualTypeOf<{
+      theme: 'LIGHT' | 'DARK' | 'SYSTEM'
+      timezone: string
+    }>()
+    expectTypeOf<UserPreferencesRequest>().toEqualTypeOf<{
+      theme: 'LIGHT' | 'DARK' | 'SYSTEM'
+      timezone: string
+    }>()
+    expectTypeOf<ThemePreference>().toEqualTypeOf<'LIGHT' | 'DARK' | 'SYSTEM'>()
+
+    const responseSchema = openApi.components.schemas.UserPreferencesResponse
+    const requestSchema = openApi.components.schemas.UserPreferencesRequest
+    expect(Object.keys(responseSchema.properties ?? {})).toEqual(['theme', 'timezone'])
+    expect(Object.keys(requestSchema.properties ?? {})).toEqual(['theme', 'timezone'])
+    expect(responseSchema.required).toEqual(['theme', 'timezone'])
+    expect(requestSchema.required).toEqual(['theme', 'timezone'])
+    const responseProperties = responseSchema.properties as Record<string, Record<string, unknown>>
+    const requestProperties = requestSchema.properties as Record<string, Record<string, unknown>>
+    expect(responseProperties.theme).toMatchObject({
+      type: 'string',
+      enum: ['LIGHT', 'DARK', 'SYSTEM'],
+      description: 'Preferred color theme; SYSTEM follows the operating system theme and is the default.',
+    })
+    expect(responseProperties.timezone).toMatchObject({
+      type: 'string',
+      description: 'Preferred IANA timezone identifier; UTC is the default.',
+    })
+    expect(requestProperties.theme).toMatchObject({
+      type: 'string',
+      enum: ['LIGHT', 'DARK', 'SYSTEM'],
+      description: 'Theme preference: LIGHT, DARK, or SYSTEM.',
+    })
+    expect(requestProperties.timezone).toMatchObject({
+      type: 'string',
+      minLength: 1,
+      maxLength: 64,
+      description: 'Trimmed IANA timezone identifier from the Java ZoneId available set, at most 64 characters; blank, unknown, or offset-only values return 400.',
+    })
+    expect(requestProperties.timezone).not.toHaveProperty('format')
+    expect(requestProperties.timezone).not.toHaveProperty('pattern')
+    expect(responseProperties.timezone).not.toHaveProperty('format')
+
+    const validateResponse = validateComponent('UserPreferencesResponse')
+    expect(validateResponse({ theme: 'DARK', timezone: 'Europe/Vienna' })).toBe(true)
+    expect(validateResponse({ theme: 'SYSTEM', timezone: 'UTC' })).toBe(true)
+    expect(validateResponse({ theme: 'NEON', timezone: 'UTC' })).toBe(false)
+    expect(validateResponse({ theme: null, timezone: 'UTC' })).toBe(false)
+    expect(validateResponse({ theme: 'DARK' })).toBe(false)
+    const validateRequest = validateComponent('UserPreferencesRequest')
+    expect(validateRequest({ theme: 'LIGHT', timezone: 'UTC' })).toBe(true)
+    expect(validateRequest({ theme: 'LIGHT', timezone: 'A'.repeat(64) })).toBe(true)
+    expect(validateRequest({ theme: 'LIGHT', timezone: '' })).toBe(false)
+    expect(validateRequest({ theme: 'LIGHT', timezone: 'A'.repeat(65) })).toBe(false)
+    expect(validateRequest({ theme: 'LIGHT', timezone: null })).toBe(false)
+    expect(validateRequest({ theme: 'LIGHT' })).toBe(false)
+    expect(validateRequest({ timezone: 'UTC' })).toBe(false)
   })
 })

@@ -3,24 +3,24 @@ package com.flightlog.backend.flight;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.LocalDate;
 import java.time.YearMonth;
-import java.time.ZoneOffset;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.TreeMap;
 
 @Schema(requiredProperties = {"daily", "monthly"})
 public record FlightStatisticsTimelineResponse(
-        @Schema(description = "One entry per UTC calendar day from the earliest to the latest matching takeoff date, "
-                + "including days with 0 flights; empty when no flight matches.")
+        @Schema(description = "One entry per calendar day in the caller's preferred timezone from the earliest to "
+                + "the latest matching takeoff date, including days with 0 flights; empty when no flight matches.")
         List<FlightStatisticsDayResponse> daily,
-        @Schema(description = "One entry per UTC calendar month from the earliest to the latest matching takeoff "
-                + "month, including months with 0 flights; empty when no flight matches.")
+        @Schema(description = "One entry per calendar month in the caller's preferred timezone from the earliest to "
+                + "the latest matching takeoff month, including months with 0 flights; empty when no flight matches.")
         List<FlightStatisticsMonthResponse> monthly) {
-    public static FlightStatisticsTimelineResponse from(List<Flight> flights) {
+    public static FlightStatisticsTimelineResponse from(List<Flight> flights, ZoneId zone) {
         TreeMap<LocalDate, Long> dayCounts = new TreeMap<>();
         TreeMap<YearMonth, long[]> monthTotals = new TreeMap<>();
         for (Flight flight : flights) {
-            LocalDate date = utcDate(flight);
+            LocalDate date = localDate(flight, zone);
             dayCounts.merge(date, 1L, Long::sum);
             long[] totals = monthTotals.computeIfAbsent(YearMonth.from(date), key -> new long[2]);
             totals[0]++;
@@ -29,8 +29,8 @@ public record FlightStatisticsTimelineResponse(
         return new FlightStatisticsTimelineResponse(daily(dayCounts), monthly(monthTotals));
     }
 
-    static LocalDate utcDate(Flight flight) {
-        return LocalDate.ofInstant(flight.getTakeoffAt(), ZoneOffset.UTC);
+    static LocalDate localDate(Flight flight, ZoneId zone) {
+        return LocalDate.ofInstant(flight.getTakeoffAt(), zone);
     }
 
     private static List<FlightStatisticsDayResponse> daily(TreeMap<LocalDate, Long> dayCounts) {

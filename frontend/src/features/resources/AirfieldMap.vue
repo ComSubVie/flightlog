@@ -275,31 +275,31 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.airfield-map { min-width: 0; color: #435248; }
+.airfield-map { min-width: 0; color: var(--c-435248); }
 .map-toolbar { display: flex; min-height: 38px; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 7px; }
 .map-zoom-controls { display: flex; gap: 4px; }
-.map-control { display: inline-grid; width: 32px; height: 32px; place-items: center; padding: 0; color: #435248; background: #fff; border: 1px solid #cfd9d0; border-radius: 4px; font-size: 19px; line-height: 1; cursor: pointer; }
-.map-control:focus-visible, .map-viewport:focus-visible, .map-marker:focus-visible { outline: 3px solid #d45d3d; outline-offset: 2px; }
+.map-control { display: inline-grid; width: 32px; height: 32px; place-items: center; padding: 0; color: var(--c-435248); background: var(--surface); border: 1px solid var(--c-cfd9d0); border-radius: 4px; font-size: 19px; line-height: 1; cursor: pointer; }
+.map-control:focus-visible, .map-viewport:focus-visible, .map-marker:focus-visible { outline: 3px solid var(--c-d45d3d); outline-offset: 2px; }
 .map-control:disabled { opacity: .5; cursor: not-allowed; }
 .map-pan { font-size: 15px; }
-.map-state { flex: 1; min-width: 140px; margin: 0; color: #637168; font-size: 11px; }
+.map-state { flex: 1; min-width: 140px; margin: 0; color: var(--c-637168); font-size: 11px; }
 .map-retry { min-height: 32px; padding: 0 9px; font-size: 10px; }
-.map-viewport { position: relative; width: 100%; height: clamp(300px, 48vh, 500px); overflow: hidden; background: #e7ece8; border: 1px solid #d6dfd7; border-radius: 5px; cursor: grab; touch-action: none; user-select: none; }
+.map-viewport { position: relative; width: 100%; height: clamp(300px, 48vh, 500px); overflow: hidden; background: var(--c-e7ece8); border: 1px solid var(--c-d6dfd7); border-radius: 5px; cursor: grab; touch-action: none; user-select: none; }
 .map-viewport-picker { cursor: crosshair; }
 .map-viewport:active { cursor: grabbing; }
 .map-tile-layer, .map-tile { position: absolute; inset: 0 auto auto 0; }
 .map-tile-layer { pointer-events: none; }
 .map-tile { width: 256px; height: 256px; max-width: none; }
-.map-marker, .map-candidate { position: absolute; z-index: 2; width: 18px; height: 18px; padding: 0; border: 2px solid #fff; border-radius: 50% 50% 50% 0; background: #b94d32; box-shadow: 0 1px 5px #14271a80; transform: translate(-50%, -50%) rotate(-45deg); }
+.map-marker, .map-candidate { position: absolute; z-index: 2; width: 18px; height: 18px; padding: 0; border: 2px solid var(--marker-border); border-radius: 50% 50% 50% 0; background: var(--c-b94d32); box-shadow: 0 1px 5px var(--c-14271a80); transform: translate(-50%, -50%) rotate(-45deg); }
 .map-marker { cursor: pointer; }
-.map-marker:hover, .map-marker:focus-visible { background: #793b2d; z-index: 4; }
-.map-candidate { z-index: 3; width: 22px; height: 22px; background: #176f50; border-radius: 50%; transform: translate(-50%, -50%); }
-.map-loading-overlay { position: absolute; inset: 0; display: grid; place-items: center; color: #526357; background: #e7ece8cc; font-size: 12px; pointer-events: none; }
+.map-marker:hover, .map-marker:focus-visible { background: var(--c-793b2d); z-index: 4; }
+.map-candidate { z-index: 3; width: 22px; height: 22px; background: var(--c-176f50); border-radius: 50%; transform: translate(-50%, -50%); }
+.map-loading-overlay { position: absolute; inset: 0; display: grid; place-items: center; color: var(--c-526357); background: var(--c-e7ece8cc); font-size: 12px; pointer-events: none; }
 .map-footer { display: flex; align-items: flex-start; gap: 7px 16px; flex-wrap: wrap; padding: 8px 0; }
 .map-coordinate-readout, .map-privacy-notice { margin: 0; font-size: 11px; }
-.map-coordinate-readout { flex-basis: 100%; color: #344b3b; font-family: 'DM Mono', monospace; }
-.map-privacy-notice { flex: 1; color: #718076; }
-.map-attribution { color: #425b49; font-size: 11px; text-decoration: underline; }
+.map-coordinate-readout { flex-basis: 100%; color: var(--c-344b3b); font-family: 'DM Mono', monospace; }
+.map-privacy-notice { flex: 1; color: var(--c-718076); }
+.map-attribution { color: var(--c-425b49); font-size: 11px; text-decoration: underline; }
 .map-picker-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 @media (max-width: 560px) {
   .map-viewport { height: min(24vh, 220px); min-height: 180px; }

@@ -50,10 +50,10 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.model-image { display: inline-grid; flex: 0 0 auto; overflow: hidden; place-items: center; background: #eef2ec; border: 1px solid #dfe7dc; border-radius: 4px; }
+.model-image { display: inline-grid; flex: 0 0 auto; overflow: hidden; place-items: center; background: var(--c-eef2ec); border: 1px solid var(--c-dfe7dc); border-radius: 4px; }
 .model-image-sm { width: 40px; height: 40px; }
 .model-image-lg { width: 112px; height: 112px; }
 .model-image-avatar { width: 32px; height: 32px; border-radius: 50%; }
 .model-image img { width: 100%; height: 100%; object-fit: cover; }
-.model-image-fallback { display: grid; width: 100%; height: 100%; place-items: center; color: #8b998e; }
+.model-image-fallback { display: grid; width: 100%; height: 100%; place-items: center; color: var(--c-8b998e); }
 </style>

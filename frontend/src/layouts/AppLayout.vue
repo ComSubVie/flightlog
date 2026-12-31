@@ -27,6 +27,9 @@
         <RouterLink class="nav-link" :to="{ name: 'data-transfer' }" @click="menuOpen = false">
           <Download :size="18" /> <span>Data transfer</span>
         </RouterLink>
+        <RouterLink class="nav-link" to="/preferences" @click="menuOpen = false">
+          <Settings :size="18" /> <span>Preferences</span>
+        </RouterLink>
       </nav>
 
       <div class="sidebar-footer">
@@ -95,13 +98,16 @@ import {
   Menu,
   Plane,
   Search,
+  Settings,
   UsersRound,
   Wrench,
 } from '@lucide/vue'
 import { useAuthStore } from '../stores/auth'
+import { usePreferencesStore } from '../stores/preferences'
 import { buildMetadata } from '../buildMetadata'
 
 const auth = useAuthStore()
+const preferences = usePreferencesStore()
 const buildMetadataLabel = computed(() => (buildMetadata.kind === 'version' ? 'Version' : 'Build'))
 const route = useRoute()
 const router = useRouter()
@@ -121,7 +127,7 @@ const labels: Record<string, string> = {
   'model-detail': 'Model record', airfields: 'Airfields', 'airfield-detail': 'Airfield record',
   flights: 'Flights', 'flight-detail': 'Flight record', calendar: 'Calendar', batteries: 'Batteries',
   'battery-detail': 'Battery record', statistics: 'Statistics', users: 'Users & access',
-  'data-transfer': 'Data transfer',
+  'data-transfer': 'Data transfer', preferences: 'Preferences',
 }
 const pageLabel = computed(() => labels[String(route.name)] ?? 'Flight operations')
 const today = new Intl.DateTimeFormat('en', { weekday: 'short', month: 'short', day: 'numeric' }).format(new Date())
@@ -146,6 +152,17 @@ function submitGlobalSearch(): void {
   }
 }
 
-onMounted(() => window.addEventListener('flightlog:session-expired', onSessionExpired))
-onBeforeUnmount(() => window.removeEventListener('flightlog:session-expired', onSessionExpired))
+async function loadPreferences(): Promise<void> {
+  await preferences.load()
+  preferences.applyTheme()
+}
+
+onMounted(() => {
+  window.addEventListener('flightlog:session-expired', onSessionExpired)
+  void loadPreferences()
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('flightlog:session-expired', onSessionExpired)
+  preferences.reset()
+})
 </script>

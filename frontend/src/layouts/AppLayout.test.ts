@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
@@ -6,6 +6,9 @@ const mocks = vi.hoisted(() => ({
   push: vi.fn(),
   role: 'PILOT' as 'ADMIN' | 'PILOT' | 'VIEWER',
   buildMetadata: { kind: 'version' as 'version' | 'timestamp', value: 'v1.4.0' },
+  loadPreferences: vi.fn(),
+  applyPreferencesTheme: vi.fn(),
+  resetPreferences: vi.fn(),
 }))
 
 vi.mock('vue-router', async (importOriginal) => {
@@ -33,6 +36,14 @@ vi.mock('../buildMetadata', () => ({
   },
 }))
 
+vi.mock('../stores/preferences', () => ({
+  usePreferencesStore: () => ({
+    load: mocks.loadPreferences,
+    applyTheme: mocks.applyPreferencesTheme,
+    reset: mocks.resetPreferences,
+  }),
+}))
+
 import AppLayout from './AppLayout.vue'
 
 const mounted: Array<{ unmount: () => void }> = []
@@ -58,6 +69,9 @@ beforeEach(() => {
   mocks.role = 'PILOT'
   mocks.route = { name: 'dashboard' }
   mocks.push.mockReset()
+  mocks.loadPreferences.mockReset().mockResolvedValue(undefined)
+  mocks.applyPreferencesTheme.mockReset()
+  mocks.resetPreferences.mockReset()
 })
 
 describe('AppLayout role navigation', () => {
@@ -177,6 +191,37 @@ describe('AppLayout calendar navigation', () => {
     mocks.route = { name: 'calendar' }
     const wrapper = trackedMount()
     expect(wrapper.get('.breadcrumbs strong').text()).toBe('Calendar')
+  })
+})
+
+describe('AppLayout preferences navigation and loading', () => {
+  it.each(['ADMIN', 'PILOT', 'VIEWER'] as const)('%s sees Preferences after Data transfer', (role) => {
+    mocks.role = role
+    const wrapper = trackedMount()
+    const nav = wrapper.get('nav[aria-label="Main navigation"]')
+    const items = [...nav.element.children].map((child) => (child.textContent ?? '').trim())
+    const dataTransferIndex = items.indexOf('Data transfer')
+    const preferencesIndex = items.indexOf('Preferences')
+    expect(dataTransferIndex).toBeGreaterThan(-1)
+    expect(preferencesIndex).toBe(dataTransferIndex + 1)
+    expect(nav.findAll('a').map((link) => link.text().trim())).toContain('Preferences')
+  })
+
+  it('uses the Preferences page label for the preferences route', () => {
+    mocks.route = { name: 'preferences' }
+    const wrapper = trackedMount()
+    expect(wrapper.get('.breadcrumbs strong').text()).toBe('Preferences')
+  })
+
+  it('loads preferences and applies the stored theme on mount, then resets on unmount', async () => {
+    const wrapper = trackedMount()
+    await flushPromises()
+    expect(mocks.loadPreferences).toHaveBeenCalledTimes(1)
+    expect(mocks.applyPreferencesTheme).toHaveBeenCalledTimes(1)
+    expect(mocks.resetPreferences).not.toHaveBeenCalled()
+    wrapper.unmount()
+    mounted.pop()
+    expect(mocks.resetPreferences).toHaveBeenCalledTimes(1)
   })
 })
 

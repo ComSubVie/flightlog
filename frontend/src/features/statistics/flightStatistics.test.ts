@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   CALENDAR_CELL_SIZE,
   DURATION_BUCKET_LABELS,
+  FLIGHT_STATISTICS_AXIS_LABELS,
+  FLIGHT_STATISTICS_CHART_DESCRIPTIONS,
   FLIGHT_STATISTICS_CHART_TITLES,
   FLIGHT_STATISTICS_DASHBOARD_RANKING_LIMIT,
   FLIGHT_STATISTICS_EMPTY_CHART,
@@ -95,6 +97,23 @@ describe('flight statistics titles and labels', () => {
       weekdayFlights: 'Flights by weekday',
       hourFlights: 'Flights by hour of day',
       monthFlights: 'Flights by month',
+    })
+  })
+
+  it('defines the exact preferred-timezone chart descriptions and axis labels', () => {
+    expect(FLIGHT_STATISTICS_CHART_DESCRIPTIONS).toEqual({
+      calendarHeatmap: 'Flight counts per calendar day in your preferred timezone from the matching flights; intensity is supplementary and the data table lists every day.',
+      monthlyFlights: 'Number of matching flights per calendar month in your preferred timezone; values are whole flight counts.',
+      monthlyFlightHours: 'Flight hours per calendar month in your preferred timezone; values are totalDurationSeconds divided by 3600 to one decimal place.',
+      durationDistribution: 'Number of matching flights in each fixed duration bucket in seconds.',
+      weekdayFlights: 'Number of matching flights per weekday in your preferred timezone; values are whole flight counts.',
+      hourFlights: 'Number of matching flights per takeoff hour in your preferred timezone; values are whole flight counts.',
+      monthFlights: 'Number of matching flights per calendar month in your preferred timezone; values are whole flight counts.',
+    })
+    expect(FLIGHT_STATISTICS_AXIS_LABELS).toEqual({
+      monthUtc: 'Month (preferred timezone)',
+      weekdayUtc: 'Weekday (preferred timezone)',
+      hourUtc: 'Hour (preferred timezone)',
     })
   })
 

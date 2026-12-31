@@ -4,7 +4,7 @@ import com.flightlog.backend.common.web.ApiException;
 import com.flightlog.backend.flight.ResourceStatisticsCalculator;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneOffset;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -54,8 +54,8 @@ final class PilotListSort {
         return sorted;
     }
 
-    static LocalDate lastFlightDate(Object value) {
-        return value instanceof Instant instant ? LocalDate.ofInstant(instant, ZoneOffset.UTC) : null;
+    static LocalDate lastFlightDate(Object value, ZoneId zone) {
+        return value instanceof Instant instant ? LocalDate.ofInstant(instant, zone) : null;
     }
 
     private static Comparator<Pilot> comparator(Map<Long, Metrics> metrics, Request request) {

@@ -8,7 +8,8 @@ import type {
   FlightWeatherBackfillPreviewResponse, FlightWeatherBackfillResponse, ModelListQuery,
   ModelStatisticsResponse,
   PageResponse, PilotListQuery, PilotStatisticsResponse, SavedViewKind, SavedViewListQuery, SavedViewRequest,
-  SavedViewResponse, SearchResponse, WeatherSuggestionQuery, WeatherSuggestionResponse,
+  SavedViewResponse, SearchResponse, ThemePreference, UserPreferencesRequest, UserPreferencesResponse,
+  WeatherSuggestionQuery, WeatherSuggestionResponse,
 } from '../api/types'
 import { flightlogApi } from './flightlogApi'
 
@@ -1262,5 +1263,36 @@ describe('saved views client', () => {
       .toEqualTypeOf<components['schemas']['SavedViewRequest']>()
     expectTypeOf(result).toEqualTypeOf<SavedViewResponse>()
     expectTypeOf<Parameters<typeof flightlogApi.savedViews.remove>[0]>().toEqualTypeOf<number>()
+  })
+})
+
+describe('preferences request contracts', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('uses generated preference types and exact routes', async () => {
+    expectTypeOf<Parameters<typeof flightlogApi.preferences.update>[0]>()
+      .toEqualTypeOf<UserPreferencesRequest>()
+    expectTypeOf<Awaited<ReturnType<typeof flightlogApi.preferences.get>>>()
+      .toEqualTypeOf<UserPreferencesResponse>()
+    expectTypeOf<UserPreferencesResponse['theme']>().toEqualTypeOf<ThemePreference>()
+    expectTypeOf<ThemePreference>().toEqualTypeOf<'LIGHT' | 'DARK' | 'SYSTEM'>()
+
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ theme: 'DARK', timezone: 'Europe/Vienna' }), {
+        status: 200,
+      }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ theme: 'LIGHT', timezone: 'UTC' }), {
+        status: 200,
+      }))
+    vi.stubGlobal('fetch', fetchMock)
+    await flightlogApi.preferences.get()
+    await flightlogApi.preferences.update({ theme: 'LIGHT', timezone: 'UTC' })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/me/preferences')
+    expect(fetchMock.mock.calls[0][1].method ?? 'GET').toBe('GET')
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/me/preferences')
+    expect(fetchMock.mock.calls[1][1].method).toBe('PUT')
+    expect(fetchMock.mock.calls[1][1].body).toBe('{"theme":"LIGHT","timezone":"UTC"}')
+    expect((fetchMock.mock.calls[1][1].headers as Headers).get('Content-Type')).toBe('application/json')
   })
 })

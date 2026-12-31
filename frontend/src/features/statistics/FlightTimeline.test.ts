@@ -3,7 +3,7 @@ import { nextTick } from 'vue'
 import { describe, expect, it } from 'vitest'
 import { positionChartTooltip } from '../../components/chartTooltip'
 import FlightTimeline from './FlightTimeline.vue'
-import { FLIGHT_STATISTICS_CHART_TITLES, type StatisticsTimeline } from './flightStatistics'
+import { FLIGHT_STATISTICS_CHART_DESCRIPTIONS, FLIGHT_STATISTICS_CHART_TITLES, type StatisticsTimeline } from './flightStatistics'
 
 const timeline: StatisticsTimeline = {
   daily: [
@@ -50,7 +50,12 @@ function assertChartFigure(wrapper: ReturnType<typeof mountTimeline>, title: str
   expect(figure.get(`#${labelledBy[0]}`).element.tagName.toLowerCase()).toBe('title')
   expect(figure.get(`#${labelledBy[0]}`).text()).toBe(title)
   const description = figure.get(`#${labelledBy[1]}`).text()
-  expect(description.trim().length).toBeGreaterThan(0)
+  const descriptions: Record<string, string> = {
+    [FLIGHT_STATISTICS_CHART_TITLES.calendarHeatmap]: FLIGHT_STATISTICS_CHART_DESCRIPTIONS.calendarHeatmap,
+    [FLIGHT_STATISTICS_CHART_TITLES.monthlyFlights]: FLIGHT_STATISTICS_CHART_DESCRIPTIONS.monthlyFlights,
+    [FLIGHT_STATISTICS_CHART_TITLES.monthlyFlightHours]: FLIGHT_STATISTICS_CHART_DESCRIPTIONS.monthlyFlightHours,
+  }
+  expect(description).toBe(descriptions[title])
 
   expect(figure.get('details summary').text()).toBe(`Show data table for ${title}`)
   const table = figure.get('table')
@@ -152,7 +157,7 @@ describe('FlightTimeline shared F2 component', () => {
       ['2024-01', '2', '1m 40s'],
     ])
     expect(monthlyFlights.findAll('svg .chart-axis-label').map((label) => label.text()))
-      .toEqual(expect.arrayContaining(['Flights', 'Month (UTC)']))
+      .toEqual(expect.arrayContaining(['Flights', 'Month (preferred timezone)']))
 
     const monthlyHours = figureByTitle(wrapper, 'Monthly flight hours')
     expect(monthlyHours.findAll('table thead th').map((header) => header.text()))
@@ -162,7 +167,7 @@ describe('FlightTimeline shared F2 component', () => {
       ['2024-01', '2', '0.0 h'],
     ])
     expect(monthlyHours.findAll('svg .chart-axis-label').map((label) => label.text()))
-      .toEqual(expect.arrayContaining(['Flight hours', 'Month (UTC)']))
+      .toEqual(expect.arrayContaining(['Flight hours', 'Month (preferred timezone)']))
     expect(monthlyFlights.findAll('svg rect.chart-bar')).toHaveLength(2)
     expect(monthlyHours.findAll('svg rect.chart-bar')).toHaveLength(2)
   })

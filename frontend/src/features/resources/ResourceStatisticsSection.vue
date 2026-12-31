@@ -295,17 +295,17 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .detail-statistics { display: grid; min-width: 0; gap: 0; }
-.detail-statistics h3 { margin: 18px 0 8px; color: #35443a; font-family: 'Barlow Condensed', sans-serif; font-size: 18px; font-weight: 600; }
-.detail-statistics-link { flex: 0 0 auto; color: #425b49; font-size: 12px; font-weight: 600; text-decoration: underline; }
+.detail-statistics h3 { margin: 18px 0 8px; color: var(--c-35443a); font-family: 'Barlow Condensed', sans-serif; font-size: 18px; font-weight: 600; }
+.detail-statistics-link { flex: 0 0 auto; color: var(--c-425b49); font-size: 12px; font-weight: 600; text-decoration: underline; }
 .statistics-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; min-width: 0; margin-bottom: 12px; }
-.statistics-cell { display: grid; box-sizing: border-box; min-width: 0; min-height: 73px; align-content: center; gap: 7px; padding: 12px; background: #fff; border: 1px solid #e3e8e1; border-radius: 4px; }
-.statistics-cell span { color: #8b978d; font-family: 'DM Mono', monospace; font-size: 9px; text-transform: uppercase; }
-.statistics-cell strong { overflow-wrap: anywhere; color: #314036; font-size: 12px; }
+.statistics-cell { display: grid; box-sizing: border-box; min-width: 0; min-height: 73px; align-content: center; gap: 7px; padding: 12px; background: var(--surface); border: 1px solid var(--c-e3e8e1); border-radius: 4px; }
+.statistics-cell span { color: var(--c-8b978d); font-family: 'DM Mono', monospace; font-size: 9px; text-transform: uppercase; }
+.statistics-cell strong { overflow-wrap: anywhere; color: var(--c-314036); font-size: 12px; }
 .statistics-activity-grid { margin-top: 12px; }
 .statistics-chart-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; min-width: 0; }
 .statistics-chart-grid > * { min-width: 0; }
 .statistics-table-wrap { position: relative; max-width: 100%; overflow-x: auto; margin-bottom: 12px; }
-.statistics-empty, .statistics-more { margin: 6px 0 10px; color: #637168; font-size: 11px; }
+.statistics-empty, .statistics-more { margin: 6px 0 10px; color: var(--c-637168); font-size: 11px; }
 .detail-statistics-loading p, .detail-statistics .inline-state p { margin: 0; }
 .detail-statistics .inline-state { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 

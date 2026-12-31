@@ -136,7 +136,7 @@
             :y-label="FLIGHT_STATISTICS_LEGENDS.flights"
             :x-label="FLIGHT_STATISTICS_AXIS_LABELS.hourUtc"
             :bars="hourBars"
-            :columns="periodColumns('Hour (UTC)')"
+            :columns="periodColumns(FLIGHT_STATISTICS_AXIS_LABELS.hourUtc)"
             :rows="hourRows"
           />
           <StatisticsBarChart
@@ -146,7 +146,7 @@
             :y-label="FLIGHT_STATISTICS_LEGENDS.flights"
             :x-label="FLIGHT_STATISTICS_AXIS_LABELS.monthUtc"
             :bars="monthBars"
-            :columns="periodColumns('Month (UTC)')"
+            :columns="periodColumns(FLIGHT_STATISTICS_AXIS_LABELS.monthUtc)"
             :rows="monthRows"
           />
         </div>
@@ -502,12 +502,12 @@ watch(() => route.query, (query) => {
 .statistics-filter-field .filter-select, .statistics-filter-field .filter-input { box-sizing: border-box; width: 100%; min-width: 0; }
 .statistics-filter-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .statistics-section { display: grid; min-width: 0; gap: 10px; margin-bottom: 22px; }
-.statistics-section h2 { margin: 0; color: #35443a; font-family: 'Barlow Condensed', sans-serif; font-size: 24px; font-weight: 600; }
-.statistics-section h3 { margin: 0; color: #35443a; font-size: 15px; font-weight: 600; }
+.statistics-section h2 { margin: 0; color: var(--c-35443a); font-family: 'Barlow Condensed', sans-serif; font-size: 24px; font-weight: 600; }
+.statistics-section h3 { margin: 0; color: var(--c-35443a); font-size: 15px; font-weight: 600; }
 .statistics-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 10px; margin: 0; }
-.statistics-metrics > div { display: grid; min-width: 0; gap: 4px; padding: 12px 14px; background: #fff; border: 1px solid #dfe4dc; border-radius: 4px; }
-.statistics-metrics dt { color: #819087; font-size: 10px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
-.statistics-metrics dd { margin: 0; color: #28362d; font-family: 'Barlow Condensed', sans-serif; font-size: 24px; font-weight: 600; }
+.statistics-metrics > div { display: grid; min-width: 0; gap: 4px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--c-dfe4dc); border-radius: 4px; }
+.statistics-metrics dt { color: var(--c-819087); font-size: 10px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.statistics-metrics dd { margin: 0; color: var(--c-28362d); font-family: 'Barlow Condensed', sans-serif; font-size: 24px; font-weight: 600; }
 .statistics-chart-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 12px; min-width: 0; }
 .statistics-chart-grid > * { min-width: 0; }
 .statistics-rank-band { flex-wrap: wrap; }
@@ -515,12 +515,12 @@ watch(() => route.query, (query) => {
 .statistics-ranking-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 12px; min-width: 0; }
 .statistics-ranking-card { display: grid; min-width: 0; gap: 8px; padding: 12px 14px; }
 .statistics-ranking-card .data-table th, .statistics-ranking-card .data-table td { padding-right: 8px; padding-left: 8px; }
-.statistics-rank-more { margin: 0; color: #819087; font-size: 10px; }
+.statistics-rank-more { margin: 0; color: var(--c-819087); font-size: 10px; }
 .statistics-table-title { padding: 12px 14px 0; }
 .statistics-year-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 12px; min-width: 0; }
 .table-scroll { max-width: 100%; min-width: 0; overflow-x: auto; }
 .statistics-table-title + .table-scroll .data-table th { padding-left: 14px; }
-.statistics-empty { margin: 0; color: #819087; font-size: 11px; }
+.statistics-empty { margin: 0; color: var(--c-819087); font-size: 11px; }
 @media (max-width: 680px) {
   .statistics-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
   .statistics-section { gap: 8px; margin-bottom: 16px; }

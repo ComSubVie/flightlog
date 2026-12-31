@@ -7,9 +7,10 @@ import java.util.List;
 
 @Schema(requiredProperties = {"monthly", "lastMaintenanceDate", "flightsSinceLastMaintenance"})
 public record ModelStatisticsActivityResponse(
-        @Schema(description = "One entry for every UTC calendar month from the earliest to the latest recorded "
-                + "flight month for this model inclusive, sorted by year and month ascending, with zero-flight "
-                + "months included; empty when the model has no recorded flights.")
+        @Schema(description = "One entry for every calendar month in the caller's preferred timezone from the "
+                + "earliest to the latest recorded flight month for this model inclusive, sorted by year and "
+                + "month ascending, with zero-flight months included; empty when the model has no recorded "
+                + "flights.")
         List<FlightStatisticsMonthResponse> monthly,
         @Schema(types = {"string", "null"}, format = "date",
                 description = "Date of the latest maintenance entry for this model, including test entries, "
@@ -17,8 +18,9 @@ public record ModelStatisticsActivityResponse(
                         + "no maintenance entries.")
         LocalDate lastMaintenanceDate,
         @Schema(format = "int64", minimum = "0",
-                description = "Number of recorded flights for this model whose takeoffAt UTC date is strictly after "
-                        + "lastMaintenanceDate; equal to the model's total recorded flight count when the model has "
-                        + "no maintenance entries; 0 when there are no flights.")
+                description = "Number of recorded flights for this model whose takeoffAt date in the caller's "
+                        + "preferred timezone is strictly after lastMaintenanceDate; equal to the model's total "
+                        + "recorded flight count when the model has no maintenance entries; 0 when there are no "
+                        + "flights.")
         Long flightsSinceLastMaintenance) {
 }

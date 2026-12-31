@@ -4,7 +4,7 @@ import com.flightlog.backend.security.AccessPolicy;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
-import java.time.ZoneOffset;
+import java.time.ZoneId;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -23,8 +23,8 @@ public final class ResourceStatisticsCalculator {
         return hidden;
     }
 
-    public static FlightStatisticsTimelineResponse timeline(List<Flight> flights) {
-        return FlightStatisticsTimelineResponse.from(flights);
+    public static FlightStatisticsTimelineResponse timeline(List<Flight> flights, ZoneId zone) {
+        return FlightStatisticsTimelineResponse.from(flights, zone);
     }
 
     public static List<FlightStatisticsAirfieldRankingResponse> airfieldRanking(List<Flight> flights,
@@ -82,8 +82,8 @@ public final class ResourceStatisticsCalculator {
         return daily.isEmpty() ? null : daily.get(daily.size() - 1).date();
     }
 
-    public static int currentYear() {
-        return LocalDate.now(ZoneOffset.UTC).getYear();
+    public static int currentYear(ZoneId zone) {
+        return LocalDate.now(zone).getYear();
     }
 
     public static long countInYear(List<FlightStatisticsDayResponse> daily, int year) {

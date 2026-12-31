@@ -49,8 +49,8 @@ class PilotModelStatisticsApiTest {
             + "footprint statistics for one model, including flight counts since the latest maintenance entry. All "
             + "authenticated roles can read it; unreadable airfields are grouped as one hidden entry. The response is "
             + "a single aggregate object and is not paginated.";
-    private static final String LAST_FLIGHT_DESCRIPTION = "UTC date of the latest recorded flight for this pilot, "
-            + "or null when the pilot has no recorded flights.";
+    private static final String LAST_FLIGHT_DESCRIPTION = "Date of the latest recorded flight for this pilot in "
+            + "the caller's preferred timezone, or null when the pilot has no recorded flights.";
 
     @Autowired
     private MockMvc mockMvc;
@@ -568,33 +568,35 @@ class PilotModelStatisticsApiTest {
         assertLongProperty(summary.path("averageDurationSeconds"), "Mean durationSeconds per recorded flight for "
                 + "this pilot, rounded half up to the nearest whole second; 0 when the pilot has no recorded "
                 + "flights.");
-        assertNullableDateProperty(summary.path("firstFlightDate"), "UTC date of the earliest recorded flight for "
-                + "this pilot, or null when the pilot has no recorded flights.");
-        assertNullableDateProperty(summary.path("lastFlightDate"), "UTC date of the latest recorded flight for this "
-                + "pilot, or null when the pilot has no recorded flights.");
+        assertNullableDateProperty(summary.path("firstFlightDate"), "Date of the earliest recorded flight for "
+                + "this pilot in the caller's preferred timezone, or null when the pilot has no recorded flights.");
+        assertNullableDateProperty(summary.path("lastFlightDate"), "Date of the latest recorded flight for this "
+                + "pilot in the caller's preferred timezone, or null when the pilot has no recorded flights.");
         assertIntProperty(summary.path("currentYear"), "int32", 1,
-                "UTC calendar year of the server clock when the statistics were calculated.");
+                "Calendar year of the server clock in the caller's preferred timezone when the statistics were "
+                        + "calculated.");
         assertLongProperty(summary.path("currentYearFlightCount"), "Number of recorded flights for this pilot whose "
-                + "takeoffAt UTC date is in currentYear; 0 when none.");
+                + "takeoffAt date in the caller's preferred timezone is in currentYear; 0 when none.");
 
         JsonNode activity = schemas.path("PilotStatisticsActivityResponse").path("properties");
         assertArrayProperty(activity.path("monthly"), "#/components/schemas/FlightStatisticsMonthResponse",
-                "One entry for every UTC calendar month from the earliest to the latest recorded flight month for "
-                        + "this pilot inclusive, sorted by year and month ascending, with zero-flight months "
-                        + "included; empty when the pilot has no recorded flights.");
+                "One entry for every calendar month in the caller's preferred timezone from the earliest to the "
+                        + "latest recorded flight month for this pilot inclusive, sorted by year and month "
+                        + "ascending, with zero-flight months included; empty when the pilot has no recorded "
+                        + "flights.");
         assertArrayProperty(activity.path("daily"), "#/components/schemas/FlightStatisticsDayResponse",
-                "One entry for every UTC calendar date from the earliest to the latest recorded flight date for "
-                        + "this pilot inclusive, sorted by date ascending, with zero-flight days included; empty "
-                        + "when the pilot has no recorded flights.");
+                "One entry for every calendar date in the caller's preferred timezone from the earliest to the "
+                        + "latest recorded flight date for this pilot inclusive, sorted by date ascending, with "
+                        + "zero-flight days included; empty when the pilot has no recorded flights.");
         assertIntProperty(activity.path("longestStreakDays"), "int32", 0,
-                "Longest run of consecutive UTC calendar dates with at least one recorded flight for this pilot; "
-                        + "0 when the pilot has no recorded flights.");
+                "Longest run of consecutive calendar dates in the caller's preferred timezone with at least one "
+                        + "recorded flight for this pilot; 0 when the pilot has no recorded flights.");
         assertIntProperty(activity.path("latestStreakDays"), "int32", 0,
-                "Length of the consecutive-day run ending on the last recorded flight date for this pilot; 0 when "
-                        + "the pilot has no recorded flights.");
+                "Length of the consecutive-day run in the caller's preferred timezone ending on the last recorded "
+                        + "flight date for this pilot; 0 when the pilot has no recorded flights.");
         assertNullableObjectProperty(schemas, activity.path("busiestDay"), "FlightStatisticsDayResponse",
-                "UTC date with the most recorded flights for this pilot, choosing the earliest date on a tie; null "
-                        + "when the pilot has no recorded flights.");
+                "Date in the caller's preferred timezone with the most recorded flights for this pilot, choosing "
+                        + "the earliest date on a tie; null when the pilot has no recorded flights.");
 
         JsonNode footprint = schemas.path("PilotStatisticsFootprintResponse").path("properties");
         assertLongProperty(footprint.path("distinctModelCount"),
@@ -623,10 +625,10 @@ class PilotModelStatisticsApiTest {
         assertLongProperty(summary.path("averageDurationSeconds"), "Mean durationSeconds per recorded flight for "
                 + "this model, rounded half up to the nearest whole second; 0 when the model has no recorded "
                 + "flights.");
-        assertNullableDateProperty(summary.path("firstFlightDate"), "UTC date of the earliest recorded flight for "
-                + "this model, or null when the model has no recorded flights.");
-        assertNullableDateProperty(summary.path("lastFlightDate"), "UTC date of the latest recorded flight for this "
-                + "model, or null when the model has no recorded flights.");
+        assertNullableDateProperty(summary.path("firstFlightDate"), "Date of the earliest recorded flight for "
+                + "this model in the caller's preferred timezone, or null when the model has no recorded flights.");
+        assertNullableDateProperty(summary.path("lastFlightDate"), "Date of the latest recorded flight for this "
+                + "model in the caller's preferred timezone, or null when the model has no recorded flights.");
         assertArrayProperty(summary.path("pilotFlights"),
                 "#/components/schemas/ModelStatisticsPilotFlightsResponse",
                 "One entry for every pilot who is currently associated with this model or has at least one recorded "
@@ -635,16 +637,17 @@ class PilotModelStatisticsApiTest {
 
         JsonNode activity = schemas.path("ModelStatisticsActivityResponse").path("properties");
         assertArrayProperty(activity.path("monthly"), "#/components/schemas/FlightStatisticsMonthResponse",
-                "One entry for every UTC calendar month from the earliest to the latest recorded flight month for "
-                        + "this model inclusive, sorted by year and month ascending, with zero-flight months "
-                        + "included; empty when the model has no recorded flights.");
+                "One entry for every calendar month in the caller's preferred timezone from the earliest to the "
+                        + "latest recorded flight month for this model inclusive, sorted by year and month "
+                        + "ascending, with zero-flight months included; empty when the model has no recorded "
+                        + "flights.");
         assertNullableDateProperty(activity.path("lastMaintenanceDate"),
                 "Date of the latest maintenance entry for this model, including test entries, choosing the greatest "
                         + "date then the greatest entry ID on a tie; null when the model has no maintenance entries.");
         assertLongProperty(activity.path("flightsSinceLastMaintenance"),
-                "Number of recorded flights for this model whose takeoffAt UTC date is strictly after "
-                        + "lastMaintenanceDate; equal to the model's total recorded flight count when the model has "
-                        + "no maintenance entries; 0 when there are no flights.");
+                "Number of recorded flights for this model whose takeoffAt date in the caller's preferred "
+                        + "timezone is strictly after lastMaintenanceDate; equal to the model's total recorded "
+                        + "flight count when the model has no maintenance entries; 0 when there are no flights.");
 
         JsonNode footprint = schemas.path("ModelStatisticsFootprintResponse").path("properties");
         assertArrayProperty(footprint.path("airfields"),

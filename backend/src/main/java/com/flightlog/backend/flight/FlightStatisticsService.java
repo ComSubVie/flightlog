@@ -1,5 +1,6 @@
 package com.flightlog.backend.flight;
 
+import com.flightlog.backend.preference.UserPreferenceService;
 import com.flightlog.backend.security.AccessPolicy;
 import java.util.HashSet;
 import java.util.List;
@@ -13,12 +14,14 @@ public class FlightStatisticsService {
     private final FlightRepository flightRepository;
     private final FlightResourceLookup resourceLookup;
     private final AccessPolicy accessPolicy;
+    private final UserPreferenceService preferenceService;
 
     public FlightStatisticsService(FlightRepository flightRepository, FlightResourceLookup resourceLookup,
-            AccessPolicy accessPolicy) {
+            AccessPolicy accessPolicy, UserPreferenceService preferenceService) {
         this.flightRepository = flightRepository;
         this.resourceLookup = resourceLookup;
         this.accessPolicy = accessPolicy;
+        this.preferenceService = preferenceService;
     }
 
     @Transactional(readOnly = true)
@@ -34,7 +37,8 @@ public class FlightStatisticsService {
         }
         List<Long> ids = matching.stream().map(Flight::getId).toList();
         List<Flight> flights = flightRepository.findWithAssociationsByIdIn(ids);
-        return FlightStatisticsResponse.from(flights, hiddenAirfieldIds(flights));
+        return FlightStatisticsResponse.from(flights, hiddenAirfieldIds(flights),
+                preferenceService.currentZone());
     }
 
     private Set<Long> hiddenAirfieldIds(List<Flight> flights) {
