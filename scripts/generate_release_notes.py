@@ -30,6 +30,8 @@ IMAGE_NAMES = ("flightlog-backend", "flightlog-frontend")
 
 MAX_SUBJECTS = 50
 MAX_SUBJECT_CHARS = 200
+MAX_CHANGES = 50
+MAX_CHANGE_CHARS = 400
 MAX_DIFFSTAT_BYTES = 8 * 1024
 MAX_NOTES_BYTES = 16 * 1024
 MAX_REQUEST_BYTES = 32 * 1024
@@ -42,7 +44,10 @@ DEEPSEEK_TIMEOUT_SECONDS = 30
 
 SYSTEM_PROMPT = (
     "You write the summary section of a software release note for FlightLog users. "
-    "Use only the facts in the supplied tag, commit subjects, diffstat and GitHub notes. "
+    "Use only the facts in the supplied tag, user-facing changes and diffstat. "
+    "Describe only user-facing changes, updates and new features. "
+    "Do not mention ticket IDs, ticket names, harness changes, token usage, "
+    "maintenance commits, test-only changes or internal process details. "
     "Do not invent features, fixes, numbers, people or links, and do not speculate. "
     "Write two to five short factual sentences or bullet points in plain Markdown, "
     "without headings, code blocks or links. If the input says little, say little."
@@ -53,6 +58,109 @@ VERIFICATION = (
     "Frontend typecheck, tests and production build passed.",
     "Local Compose backend and frontend image builds passed.",
     "Backend and frontend images were built and published for linux/amd64 and linux/arm64.",
+)
+
+CHANGE_SECTIONS = (("features", "Features"), ("fixes", "Fixes"), ("improvements", "Improvements"))
+TICKET_REF = re.compile(
+    r"\b(?:Agent|Bug|Dev|Feature|Optimization)-T[0-9]+\b", re.I
+)
+TICKET_PAREN = re.compile(
+    r"\s*\([^)]*\b(?:Agent|Bug|Dev|Feature|Optimization)-T[0-9]+\b[^)]*\)", re.I
+)
+TICKET_PREFIX = re.compile(
+    r"^\s*(Agent|Bug|Dev|Feature|Optimization)-T[0-9]+\b\s*[:\-]?\s*", re.I
+)
+CHANGE_TYPE_PREFIX = re.compile(
+    r"^\s*(feat|fix|chore|docs|test|refactor|style|perf|build|ci)"
+    r"(?:\([^)]*\))?\s*:\s*",
+    re.I,
+)
+TRAILING_TEST_CLAUSE = re.compile(
+    r"\s+and\s+(?:complete|strengthen|add|cover|update|align|extend)\b[^.;]*"
+    r"\b(?:tests?|coverage|assertions?|expectations?|fixtures?)\b[^.;]*\.?$",
+    re.I,
+)
+MAINTENANCE_PATTERNS = tuple(
+    re.compile(pattern, re.I)
+    for pattern in (
+        r"\btickets?\b",
+        r"\bledger\b",
+        r"\bclose[- ]?out\b",
+        r"\bclose accepted\b",
+        r"\bclose merged-pointer\b",
+        r"\bWIP\b",
+        r"\bcheckpoint\b",
+        r"\bpause\b",
+        r"\bawaiting[- ]human\b",
+        r"\bexecution profile\b",
+        r"\bprofile paths?\b",
+        r"\bprofiled test\b",
+        r"\btoken[- ]usage\b",
+        r"\busage (?:record|metadata|evidence|parents|reporting)\b",
+        r"\bharness\b",
+        r"^agent\b",
+        r"\bagent updates?\b",
+        r"\bcompliance\b",
+        r"\baudit\b",
+        r"\blessons?\b",
+        r"\blearning topic\b",
+        r"\bproposals?\b",
+        r"\brun[- ]log\b",
+        r"\bsubagent\b",
+        r"\bdependabot\b",
+        r"^bump\b",
+        r"\btests?\b",
+        r"\bcoverage\b",
+        r"\bassertions?\b",
+        r"\bexpectations?\b",
+        r"\bcheckstyle\b",
+        r"\bopenapi\b",
+        r"\bfixtures?\b",
+        r"\bgradle\b",
+        r"\bjdbc\b",
+        r"\bplan update\b",
+        r"\bplan formatting\b",
+        r"\bbacklog\b",
+        r"\barchive\b",
+        r"\bworkflow policy\b",
+        r"\bgithub actions\b",
+        r"\brelease workflow\b",
+        r"\bno user-facing changes described\b",
+        r"\bowner-authorized\b",
+        r"\bimplementor\b",
+        r"\borchestrator\b",
+        r"\bevaluator\b",
+        r"\bpass 1\b",
+        r"\brun (?:result|findings|folder|report)\b",
+        r"\brecord(?:ed|s|ing)?\b.*\brun\b",
+        r"\bcontract test\b",
+    )
+)
+SUMMARY_FORBIDDEN_PATTERNS = tuple(
+    re.compile(pattern, re.I)
+    for pattern in (
+        r"\btickets?\b",
+        r"\bharness\b",
+        r"\bWIP\b",
+        r"\bcloseout\b",
+        r"\bledger\b",
+        r"\btoken[- ]usage\b",
+        r"\bdependabot\b",
+        r"\bcompliance\b",
+        r"\bcheckpoint\b",
+        r"\bmaintenance commits?\b",
+    )
+)
+FIX_WORDS = (
+    "fix ", "fixes ", "reject ", "contain ", "correct ", "align ", "restore ",
+    "deduplicate ", "prevent ", "repair ", "resolve ", "stop ", "skip ", "use ",
+    "avoid ", "handle ", "keep ", "limit ", "revert ",
+)
+FEATURE_WORDS = (
+    "add ", "implement ", "show ", "search ", "support ", "allow ", "move ",
+    "format ", "display ", "export ", "import ", "enable ", "create ",
+    "collect ", "provide ", "introduce ", "new ", "emit ", "offer ", "accept ",
+    "convert ", "include ", "expose ", "filter ", "sort ", "render ", "change ",
 )
 
 
@@ -146,20 +254,227 @@ def demote_headings(text):
     return re.sub(r"(?m)^ {0,3}#{1,6}[ \t]+(.*?)[ \t#]*$", r"#### \1", text)
 
 
+# ---------- user-facing change selection ----------
+
+
+def new_changes():
+    return {key: [] for key, _ in CHANGE_SECTIONS}
+
+
+def change_count(changes):
+    return sum(len(changes.get(key, [])) for key, _ in CHANGE_SECTIONS)
+
+
+def has_changes(changes):
+    return change_count(changes) > 0
+
+
+def clean_change(text):
+    """Return the ticket kind, commit type and a ticket-free change text."""
+    line = " ".join(str(text).split())
+    kind_match = TICKET_PREFIX.match(line)
+    kind = kind_match.group(1).lower() if kind_match else ""
+    type_match = CHANGE_TYPE_PREFIX.match(line)
+    change_type = type_match.group(1).lower() if type_match else ""
+    line = TICKET_PREFIX.sub("", line)
+    line = CHANGE_TYPE_PREFIX.sub("", line)
+    line = TICKET_PAREN.sub("", line)
+    line = TICKET_REF.sub("", line)
+    line = TRAILING_TEST_CLAUSE.sub("", line)
+    line = re.sub(r"[ \t]+", " ", line)
+    line = re.sub(r"\s+([,.;:])", r"\1", line)
+    line = re.sub(r"\(\s*\)|\[\s*\]", "", line)
+    line = line.strip(" -:;,")
+    line = re.sub(r"[.;]+$", "", line).strip()
+    if line:
+        line = line[0].upper() + line[1:]
+    return kind, change_type, line
+
+
+def is_maintenance_change(kind, change_type, line):
+    if kind == "agent":
+        return True
+    if change_type in {"chore", "ci", "docs", "test", "refactor", "style", "build"}:
+        return True
+    if not line:
+        return True
+    return any(pattern.search(line) for pattern in MAINTENANCE_PATTERNS)
+
+
+def classify_change(kind, change_type, line):
+    if kind == "bug" or change_type == "fix":
+        return "fixes"
+    if kind == "feature" or change_type == "feat":
+        return "features"
+    if change_type == "perf":
+        return "improvements"
+    lower = line.lower()
+    if lower.startswith(FIX_WORDS):
+        return "fixes"
+    if lower.startswith(FEATURE_WORDS):
+        return "features"
+    return "improvements"
+
+
+def section_key(heading):
+    if not heading:
+        return None
+    key = heading.strip().lower()
+    if key in {"feature", "features", "new features"}:
+        return "features"
+    if key in {"fix", "fixes", "bugs", "bug fixes"}:
+        return "fixes"
+    if key in {"improvement", "improvements", "changes", "updates", "other"}:
+        return "improvements"
+    return None
+
+
+def add_change(changes, seen, heading, text, default_section=None):
+    kind, change_type, line = clean_change(text)
+    if is_maintenance_change(kind, change_type, line):
+        return
+    if change_count(changes) >= MAX_CHANGES:
+        return
+    key = section_key(heading) or default_section or classify_change(kind, change_type, line)
+    normalized = line.lower()
+    if normalized in seen:
+        return
+    seen.add(normalized)
+    changes[key].append(line[:MAX_CHANGE_CHARS])
+
+
+def changes_from_entries(entries):
+    changes = new_changes()
+    seen = set()
+    for heading, text in entries:
+        add_change(changes, seen, heading, text)
+    return changes
+
+
+def changes_from_subjects(subjects):
+    changes = new_changes()
+    seen = set()
+    for subject in subjects[:MAX_SUBJECTS]:
+        add_change(changes, seen, None, subject)
+    return changes
+
+
+def changes_from_github_notes(notes):
+    entries = []
+    for raw_line in notes.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        line = raw_line.strip()
+        if not line.startswith("* "):
+            continue
+        text = re.sub(r"\s+by\s+@[A-Za-z0-9_-]+.*$", "", line[2:].strip())
+        entries.append((None, text))
+    return changes_from_entries(entries)
+
+
+def bound_changes(changes):
+    result = new_changes()
+    if not isinstance(changes, dict):
+        return result
+    seen = set()
+    for key, _ in CHANGE_SECTIONS:
+        values = changes.get(key)
+        if not isinstance(values, list):
+            continue
+        for value in values:
+            if not isinstance(value, str):
+                continue
+            kind, change_type, line = clean_change(value)
+            if is_maintenance_change(kind, change_type, line):
+                continue
+            normalized = line.lower()
+            if normalized in seen:
+                continue
+            if change_count(result) >= MAX_CHANGES:
+                return result
+            seen.add(normalized)
+            result[key].append(line[:MAX_CHANGE_CHARS])
+    return result
+
+
+def metadata_changes(metadata):
+    changes = metadata.get("changes")
+    if isinstance(changes, dict):
+        bounded = bound_changes(changes)
+        if has_changes(bounded):
+            return bounded
+    subjects = metadata.get("commit_subjects", [])
+    if not isinstance(subjects, list):
+        subjects = []
+    result = changes_from_subjects(subjects)
+    if has_changes(result):
+        return result
+    notes = metadata.get("github_notes", "")
+    return changes_from_github_notes(notes if isinstance(notes, str) else "")
+
+
+def flatten_changes(changes):
+    lines = []
+    for key, _ in CHANGE_SECTIONS:
+        lines.extend(changes.get(key, []))
+    return lines
+
+
+def render_changes(changes):
+    blocks = []
+    for key, label in CHANGE_SECTIONS:
+        items = changes.get(key) or []
+        if items:
+            bullets = "\n".join(f"- {item}" for item in items)
+            blocks.append(f"### {label}\n\n{bullets}")
+    return "\n\n".join(blocks) if blocks else "No user-facing changes described."
+
+
+def parse_merge_notes(log_output):
+    entries = []
+    for record in log_output.replace("\r\n", "\n").replace("\r", "\n").split("\x1d"):
+        record = record.strip("\n")
+        if "\x1e" not in record:
+            continue
+        _sha, body = record.split("\x1e", 1)
+        section = None
+        in_changes = False
+        for raw_line in body.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+            line = raw_line.strip()
+            if not in_changes:
+                if re.match(r"^##\s+what['\u2019]s changed\s*$", line, re.I):
+                    in_changes = True
+                continue
+            if line.startswith("### "):
+                section = line[4:].strip()
+                continue
+            if re.match(r"^##\s+", line):
+                break
+            match = re.match(r"^[-*]\s+(.*\S)\s*$", line)
+            if match:
+                entries.append((section, match.group(1)))
+    return entries
+
+
+def strip_ticket_references(text):
+    text = TICKET_PAREN.sub("", text)
+    text = TICKET_REF.sub("", text)
+    text = re.sub(r"\(\s*\)|\[\s*\]", "", text)
+    text = re.sub(r"[ \t]{2,}", " ", text)
+    text = re.sub(r"[ \t]+([,.;:])", r"\1", text)
+    return normalize(text)
+
+
 # ---------- optional DeepSeek summary ----------
 
 
 def build_request(metadata):
     """Return the bounded JSON request body, or None when it cannot fit the cap."""
-    subjects = bound_subjects(metadata.get("commit_subjects", []))
+    changes = flatten_changes(metadata_changes(metadata))
     diffstat = truncate_bytes(metadata.get("diffstat", ""), MAX_DIFFSTAT_BYTES)
-    notes = truncate_bytes(metadata.get("github_notes", ""), MAX_NOTES_BYTES)
     for _ in range(64):
         facts = {
             "tag": metadata["tag"],
-            "commit_subjects": subjects,
+            "changes": changes,
             "diffstat": diffstat,
-            "github_notes": notes,
         }
         body = {
             "model": DEEPSEEK_MODEL,
@@ -175,12 +490,10 @@ def build_request(metadata):
         if len(data) <= MAX_REQUEST_BYTES:
             return data
         over = len(data) - MAX_REQUEST_BYTES
-        if notes:
-            notes = truncate_bytes(notes, max(0, len(notes.encode("utf-8")) - over - 64))
-        elif diffstat:
+        if diffstat:
             diffstat = truncate_bytes(diffstat, max(0, len(diffstat.encode("utf-8")) - over - 64))
-        elif subjects:
-            subjects = subjects[:-1]
+        elif changes:
+            changes = changes[:-1]
         else:
             return None
     return None
@@ -201,6 +514,9 @@ def usable_summary(raw):
         return None
     content = normalize(content)
     if not content or len(content) > MAX_SUMMARY_CHARS or "```" in content:
+        return None
+    content = strip_ticket_references(content)
+    if not content or any(pattern.search(content) for pattern in SUMMARY_FORBIDDEN_PATTERNS):
         return None
     return demote_headings(content)
 
@@ -229,13 +545,13 @@ def deepseek_summary(metadata, api_key, transport):
 
 
 def fallback_summary(metadata):
-    notes = normalize(truncate_bytes(metadata.get("github_notes", ""), MAX_NOTES_BYTES))
-    if notes:
-        return demote_headings(notes)
-    subjects = bound_subjects(metadata.get("commit_subjects", []))
+    count = change_count(metadata_changes(metadata))
+    text = (
+        "This release contains no user-facing changes."
+        if count == 0
+        else f"This release contains {count} user-facing change{'' if count == 1 else 's'}."
+    )
     diffstat = normalize(truncate_bytes(metadata.get("diffstat", ""), MAX_DIFFSTAT_BYTES))
-    count = len(subjects)
-    text = f"This release contains {count} commit{'' if count == 1 else 's'}."
     if diffstat:
         text += f" Diffstat: {diffstat.splitlines()[-1].strip()}."
     return text
@@ -259,14 +575,16 @@ def validate_metadata(metadata):
             raise ValueError(f"invalid {name} image digest")
     if not str(metadata.get("compare_url", "")).startswith("https://"):
         raise ValueError("metadata compare_url must be an https URL")
+    changes = metadata.get("changes")
+    if changes is not None and not isinstance(changes, dict):
+        raise ValueError("metadata changes must be an object")
 
 
 def render(metadata, api_key=None, transport=None):
     validate_metadata(metadata)
     transport = transport or urllib_transport
     summary = deepseek_summary(metadata, api_key, transport) or fallback_summary(metadata)
-    subjects = bound_subjects(metadata.get("commit_subjects", []))
-    changes = "\n".join(f"- {subject}" for subject in subjects) or "- No commit subjects were found."
+    changes = render_changes(metadata_changes(metadata))
     diffstat = normalize(truncate_bytes(metadata.get("diffstat", ""), MAX_DIFFSTAT_BYTES))
     if diffstat:
         changes += f"\n\nDiffstat: {diffstat.splitlines()[-1].strip()}"
@@ -343,17 +661,30 @@ def collect(tag, repository, server_url, github_notes, images, releases, migrati
         compare_url = f"{server_url}/{repository}/compare/{base}...{tag}"
         span = f"{base}..{tag}"
         subjects = git("log", "--no-merges", f"--max-count={MAX_SUBJECTS}", "--format=%s", span)
+        merge_notes = git(
+            "log", "--merges", f"--max-count={MAX_SUBJECTS}", "--format=%H%x1e%B%x1d", span
+        )
         diffstat = git("diff", "--stat", f"{base}...{tag}")
     else:
         compare_url = f"{server_url}/{repository}/commits/{tag}"
         subjects = git("log", "--no-merges", f"--max-count={MAX_SUBJECTS}", "--format=%s", tag)
+        merge_notes = git(
+            "log", "--merges", f"--max-count={MAX_SUBJECTS}", "--format=%H%x1e%B%x1d", tag
+        )
         diffstat = git("show", "--stat", "--format=", tag)
+    subject_list = bound_subjects(subjects.splitlines())
+    changes = changes_from_entries(parse_merge_notes(merge_notes))
+    if not has_changes(changes):
+        changes = changes_from_subjects(subject_list)
+    if not has_changes(changes):
+        changes = changes_from_github_notes(github_notes)
     return {
         "tag": tag,
         "prerelease": version_kind(tag) == "prerelease",
         "previous_tag": previous,
         "compare_url": compare_url,
-        "commit_subjects": bound_subjects(subjects.splitlines()),
+        "commit_subjects": subject_list,
+        "changes": changes,
         "diffstat": truncate_bytes(diffstat, MAX_DIFFSTAT_BYTES),
         "github_notes": truncate_bytes(github_notes, MAX_NOTES_BYTES),
         "migration_notes": truncate_bytes(migration_notes, MAX_MIGRATION_BYTES),

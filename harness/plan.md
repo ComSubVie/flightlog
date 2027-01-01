@@ -58,9 +58,9 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Bug-T30](tickets/done/Bug-T30.md) | done | Align model detail activity charts with pilot detail charts | 2026-12-25 | 13747191 |
 | [Bug-T31](tickets/done/Bug-T31.md) | done | Let the reverse proxy accept the documented 64 MiB transfer files | 2026-12-29 | 27780123 |
 | [Bug-T32](tickets/done/Bug-T32.md) | done | Update the stale battery-import override assertion in the user-guide node test | 2026-12-29 | 21888370 |
-| [Bug-T33](tickets/done/Bug-T33.md) | done | Skip weather-backfill flights when provider values fail validation | 2027-01-01 |  |
-| [Bug-T34](tickets/done/Bug-T34.md) | done | Derive battery-health chart series colors from the theme | 2027-01-01 |  |
-| [Bug-T35](tickets/done/Bug-T35.md) | done | Make the calendar browser-check scenarios independent of the host date | 2027-01-01 |  |
+| [Bug-T33](tickets/done/Bug-T33.md) | done | Skip weather-backfill flights when provider values fail validation | 2027-01-01 | 9823170 |
+| [Bug-T34](tickets/done/Bug-T34.md) | done | Derive battery-health chart series colors from the theme | 2027-01-01 | 28135890 |
+| [Bug-T35](tickets/done/Bug-T35.md) | done | Make the calendar browser-check scenarios independent of the host date | 2027-01-01 | 10537552 |
 
 ### Development
 
@@ -185,13 +185,18 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Feature-T54](tickets/done/Feature-T54.md) | done | Add a single-flight delete endpoint and control | 2026-12-30 | 57674201 |
 | [Feature-T55](tickets/done/Feature-T55.md) | done | Add flight and maintenance attachments | 2026-12-30 | 90207248 |
 | [Feature-T56](tickets/done/Feature-T56.md) | done | Add flying-day summaries and a calendar view | 2026-12-30 | 86121974 |
-| [Feature-T57](tickets/done/Feature-T57.md) | done | Add text search to pilot, airfield, and flight registers | 2026-12-30 |  |
-| [Feature-T58](tickets/done/Feature-T58.md) | done | Add global search | 2026-12-30 |  |
-| [Feature-T59](tickets/done/Feature-T59.md) | done | Add saved register and statistics views | 2026-12-31 |  |
-| [Feature-T60](tickets/done/Feature-T60.md) | done | Add user theme and timezone preferences | 2026-12-31 |  |
-| [Feature-T61](tickets/done/Feature-T61.md) | done | Use klima-v2-10min weather data and add pressure, humidity, and sun duration | 2026-12-30 |  |
-| [Feature-T62](tickets/done/Feature-T62.md) | done | Fill missing flight weather values from GeoSphere Austria | 2026-12-30 |  |
-| [Feature-T63](tickets/done/Feature-T63.md) | done | Add a SYNOP weather category to flight suggestions | 2026-12-31 |  |
+| [Feature-T57](tickets/done/Feature-T57.md) | done | Add text search to pilot, airfield, and flight registers | 2026-12-30 | 119662477 |
+| [Feature-T58](tickets/done/Feature-T58.md) | done | Add global search | 2026-12-30 | 75648232 |
+| [Feature-T59](tickets/done/Feature-T59.md) | done | Add saved register and statistics views | 2026-12-31 | 109315886 |
+| [Feature-T60](tickets/done/Feature-T60.md) | done | Add user theme and timezone preferences | 2026-12-31 | 112566157 |
+| [Feature-T61](tickets/done/Feature-T61.md) | done | Use klima-v2-10min weather data and add pressure, humidity, and sun duration | 2026-12-30 | 76341694 |
+| [Feature-T62](tickets/done/Feature-T62.md) | done | Fill missing flight weather values from GeoSphere Austria | 2026-12-30 | 46560011 |
+| [Feature-T63](tickets/done/Feature-T63.md) | done | Add a SYNOP weather category to flight suggestions | 2026-12-31 | 123599906 |
+| [Feature-T64](tickets/Feature-T64.md) | to-do | Show airfield usage metrics in the airfield register |  |  |
+| [Feature-T65](tickets/Feature-T65.md) | to-do | Show airfield current conditions and a 12-hour forecast |  |  |
+| [Feature-T66](tickets/Feature-T66.md) | to-do | Track storage charges and remind about full batteries |  |  |
+| [Feature-T67](tickets/Feature-T67.md) | to-do | Suggest battery retirement from health score and cycle count |  |  |
+| [Feature-T68](tickets/Feature-T68.md) | to-do | Record charger and charge-duration metadata with per-user chargers |  |  |
 
 ### Optimizations
 
@@ -285,9 +290,9 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 
 | Group         | Recorded tickets | Tokens     |
 | ------------- | ---------------- | ---------- |
-| Bugs          | 16               | 269501550  |
+| Bugs          | 19               | 317998162  |
 | Development   | 29               | 433698811  |
-| Features      | 29               | 2078002327 |
+| Features      | 36               | 2741696690 |
 | Optimizations | 3                | 52345683   |
 | Agents        | 32               | 499314764  |
-| Total         | 109              | 3332863135 |
+| Total         | 119              | 4045054110 |

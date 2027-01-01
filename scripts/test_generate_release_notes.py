@@ -111,14 +111,15 @@ class RenderTests(unittest.TestCase):
         self.assertIn("Backend tests and Checkstyle passed.", body)
         self.assertIn("linux/amd64 and linux/arm64", body)
 
-    def test_missing_key_uses_github_notes_without_calling_api(self):
+    def test_missing_key_uses_changes_without_calling_api(self):
         transport = Transport(error=AssertionError("must not be called"))
         body, logs = render_captured(metadata(), None, transport)
         self.assertEqual(transport.calls, [])
         self.assert_structure(body)
         summary = body.split("## Summary\n\n")[1].split("\n## ")[0]
-        self.assertIn("#### What's Changed", summary)
-        self.assertIn("* Add flight export by @dev", summary)
+        self.assertIn("This release contains 2 user-facing changes.", summary)
+        self.assertNotIn("What's Changed", summary)
+        self.assertNotIn("by @dev", body)
         self.assertIn("not set", logs)
 
     def test_empty_key_is_treated_as_missing(self):
@@ -136,7 +137,8 @@ class RenderTests(unittest.TestCase):
             body, logs = render_captured(metadata(), TEST_KEY, transport)
             self.assertEqual(len(transport.calls), 1)
             self.assert_structure(body)
-            self.assertIn("* Add flight export by @dev", body)
+            self.assertIn("- Add flight export", body)
+            self.assertNotIn("by @dev", body)
             self.assertIn("request failed", logs)
             self.assertNotIn(TEST_KEY, body + logs)
             self.assertNotIn("Bearer", logs)
@@ -157,7 +159,8 @@ class RenderTests(unittest.TestCase):
             body, logs = render_captured(metadata(), TEST_KEY, transport)
             self.assertEqual(len(transport.calls), 1)
             self.assert_structure(body)
-            self.assertIn("* Add flight export by @dev", body)
+            self.assertIn("- Add flight export", body)
+            self.assertNotIn("by @dev", body)
             self.assertIn("unusable", logs)
             self.assertNotIn(TEST_KEY, body + logs)
 
@@ -168,7 +171,7 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(first, second)
         self.assert_structure(first)
         self.assertIn(
-            "## Summary\n\nThis release contains 2 commits. "
+            "## Summary\n\nThis release contains 2 user-facing changes. "
             "Diffstat: 1 file changed, 1 insertion(+), 1 deletion(-).",
             first,
         )
@@ -186,7 +189,8 @@ class RenderTests(unittest.TestCase):
         expected = (
             "# FlightLog v1.4.0\n\n"
             "## Summary\n\n#### Highlights\n\n- Flight export was added.\n\n"
-            "## What's changed\n\n- Add flight export\n- Fix battery list\n\n"
+            "## What's changed\n\n### Features\n\n- Add flight export\n\n"
+            "### Fixes\n\n- Fix battery list\n\n"
             "Diffstat: 1 file changed, 1 insertion(+), 1 deletion(-)\n\n"
             "## Upgrade and migration notes\n\n"
             "No upgrade or migration notes were supplied by the release metadata.\n\n"
@@ -220,6 +224,57 @@ class RenderTests(unittest.TestCase):
         self.assertNotIn("evil", images)
         self.assertIn(BACKEND_DIGEST, images)
 
+    def test_whats_changed_filters_ticket_and_maintenance_entries(self):
+        meta = metadata(
+            changes={
+                "features": ["Feature-T49: add sorting to flights (Bug-T28)"],
+                "fixes": ["Fix duplicate statistics loads and complete test coverage"],
+                "improvements": [
+                    "Agent updates",
+                    "Bump pinia from 3.0.4 to 4.1.0 in /frontend",
+                    "Move battery detail to its own view",
+                ],
+            }
+        )
+        body, _ = render_captured(meta, None, Transport())
+        self.assertIn("### Features\n\n- Add sorting to flights", body)
+        self.assertIn("### Fixes\n\n- Fix duplicate statistics loads", body)
+        self.assertIn("### Improvements\n\n- Move battery detail to its own view", body)
+        for omitted in ("Feature-T", "Bug-T", "Agent updates", "Bump pinia", "test coverage"):
+            self.assertNotIn(omitted, body)
+
+    def test_no_user_facing_changes_has_a_deterministic_placeholder(self):
+        meta = metadata(
+            github_notes="",
+            commit_subjects=[
+                "Feature-T49: close out ticket (move to done, update ledger)",
+                "Add Feature-T49 ticket",
+                "Record Feature-T56 token usage",
+            ],
+        )
+        body, _ = render_captured(meta, None, Transport())
+        self.assertIn("## What's changed\n\nNo user-facing changes described.\n\nDiffstat:", body)
+        self.assertIn("This release contains no user-facing changes.", body)
+
+    def test_summary_strips_ticket_references_and_rejects_maintenance(self):
+        ticket_body, _ = render_captured(
+            metadata(),
+            TEST_KEY,
+            Transport(response=chat_response("Added sorting (Feature-T49).")),
+        )
+        summary = ticket_body.split("## Summary\n\n")[1].split("\n\n## ")[0]
+        self.assertEqual(summary, "Added sorting.")
+        self.assertNotIn("Feature-T49", ticket_body)
+
+        maintenance_body, logs = render_captured(
+            metadata(),
+            TEST_KEY,
+            Transport(response=chat_response("Updated the harness and token usage.")),
+        )
+        self.assertIn("unusable", logs)
+        self.assertNotIn("harness", maintenance_body)
+        self.assertNotIn("token usage", maintenance_body)
+
     def test_invalid_metadata_is_rejected(self):
         for meta in (
             metadata(tag="v1.4"),
@@ -233,15 +288,68 @@ class RenderTests(unittest.TestCase):
                 {"ref": "ghcr.io/example/flightlog-frontend:v1.4.0", "digest": FRONTEND_DIGEST},
             ]),
             metadata(compare_url="javascript:alert(1)"),
+            metadata(changes=[]),
         ):
             with self.assertRaises(ValueError):
                 render_captured(meta, None, Transport())
 
 
+class ChangeSelectionTests(unittest.TestCase):
+    def test_merge_notes_are_grouped_filtered_and_deduplicated(self):
+        log_output = (
+            "abc\x1eMerge branch 'Feature-T1'\r\n\r\n## What's changed\r\n\r\n"
+            "### Features\r\n\r\n"
+            "- Feature-T1: add search (Bug-T2)\r\n"
+            "- Add Feature-T1 ticket\r\n"
+            "- Add search\r\n"
+            "### Fixes\r\n\r\n"
+            "- Fix duplicate loads and complete test coverage.\r\n"
+            "### Improvements\r\n\r\n"
+            "- Agent updates\r\n"
+            "- Refine Feature-T1 execution profile\r\n"
+            "- Move battery detail to its own view\r\n"
+            "\r\nCo-authored-by: x\r\n\x1d"
+        )
+        changes = notes.changes_from_entries(notes.parse_merge_notes(log_output))
+        self.assertEqual(changes["features"], ["Add search"])
+        self.assertEqual(changes["fixes"], ["Fix duplicate loads"])
+        self.assertEqual(changes["improvements"], ["Move battery detail to its own view"])
+
+    def test_subject_fallback_omits_tickets_and_maintenance(self):
+        changes = notes.changes_from_subjects([
+            "Feature-T49: close out ticket (move to done, update ledger)",
+            "Add Feature-T49 ticket",
+            "Feature-T49: WIP checkpoint of pending work",
+            "Feature-T49: add sorting to flights",
+            "Bug-T28: Deduplicate mismatches (Feature-T44)",
+            "fix: align colors",
+            "Bump gradle in /backend in the minor-and-patch group",
+            "Agent updates",
+            "Record Feature-T56 token usage",
+            "Feature-T59: strengthen saved-view overflow and JSON type test coverage",
+        ])
+        self.assertEqual(changes["features"], ["Add sorting to flights"])
+        self.assertEqual(changes["fixes"], ["Deduplicate mismatches", "Align colors"])
+        self.assertEqual(changes["improvements"], [])
+
+    def test_github_notes_fallback_filters_by_author_and_maintenance(self):
+        changes = notes.changes_from_github_notes(
+            "## What's Changed\n"
+            "* Add flight export by @dev in https://example.invalid/pr/1\n"
+            "* Feature-T49: close out ticket (move to done, update ledger) by @dev\n"
+            "**Full Changelog**: v1.0.0...v1.1.0\n"
+        )
+        self.assertEqual(changes["features"], ["Add flight export"])
+        self.assertEqual(changes["fixes"], [])
+        self.assertEqual(changes["improvements"], [])
+
+
 class RequestBoundTests(unittest.TestCase):
     def test_request_contains_only_bounded_approved_metadata(self):
         meta = metadata(
-            commit_subjects=[f"subject {i} " + "s" * 400 for i in range(80)],
+            commit_subjects=[
+                f"Feature-T{i}: add change {i} " + "s" * 400 for i in range(80)
+            ],
             diffstat="d" * 20000,
             github_notes="n" * 40000,
             migration_notes="MIGRATION-ONLY",
@@ -252,17 +360,34 @@ class RequestBoundTests(unittest.TestCase):
         request = json.loads(body)
         self.assertEqual(request["model"], notes.DEEPSEEK_MODEL)
         self.assertEqual([m["role"] for m in request["messages"]], ["system", "user"])
-        self.assertIn("Do not invent", request["messages"][0]["content"])
+        system = request["messages"][0]["content"]
+        self.assertIn("Do not invent", system)
+        self.assertIn("ticket IDs", system)
+        self.assertIn("maintenance commits", system)
         facts = json.loads(request["messages"][1]["content"])
-        self.assertEqual(set(facts), {"tag", "commit_subjects", "diffstat", "github_notes"})
+        self.assertEqual(set(facts), {"tag", "changes", "diffstat"})
         self.assertEqual(facts["tag"], "v1.4.0")
-        self.assertLessEqual(len(facts["commit_subjects"]), 50)
-        self.assertTrue(all(len(s) <= 200 for s in facts["commit_subjects"]))
+        self.assertLessEqual(len(facts["changes"]), 50)
+        self.assertTrue(all(len(s) <= 400 for s in facts["changes"]))
+        self.assertTrue(all("Feature-T" not in s for s in facts["changes"]))
         self.assertLessEqual(len(facts["diffstat"].encode()), 8 * 1024)
-        self.assertLessEqual(len(facts["github_notes"].encode()), 16 * 1024)
         self.assertNotIn(TEST_KEY.encode(), body)
         self.assertNotIn(b"MIGRATION-ONLY", body)
         self.assertNotIn(b"ghcr.io", body)
+        self.assertNotIn(b"by @dev", body)
+
+    def test_request_omits_ticket_and_maintenance_entries(self):
+        meta = metadata(
+            commit_subjects=[
+                "Feature-T49: close out ticket (move to done, update ledger)",
+                "Add Feature-T49 ticket",
+                "Agent updates",
+                "Feature-T49: add sorting to flights",
+                "Bump pinia from 3.0.4 to 4.1.0 in /frontend",
+            ]
+        )
+        facts = json.loads(json.loads(notes.build_request(meta))["messages"][1]["content"])
+        self.assertEqual(facts["changes"], ["Add sorting to flights"])
 
     def test_multibyte_and_escaped_input_stays_within_cap(self):
         meta = metadata(
@@ -432,6 +557,24 @@ class CollectTests(unittest.TestCase):
         self.assertEqual(rc["previous_tag"], "v1.0.0")
         self.assertTrue(rc["prerelease"])
 
+    def test_merge_notes_supply_curated_changes(self):
+        self.commit("a.txt", "First")
+        self.git("tag", "v1.0.0")
+        self.git("checkout", "-q", "-b", "feature")
+        self.commit("b.txt", "Feature-T1: add search")
+        self.commit("c.txt", "Feature-T1: close out ticket (move to done, update ledger)")
+        self.git("checkout", "-q", "main")
+        self.git(
+            "merge", "--no-ff", "-q", "feature", "-m", "Merge Feature-T1",
+            "-m", "## What's changed\n\n### Features\n\n"
+                  "- Feature-T1: add global search\n- Add Feature-T1 ticket",
+        )
+        self.git("tag", "v1.1.0")
+        meta = self.collect("v1.1.0", [release("v1.0.0"), release("v1.1.0")])
+        self.assertEqual(meta["changes"]["features"], ["Add global search"])
+        self.assertEqual(meta["changes"]["fixes"], [])
+        self.assertEqual(meta["changes"]["improvements"], [])
+
     def test_release_after_unpublished_tag_uses_previous_published_release(self):
         self.commit("a.txt", "Base")
         self.git("tag", "v1.1.3")
@@ -522,7 +665,7 @@ class CommandLineTests(unittest.TestCase):
                     notes.main(["render", "--metadata", str(meta_path), "--output", str(out_path)]), 0
                 )
             urlopen.assert_not_called()
-            self.assertIn("* Add flight export by @dev", out_path.read_text())
+            self.assertIn("- Add flight export", out_path.read_text())
 
     def test_classify_prints_github_output_lines(self):
         stdout = io.StringIO()
