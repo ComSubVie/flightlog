@@ -38,6 +38,27 @@ export const BATTERY_HEALTH_SERIES_COLORS = [
   '#4d7c0f',
 ] as const
 
+export const BATTERY_HEALTH_DARK_SERIES_COLORS = [
+  '#8ab4f8',
+  '#f28b82',
+  '#7ddc8a',
+  '#c58af9',
+  '#f2c46b',
+  '#6fd6d6',
+  '#f59ac2',
+  '#b9d96a',
+] as const
+
+export type BatteryHealthTheme = 'light' | 'dark'
+
+export function batteryHealthSeriesColors(theme: BatteryHealthTheme): readonly string[] {
+  return theme === 'dark' ? BATTERY_HEALTH_DARK_SERIES_COLORS : BATTERY_HEALTH_SERIES_COLORS
+}
+
+export function batteryHealthSeriesColorVariable(colorIndex: number): string {
+  return `var(--battery-health-series-${colorIndex + 1})`
+}
+
 export const BATTERY_HEALTH_MARKER_SHAPES = [
   'circle',
   'square',
@@ -69,7 +90,7 @@ export function batteryHealthVisualIdentity(batteryId: number): BatteryHealthVis
   const dashIndex = index % BATTERY_HEALTH_DASH_PATTERNS.length
   return {
     batteryId,
-    color: BATTERY_HEALTH_SERIES_COLORS[colorIndex],
+    color: batteryHealthSeriesColorVariable(colorIndex),
     colorIndex,
     shape: BATTERY_HEALTH_MARKER_SHAPES[shapeIndex],
     shapeIndex,

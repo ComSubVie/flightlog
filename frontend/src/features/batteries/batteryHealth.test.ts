@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { BatteryHealthBatteryResponse, ChargeResponse } from '../../api/types'
 import {
   BATTERY_HEALTH_BOX_PATTERN_COUNT,
+  BATTERY_HEALTH_DARK_SERIES_COLORS,
   BATTERY_HEALTH_DASH_PATTERNS,
   BATTERY_HEALTH_MARKER_SHAPES,
   BATTERY_HEALTH_SERIES_COLORS,
@@ -11,6 +12,8 @@ import {
   batteryHealthScoreSeries,
   batteryHealthScoreText,
   batteryHealthSeries,
+  batteryHealthSeriesColorVariable,
+  batteryHealthSeriesColors,
   batteryHealthStatusClass,
   batteryHealthStatusText,
   batteryHealthTrendKey,
@@ -444,14 +447,37 @@ describe('battery health filters', () => {
 })
 
 
+function relativeLuminance(hex: string): number {
+  const channels = [1, 3, 5].map((start) => Number.parseInt(hex.slice(start, start + 2), 16) / 255)
+  const [red, green, blue] = channels.map((channel) =>
+    channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4)
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+}
+
+function contrastRatio(foreground: string, background: string): number {
+  const brighter = Math.max(relativeLuminance(foreground), relativeLuminance(background))
+  const darker = Math.min(relativeLuminance(foreground), relativeLuminance(background))
+  return (brighter + 0.05) / (darker + 0.05)
+}
+
 describe('battery visual identity', () => {
   it('derives a stable color, marker, dash, and box pattern from the battery ID', () => {
-    expect(BATTERY_HEALTH_SERIES_COLORS.length).toBeGreaterThanOrEqual(8)
+    expect(BATTERY_HEALTH_SERIES_COLORS).toEqual([
+      '#1d4ed8',
+      '#b91c1c',
+      '#15803d',
+      '#7e22ce',
+      '#a16207',
+      '#0e7490',
+      '#be185d',
+      '#4d7c0f',
+    ])
     expect(new Set(BATTERY_HEALTH_SERIES_COLORS).size)
       .toBe(BATTERY_HEALTH_SERIES_COLORS.length)
     const alpha = batteryHealthVisualIdentity(901)
     expect(batteryHealthVisualIdentity(901)).toEqual(alpha)
-    expect(alpha.color).toBe(BATTERY_HEALTH_SERIES_COLORS[901 % BATTERY_HEALTH_SERIES_COLORS.length])
+    expect(alpha.color).toBe(batteryHealthSeriesColorVariable(901 % BATTERY_HEALTH_SERIES_COLORS.length))
+    expect(alpha.color).toBe('var(--battery-health-series-6)')
     expect(alpha.shape).toBe(BATTERY_HEALTH_MARKER_SHAPES[901 % BATTERY_HEALTH_MARKER_SHAPES.length])
     expect(alpha.dash).toBe(BATTERY_HEALTH_DASH_PATTERNS[901 % BATTERY_HEALTH_DASH_PATTERNS.length])
     expect(alpha.boxPatternIndex).toBe(901 % BATTERY_HEALTH_BOX_PATTERN_COUNT)
@@ -464,10 +490,26 @@ describe('battery visual identity', () => {
     expect(alpha.boxPatternIndex).not.toBe(beta.boxPatternIndex)
 
     const cycle = BATTERY_HEALTH_SERIES_COLORS.length
+    expect(batteryHealthSeriesColorVariable(0)).toBe('var(--battery-health-series-1)')
+    expect(batteryHealthVisualIdentity(0).color).toBe('var(--battery-health-series-1)')
+    expect(batteryHealthVisualIdentity(Number.NaN).color)
+      .toBe(batteryHealthVisualIdentity(0).color)
     expect(batteryHealthVisualIdentity(1).color)
       .toBe(batteryHealthVisualIdentity(1 + cycle).color)
-    expect(batteryHealthVisualIdentity(Number.NaN).color)
-      .toBe(BATTERY_HEALTH_SERIES_COLORS[0])
+  })
+
+  it('keeps a theme-derived dark palette with unique colors and legend contrast', () => {
+    expect(BATTERY_HEALTH_DARK_SERIES_COLORS.length).toBeGreaterThanOrEqual(8)
+    expect(new Set(BATTERY_HEALTH_DARK_SERIES_COLORS).size)
+      .toBe(BATTERY_HEALTH_DARK_SERIES_COLORS.length)
+    expect(batteryHealthSeriesColors('light')).toEqual(BATTERY_HEALTH_SERIES_COLORS)
+    expect(batteryHealthSeriesColors('dark')).toEqual(BATTERY_HEALTH_DARK_SERIES_COLORS)
+    const cycle = BATTERY_HEALTH_SERIES_COLORS.length
+    for (const [index, color] of BATTERY_HEALTH_DARK_SERIES_COLORS.entries()) {
+      expect(color).toMatch(/^#[0-9a-f]{6}$/)
+      expect(contrastRatio(color, '#18231d')).toBeGreaterThanOrEqual(4.5)
+      expect(color).not.toBe(BATTERY_HEALTH_SERIES_COLORS[index % cycle])
+    }
   })
 
   it('keeps battery ID metadata on plotted series and boxes when batteries are skipped', () => {

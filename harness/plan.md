@@ -59,7 +59,8 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Bug-T31](tickets/done/Bug-T31.md) | done | Let the reverse proxy accept the documented 64 MiB transfer files | 2026-12-29 | 27780123 |
 | [Bug-T32](tickets/done/Bug-T32.md) | done | Update the stale battery-import override assertion in the user-guide node test | 2026-12-29 | 21888370 |
 | [Bug-T33](tickets/done/Bug-T33.md) | done | Skip weather-backfill flights when provider values fail validation | 2027-01-01 |  |
-| [Bug-T34](tickets/Bug-T34.md) | to-do | Derive battery-health chart series colors from the theme |  |  |
+| [Bug-T34](tickets/done/Bug-T34.md) | done | Derive battery-health chart series colors from the theme | 2027-01-01 |  |
+| [Bug-T35](tickets/done/Bug-T35.md) | done | Make the calendar browser-check scenarios independent of the host date | 2027-01-01 |  |
 
 ### Development
 
