@@ -13528,6 +13528,68 @@ function hasCalendarRows(state, expectedRows) {
   return findCalendarRowIndexes(state.rows, expectedRows) !== null;
 }
 
+const CALENDAR_JANUARY_2027_DATES = Array.from(
+  { length: 31 },
+  (_, index) => `2027-01-${String(index + 1).padStart(2, "0")}`,
+);
+
+function hasJanuary2027DayCells(state) {
+  const dates = state.cells.map((cell) => cell.date);
+  return dates.length === CALENDAR_JANUARY_2027_DATES.length
+    && CALENDAR_JANUARY_2027_DATES.every((date, index) => dates[index] === date);
+}
+
+// The January 2027 month may be empty on later host dates. Earlier shared-state
+// scenarios create host-date-relative flights, so this check must hold for both
+// an empty month and a month that holds those flights.
+function assertJanuary2027CalendarContent(state, role) {
+  if (!hasJanuary2027DayCells(state)) {
+    throw new Error(
+      `${role} calendar Retry did not show the 31 January 2027 day cells: ${JSON.stringify(state.cells)}.`,
+    );
+  }
+  if (state.rows.length === 0) {
+    if (state.empty !== "No flights in January 2027.") {
+      throw new Error(
+        `${role} January 2027 calendar had no flying-day row but showed ${JSON.stringify(state.empty)}.`,
+      );
+    }
+  } else if (state.empty) {
+    throw new Error(
+      `${role} January 2027 calendar had ${state.rows.length} flying-day rows but showed ${JSON.stringify(state.empty)}.`,
+    );
+  }
+  const cellByDate = new Map(state.cells.map((cell) => [cell.date, cell]));
+  for (const row of state.rows) {
+    const cell = cellByDate.get(row.date);
+    if (
+      !CALENDAR_JANUARY_2027_DATES.includes(row.date)
+      || !cell
+      || cell.hasLink !== true
+      || cell.label.endsWith(": no flights")
+    ) {
+      throw new Error(
+        `${role} January 2027 flying-day row did not match a linked flying day cell: ${JSON.stringify({ row, cell })}.`,
+      );
+    }
+    const parts = calendarUrlParts(cell.href);
+    if (parts.pathname !== "/flights") {
+      throw new Error(`${role} January 2027 flying-day row link did not point to /flights: ${cell.href}.`);
+    }
+  }
+  for (const cell of state.cells) {
+    if (!cell.hasLink) continue;
+    if (cell.label.endsWith(": no flights")) {
+      throw new Error(`${role} January 2027 linked day cell kept the no-flights label: ${JSON.stringify(cell)}.`);
+    }
+    if (!state.rows.some((row) => row.date === cell.date)) {
+      throw new Error(
+        `${role} January 2027 linked day cell had no rendered flying-day row: ${JSON.stringify(cell)}.`,
+      );
+    }
+  }
+}
+
 async function captureCalendarEvidence(cdp, evidenceDir, name) {
   if (!evidenceDir) return null;
   const viewport = await browserEvaluate(
@@ -14201,15 +14263,29 @@ async function verifyCalendarRole({
     removeListener();
     await cdp.send("Fetch.disable").catch(() => {});
   }
+  const retryReloadStart = browser.apiEventSequence;
   await clickText(cdp, "Retry", { selector: ".calendar-error button", exact: true });
   state = await waitForCalendarState(
     cdp,
-    (current) => current.monthLabel === "January 2027" && !current.loading
-      && !current.error && current.empty === "No flights in January 2027."
-      && current.rows.length === 0,
+    (current) => new URLSearchParams(current.search).get("month") === "2027-01"
+      && current.monthLabel === "January 2027" && !current.loading && !current.error
+      && hasJanuary2027DayCells(current),
     signal,
     `${role} calendar Retry did not reload the active January 2027 month.`,
   );
+  const retryReloadResponse = await waitForApiEvent(
+    browser,
+    (event) => event.type === "response" && event.method === "GET"
+      && event.pathname === "/api/flight-days" && event.status === 200
+      && event.startedAtSequence > retryReloadStart
+      && event.query?.fromDate === "2027-01-01" && event.query?.toDate === "2027-01-31",
+    signal,
+    `${role} calendar Retry did not reload the active January 2027 month with a 200 flight-day response.`,
+  );
+  if (retryReloadResponse.status !== 200) {
+    fail(`${role} calendar Retry January 2027 request failed.`);
+  }
+  assertJanuary2027CalendarContent(state, role);
   await clickText(cdp, "Previous month", { selector: ".calendar-month-controls button", exact: true });
   await waitForCalendarState(
     cdp,
