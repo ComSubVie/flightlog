@@ -1,13 +1,56 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { describe, expect, it } from 'vitest'
 import BatteryHealthChart from './BatteryHealthChart.vue'
 import {
   BATTERY_HEALTH_CHART_TITLES,
+  BATTERY_HEALTH_DARK_SERIES_COLORS,
+  BATTERY_HEALTH_SERIES_COLORS,
   batteryHealthVisualIdentity,
   type ChartBox,
   type ChartSeries,
 } from './batteryHealth'
+
+function readThemeTokenBlocks() {
+  const stylesheet = readFileSync(resolve(process.cwd(), 'src/style.css'), 'utf8')
+  const readBlock = (selector: string) => {
+    const start = stylesheet.indexOf(`${selector} {`)
+    if (start < 0) throw new Error(`Missing ${selector} block`)
+    const bodyStart = stylesheet.indexOf('{', start) + 1
+    const bodyEnd = stylesheet.indexOf('}', bodyStart)
+    return new Map(
+      stylesheet
+        .slice(bodyStart, bodyEnd)
+        .split(';')
+        .map((entry) => entry.trim())
+        .filter(Boolean)
+        .map((entry) => {
+          const separator = entry.indexOf(':')
+          return [entry.slice(0, separator).trim(), entry.slice(separator + 1).trim()]
+        }),
+    )
+  }
+  return {
+    light: readBlock(':root'),
+    dark: readBlock(":root[data-theme='dark']"),
+  }
+}
+
+const themeTokens = readThemeTokenBlocks()
+
+function seriesTokenName(token: string): string {
+  const match = /^var\((--battery-health-series-\d+)\)$/.exec(token)
+  if (!match) throw new Error(`Unexpected battery series color token: ${token}`)
+  return match[1]
+}
+
+function resolveSeriesColor(token: string, theme: 'light' | 'dark'): string {
+  const value = themeTokens[theme].get(seriesTokenName(token))
+  if (!value) throw new Error(`Missing ${theme} value for ${token}`)
+  return value
+}
 
 const scatterSeries: ChartSeries[] = [
   {
@@ -215,21 +258,22 @@ describe('BatteryHealthChart tooltip behavior', () => {
       const legendMarker = scatter.findAll('.chart-legend-item')
         .find((item) => item.text().includes(series.name))!
         .get('.legend-marker')
-      expect((legendMarker.element as HTMLElement).style.color).not.toBe('')
+      expect((legendMarker.element as HTMLElement).style.color).toBe(identity.color)
       const points = scatter.findAll(`.chart-point[data-series="${series.name}"]`)
       expect(points.length).toBe(series.points.length)
       for (const point of points) {
         expect(point.attributes('data-marker')).toBe(identity.shape)
+        expect((point.element as SVGElement).style.stroke).toBe(identity.color)
         if (identity.shape === 'cross') {
-          expect((point.element as SVGElement).style.stroke).not.toBe('')
+          expect((point.element as SVGElement).style.fill).toBe('none')
         } else {
-          expect((point.element as SVGElement).style.fill).not.toBe('')
+          expect((point.element as SVGElement).style.fill).toBe(identity.color)
         }
       }
       const trendline = scatter.findAll('.chart-trendline')
         .find((line) => line.attributes('data-series') === series.name)
       if (trendline && series.trendline) {
-        expect((trendline.element as SVGElement).style.stroke).not.toBe('')
+        expect((trendline.element as SVGElement).style.stroke).toBe(identity.color)
         expect(trendline.attributes('stroke-dasharray')).toBe(identity.dash || undefined)
       }
     }
@@ -327,12 +371,13 @@ describe('BatteryHealthChart tooltip behavior', () => {
       const identity = batteryHealthVisualIdentity(series.batteryId!)
       const boxElement = box.findAll('.chart-box')
         .find((item) => item.attributes('data-series') === series.name)!
-      expect((boxElement.element as SVGElement).style.stroke).not.toBe('')
+      expect((boxElement.element as SVGElement).style.stroke).toBe(identity.color)
       expect(boxElement.attributes('data-pattern')).toBe(String(identity.boxPatternIndex))
       const patternId = /url\(#(.+)\)/.exec(boxElement.attributes('fill') ?? '')![1]
       const pattern = box.find(`#${patternId}`)
-      expect((pattern.find('.box-pattern-line').element as SVGElement).style.stroke).not.toBe('')
-      expect(pattern.get('rect').attributes('fill')).toBe(identity.color)
+      expect((pattern.find('.box-pattern-line').element as SVGElement).style.stroke)
+        .toBe(identity.color)
+      expect((pattern.get('rect').element as SVGElement).style.fill).toBe(identity.color)
     }
 
     const defaultScatter = mountScatter(false)
@@ -373,5 +418,136 @@ describe('BatteryHealthChart tooltip behavior', () => {
     expect(emptyBox.findAll('svg [tabindex]')).toHaveLength(0)
     expect(tooltipState(emptyBox).hidden).toBe(true)
     expect(emptyBox.get('.chart-empty').text()).toBe('No values are available for this chart.')
+  })
+})
+
+const MARKER_GLYPHS: Record<string, string> = {
+  circle: '●',
+  square: '■',
+  triangle: '▲',
+  diamond: '◆',
+  cross: '✚',
+}
+
+describe('BatteryHealthChart theme-derived series colors', () => {
+  it('keeps the exact light and dark series tokens in the shared stylesheet', () => {
+    expect(BATTERY_HEALTH_SERIES_COLORS).toHaveLength(8)
+    expect(BATTERY_HEALTH_DARK_SERIES_COLORS).toHaveLength(8)
+    for (const [index, color] of BATTERY_HEALTH_SERIES_COLORS.entries()) {
+      expect(themeTokens.light.get(`--battery-health-series-${index + 1}`)).toBe(color)
+    }
+    for (const [index, color] of BATTERY_HEALTH_DARK_SERIES_COLORS.entries()) {
+      expect(themeTokens.dark.get(`--battery-health-series-${index + 1}`)).toBe(color)
+      expect(themeTokens.dark.get(`--battery-health-series-${index + 1}`))
+        .not.toBe(BATTERY_HEALTH_SERIES_COLORS[index])
+    }
+  })
+
+  it('resolves series marks from the theme tokens and keeps non-color identity clues', () => {
+    const scatter = mountScatter()
+    const box = mountBox()
+    const snapshot = () => ({
+      scatter: scatterSeries.map((series) => {
+        const identity = batteryHealthVisualIdentity(series.batteryId!)
+        const legendItem = scatter.findAll('.chart-legend-item')
+          .find((item) => item.text().includes(series.name))!
+        const marker = legendItem.get('.legend-marker')
+        const point = scatter.findAll(`.chart-point[data-series="${series.name}"]`)[0]
+        const trendline = scatter.findAll('.chart-trendline')
+          .find((line) => line.attributes('data-series') === series.name)
+        return {
+          name: series.name,
+          token: (marker.element as HTMLElement).style.color,
+          glyph: marker.text(),
+          shape: point.attributes('data-marker'),
+          pointStroke: (point.element as SVGElement).style.stroke,
+          pointFill: (point.element as SVGElement).style.fill,
+          dash: trendline?.attributes('stroke-dasharray') ?? null,
+          trendlineStroke: trendline
+            ? (trendline.element as SVGElement).style.stroke
+            : null,
+          identity,
+        }
+      }),
+      boxes: boxes.map((item) => {
+        const identity = batteryHealthVisualIdentity(item.batteryId!)
+        const mark = box.findAll('.chart-box-mark')
+          .find((element) => element.attributes('data-series') === item.name)!
+        const legendItem = box.findAll('.chart-legend-item')
+          .find((entry) => entry.text().includes(item.name))!
+        const boxElement = mark.get('.chart-box')
+        const patternId = /url\(#(.+)\)/.exec(boxElement.attributes('fill') ?? '')![1]
+        const pattern = box.find(`#${patternId}`)
+        return {
+          name: item.name,
+          token: (legendItem.get('.legend-marker').element as HTMLElement).style.color,
+          glyph: legendItem.get('.legend-marker').text(),
+          pattern: boxElement.attributes('data-pattern'),
+          patternPath: pattern.get('.box-pattern-line').attributes('d'),
+          boxStroke: (boxElement.element as SVGElement).style.stroke,
+          whiskerStroke: (mark.get('.chart-whisker').element as SVGElement).style.stroke,
+          medianStroke: (mark.get('.chart-box-median').element as SVGElement).style.stroke,
+          patternStroke: (pattern.get('.box-pattern-line').element as SVGElement).style.stroke,
+          patternFill: (pattern.get('rect').element as SVGElement).style.fill,
+          identity,
+        }
+      }),
+    })
+
+    document.documentElement.setAttribute('data-theme', 'light')
+    const lightSnapshot = snapshot()
+    document.documentElement.setAttribute('data-theme', 'dark')
+    const darkSnapshot = snapshot()
+    document.documentElement.removeAttribute('data-theme')
+
+    expect(darkSnapshot).toEqual(lightSnapshot)
+
+    for (const entry of lightSnapshot.scatter) {
+      const { identity } = entry
+      const index = identity.colorIndex
+      expect(entry.token).toBe(identity.color)
+      expect(entry.pointStroke).toBe(identity.color)
+      expect(entry.pointFill).toBe(identity.shape === 'cross' ? 'none' : identity.color)
+      expect(entry.glyph).toBe(MARKER_GLYPHS[identity.shape])
+      expect(entry.shape).toBe(identity.shape)
+      if (entry.trendlineStroke !== null) {
+        expect(entry.trendlineStroke).toBe(identity.color)
+        expect(entry.dash).toBe(identity.dash || null)
+      } else {
+        expect(entry.dash).toBeNull()
+      }
+      const lightColor = resolveSeriesColor(entry.token, 'light')
+      const darkColor = resolveSeriesColor(entry.token, 'dark')
+      expect(lightColor).toBe(BATTERY_HEALTH_SERIES_COLORS[index])
+      expect(darkColor).toBe(BATTERY_HEALTH_DARK_SERIES_COLORS[index])
+      expect(darkColor).not.toBe(lightColor)
+    }
+
+    for (const entry of lightSnapshot.boxes) {
+      const { identity } = entry
+      const index = identity.colorIndex
+      expect(entry.token).toBe(identity.color)
+      expect(entry.boxStroke).toBe(identity.color)
+      expect(entry.whiskerStroke).toBe(identity.color)
+      expect(entry.medianStroke).toBe(identity.color)
+      expect(entry.patternStroke).toBe(identity.color)
+      expect(entry.patternFill).toBe(identity.color)
+      expect(entry.pattern).toBe(String(identity.boxPatternIndex))
+      expect(entry.patternPath).toBeTruthy()
+      expect(entry.glyph).toBeTruthy()
+      const lightColor = resolveSeriesColor(entry.token, 'light')
+      const darkColor = resolveSeriesColor(entry.token, 'dark')
+      expect(lightColor).toBe(BATTERY_HEALTH_SERIES_COLORS[index])
+      expect(darkColor).toBe(BATTERY_HEALTH_DARK_SERIES_COLORS[index])
+      expect(darkColor).not.toBe(lightColor)
+    }
+
+    const defaultScatter = mountScatter(false)
+    const defaultBox = mountBox(false)
+    const defaultElements = defaultScatter.findAll(
+      '.chart-point, .chart-trendline, .legend-marker',
+    ).concat(defaultBox.findAll('.chart-box, .box-pattern-line, .legend-marker'))
+    expect(defaultElements.length).toBeGreaterThan(0)
+    expect(defaultElements.every((element) => !element.attributes('style'))).toBe(true)
   })
 })

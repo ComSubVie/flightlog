@@ -81,7 +81,8 @@
           <defs>
             <pattern v-for="box in boxGeometry.boxes" :key="box.patternId" :id="box.patternId"
               patternUnits="userSpaceOnUse" width="8" height="8">
-              <rect v-if="box.color" width="8" height="8" :fill="box.color" fill-opacity="0.12" />
+              <rect v-if="box.color" width="8" height="8"
+                :style="{ fill: box.color }" fill-opacity="0.12" />
               <path class="box-pattern-line" :d="box.patternPath"
                 :style="box.color ? { stroke: box.color } : undefined" />
             </pattern>

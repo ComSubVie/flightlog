@@ -18487,6 +18487,43 @@ const BATTERY_HEALTH_ALL_CHART_TITLES = [
   "Health score over time",
 ];
 
+const BATTERY_HEALTH_LIGHT_SERIES_COLORS = [
+  "#1d4ed8",
+  "#b91c1c",
+  "#15803d",
+  "#7e22ce",
+  "#a16207",
+  "#0e7490",
+  "#be185d",
+  "#4d7c0f",
+];
+const BATTERY_HEALTH_DARK_SERIES_COLORS = [
+  "#8ab4f8",
+  "#f28b82",
+  "#7ddc8a",
+  "#c58af9",
+  "#f2c46b",
+  "#6fd6d6",
+  "#f59ac2",
+  "#b9d96a",
+];
+const BATTERY_HEALTH_DARK_SURFACE = { r: 24, g: 35, b: 29 };
+
+function batteryHealthHexColor(hex) {
+  return {
+    r: Number.parseInt(hex.slice(1, 3), 16),
+    g: Number.parseInt(hex.slice(3, 5), 16),
+    b: Number.parseInt(hex.slice(5, 7), 16),
+  };
+}
+
+function batteryHealthSameRgb(left, right) {
+  return Boolean(left && right)
+    && left.r === right.r
+    && left.g === right.g
+    && left.b === right.b;
+}
+
 async function readBatteryHealthTabState(cdp) {
   return browserEvaluate(
     cdp,
@@ -18680,6 +18717,97 @@ async function readBatteryHealthSeriesIdentity(cdp, seriesName) {
         patternStroke,
         patternFill,
         patternPath,
+      };
+    })()`,
+  );
+}
+
+async function readBatteryHealthSeriesColors(cdp) {
+  return browserEvaluate(
+    cdp,
+    `(() => {
+      const parseColor = (value) => {
+        if (!value) return null;
+        const match = /rgba?\\(\\s*([\\d.]+)[,\\s]+([\\d.]+)[,\\s]+([\\d.]+)(?:\\s*[,/]\\s*([\\d.]+))?\\s*\\)/u.exec(value);
+        if (!match) return null;
+        return {
+          r: Number(match[1]),
+          g: Number(match[2]),
+          b: Number(match[3]),
+          a: match[4] === undefined ? 1 : Number(match[4]),
+        };
+      };
+      const health = document.querySelector('.battery-health');
+      const panel = [...(health?.querySelectorAll('[role="tabpanel"]') ?? [])].find((item) => {
+        if (item.hidden) return false;
+        const style = getComputedStyle(item);
+        return style.display !== 'none' && style.visibility !== 'hidden' && item.getClientRects().length > 0;
+      });
+      const figure = panel?.querySelector('figure.battery-chart');
+      if (!figure) return null;
+      const visible = (element) => element.getClientRects().length > 0;
+      const legend = [...figure.querySelectorAll('.chart-legend-item')].map((item) => {
+        const marker = item.querySelector('.legend-marker');
+        return {
+          series: item.getAttribute('data-series') ?? '',
+          visible: visible(item),
+          glyph: marker?.textContent?.trim() ?? null,
+          color: marker ? parseColor(getComputedStyle(marker).color) : null,
+        };
+      });
+      const seriesNames = legend.map((item) => item.series);
+      const points = seriesNames.flatMap((series) => {
+        const mark = [...figure.querySelectorAll('.chart-point')]
+          .find((element) => element.getAttribute('data-series') === series);
+        if (!mark) return [];
+        const style = getComputedStyle(mark);
+        return [{
+          series,
+          marker: mark.getAttribute('data-marker'),
+          fill: parseColor(style.fill),
+          rawFill: style.fill,
+          stroke: parseColor(style.stroke),
+        }];
+      });
+      const trendlines = seriesNames.flatMap((series) => {
+        const line = [...figure.querySelectorAll('.chart-trendline')]
+          .find((element) => element.getAttribute('data-series') === series);
+        if (!line) return [];
+        return [{
+          series,
+          dash: line.getAttribute('stroke-dasharray'),
+          stroke: parseColor(getComputedStyle(line).stroke),
+        }];
+      });
+      const boxes = seriesNames.flatMap((series) => {
+        const box = [...figure.querySelectorAll('.chart-box')]
+          .find((element) => element.getAttribute('data-series') === series);
+        if (!box) return [];
+        const match = /url\\(#(.+)\\)/.exec(box.getAttribute('fill') ?? '');
+        const pattern = match ? document.getElementById(match[1]) : null;
+        const line = pattern?.querySelector('.box-pattern-line') ?? null;
+        const rect = pattern?.querySelector('rect') ?? null;
+        return [{
+          series,
+          visible: visible(box),
+          pattern: box.getAttribute('data-pattern'),
+          stroke: parseColor(getComputedStyle(box).stroke),
+          patternStroke: line ? parseColor(getComputedStyle(line).stroke) : null,
+          patternFill: rect ? parseColor(getComputedStyle(rect).fill) : null,
+        }];
+      });
+      return {
+        theme: document.documentElement.getAttribute('data-theme'),
+        pathname: location.pathname,
+        title: figure.getAttribute('data-chart-title'),
+        viewport: { width: innerWidth, height: innerHeight },
+        background: parseColor(getComputedStyle(figure).backgroundColor),
+        legend,
+        points,
+        trendlines,
+        boxes,
+        marker: window.__batteryHealthThemeSwitchMarker ?? null,
+        timeOrigin: performance.timeOrigin,
       };
     })()`,
   );
@@ -19781,6 +19909,256 @@ async function verifyModelRegisterFilters({
   );
 }
 
+async function verifyBatteryHealthThemeSeriesColors({ cdp, signal, fixture, evidenceDir }) {
+  const fail = (message) => {
+    throw new Error(message);
+  };
+  const batteryIds = new Map([
+    [fixture.nameAlpha, fixture.alphaId],
+    [fixture.nameBeta, fixture.betaId],
+    [fixture.nameNoResistance, fixture.noResistanceId],
+    [fixture.nameRetired, fixture.retiredId],
+    [fixture.scoreBatteries.ADMIN.name, fixture.scoreBatteries.ADMIN.id],
+  ]);
+  const expectedSeriesColor = (series, palette, label) => {
+    const batteryId = batteryIds.get(series);
+    if (batteryId === undefined) {
+      fail(`The ADMIN battery health ${label} showed the unexpected series ${JSON.stringify(series)}.`);
+    }
+    return batteryHealthHexColor(palette[batteryId % palette.length]);
+  };
+  const clueSnapshot = (state) => JSON.stringify({
+    legend: state.legend.map((item) => [item.series, item.glyph]),
+    points: state.points.map((point) => [point.series, point.marker]),
+    trendlines: state.trendlines.map((line) => [line.series, line.dash]),
+    boxes: state.boxes.map((box) => [box.series, box.pattern]),
+  });
+  const assertPaletteState = (state, theme, label) => {
+    const palette = theme === "dark"
+      ? BATTERY_HEALTH_DARK_SERIES_COLORS
+      : BATTERY_HEALTH_LIGHT_SERIES_COLORS;
+    if (!state) {
+      fail(`The ADMIN battery health ${label} did not expose a visible chart figure.`);
+    }
+    if (state.theme !== theme) {
+      fail(`The ADMIN battery health ${label} rendered the ${state.theme} theme instead of ${theme}.`);
+    }
+    const legendNames = state.legend.map((item) => item.series);
+    if (new Set(legendNames).size !== legendNames.length) {
+      fail(`The ADMIN battery health ${label} repeated legend series: ${JSON.stringify(legendNames)}.`);
+    }
+    for (const item of state.legend) {
+      const expected = expectedSeriesColor(item.series, palette, label);
+      if (!item.visible || !item.glyph || !batteryHealthSameRgb(item.color, expected)) {
+        fail(`The ADMIN battery health ${label} legend glyph for ${JSON.stringify(item.series)} was ${JSON.stringify(item)} instead of using ${JSON.stringify(expected)} from the ${theme} palette.`);
+      }
+    }
+    for (const point of state.points) {
+      const expected = expectedSeriesColor(point.series, palette, label);
+      if (!batteryHealthSameRgb(point.stroke, expected)) {
+        fail(`The ADMIN battery health ${label} point stroke for ${JSON.stringify(point.series)} was ${JSON.stringify(point)} instead of using ${JSON.stringify(expected)} from the ${theme} palette.`);
+      }
+      if (point.marker === "cross") {
+        if (point.rawFill !== "none") {
+          fail(`The ADMIN battery health ${label} cross point for ${JSON.stringify(point.series)} filled instead of keeping an unfilled cross: ${JSON.stringify(point)}.`);
+        }
+      } else if (!batteryHealthSameRgb(point.fill, expected)) {
+        fail(`The ADMIN battery health ${label} point fill for ${JSON.stringify(point.series)} was ${JSON.stringify(point)} instead of using ${JSON.stringify(expected)} from the ${theme} palette.`);
+      }
+    }
+    for (const line of state.trendlines) {
+      const expected = expectedSeriesColor(line.series, palette, label);
+      if (!batteryHealthSameRgb(line.stroke, expected)) {
+        fail(`The ADMIN battery health ${label} trendline stroke for ${JSON.stringify(line.series)} was ${JSON.stringify(line)} instead of using ${JSON.stringify(expected)} from the ${theme} palette.`);
+      }
+    }
+    for (const box of state.boxes) {
+      const expected = expectedSeriesColor(box.series, palette, label);
+      if (!box.visible || !batteryHealthSameRgb(box.stroke, expected)
+        || !batteryHealthSameRgb(box.patternStroke, expected)
+        || !batteryHealthSameRgb(box.patternFill, expected)) {
+        fail(`The ADMIN battery health ${label} box mark for ${JSON.stringify(box.series)} was ${JSON.stringify(box)} instead of using ${JSON.stringify(expected)} from the ${theme} palette.`);
+      }
+    }
+  };
+  const assertDarkContrast = (state, label) => {
+    const background = state.background;
+    if (!batteryHealthSameRgb(background, BATTERY_HEALTH_DARK_SURFACE)) {
+      fail(`The ADMIN battery health ${label} dark chart background was ${JSON.stringify(background)} instead of ${JSON.stringify(BATTERY_HEALTH_DARK_SURFACE)}.`);
+    }
+    for (const item of state.legend) {
+      const ratio = chartTooltipContrastRatio(item.color, background);
+      if (!(ratio >= 4.5)) {
+        fail(`The ADMIN battery health ${label} dark legend glyph for ${JSON.stringify(item.series)} had contrast ${ratio.toFixed(2)} instead of at least 4.5: ${JSON.stringify(item)}.`);
+      }
+    }
+    const solidMarks = [
+      ...state.points.flatMap((point) => (
+        point.marker === "cross" ? [point.stroke] : [point.fill, point.stroke])),
+      ...state.trendlines.map((line) => line.stroke),
+      ...state.boxes.flatMap((box) => [box.stroke, box.patternStroke]),
+    ];
+    for (const mark of solidMarks) {
+      const ratio = chartTooltipContrastRatio(mark, background);
+      if (!(ratio >= 3)) {
+        fail(`The ADMIN battery health ${label} dark solid chart mark ${JSON.stringify(mark)} had contrast ${ratio.toFixed(2)} instead of at least 3 against ${JSON.stringify(background)}.`);
+      }
+    }
+  };
+  const assertColorChange = (lightState, darkState, label) => {
+    const compare = (name, light, dark) => {
+      if (!light || !dark || batteryHealthSameRgb(light, dark)) {
+        fail(`The ADMIN battery health ${label} ${name} kept ${JSON.stringify(light)} after the dark theme change instead of using the dark palette.`);
+      }
+    };
+    const legend = new Map(darkState.legend.map((item) => [item.series, item.color]));
+    for (const item of lightState.legend) {
+      compare(`legend glyph for ${JSON.stringify(item.series)}`, item.color, legend.get(item.series));
+    }
+    const points = new Map(darkState.points.map((point) => [point.series, point.stroke]));
+    for (const point of lightState.points) {
+      compare(`point stroke for ${JSON.stringify(point.series)}`, point.stroke, points.get(point.series));
+    }
+    const trendlines = new Map(darkState.trendlines.map((line) => [line.series, line.stroke]));
+    for (const line of lightState.trendlines) {
+      compare(`trendline stroke for ${JSON.stringify(line.series)}`, line.stroke, trendlines.get(line.series));
+    }
+    const boxes = new Map(darkState.boxes.map((box) => [box.series, box.stroke]));
+    for (const box of lightState.boxes) {
+      compare(`box stroke for ${JSON.stringify(box.series)}`, box.stroke, boxes.get(box.series));
+    }
+  };
+  const setEmulatedTheme = async (theme, label) => {
+    await cdp.send("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-color-scheme", value: theme }],
+    });
+    await waitForBrowser(
+      cdp,
+      `document.documentElement.getAttribute("data-theme") === ${JSON.stringify(theme)}`,
+      signal,
+      `${label} did not apply the emulated ${theme} theme while the battery Health view stayed open.`,
+    );
+    await moveMouseAway(cdp);
+    await delay(250, signal);
+    await waitForBrowser(
+      cdp,
+      `(() => {
+        const health = document.querySelector('.battery-health');
+        const panel = [...(health?.querySelectorAll('[role="tabpanel"]') ?? [])].find((item) => {
+          if (item.hidden) return false;
+          const style = getComputedStyle(item);
+          return style.display !== 'none' && style.visibility !== 'hidden' && item.getClientRects().length > 0;
+        });
+        const figure = panel?.querySelector('figure.battery-chart');
+        if (!figure) return false;
+        return figure.getAnimations().every((animation) => animation.playState === "finished")
+          && Number.parseFloat(getComputedStyle(figure).opacity) > 0.9;
+      })()`,
+      signal,
+      `${label} battery health chart did not finish revealing in the ${theme} theme.`,
+    );
+  };
+
+  try {
+    await setBrowserViewport(cdp, 1280, 900, signal);
+    await waitForBrowser(
+      cdp,
+      "innerWidth === 1280 && innerHeight === 900",
+      signal,
+      "The ADMIN battery health theme check did not reach the desktop viewport.",
+    );
+    await activateBatteryHealthTabIndex(cdp, signal, 0);
+    await waitForBatteryHealthTabsReady(cdp, signal, "ADMIN battery health light scatter theme check");
+    await setEmulatedTheme("light", "ADMIN battery health light scatter theme check");
+    await scrollBatteryHealthTabListToTop(cdp, "ADMIN battery health light scatter theme check");
+    await waitForPageEntryAnimation(cdp, signal, "ADMIN battery health light scatter theme check");
+    await moveMouseAway(cdp);
+    const lightScatter = await readBatteryHealthSeriesColors(cdp);
+    assertPaletteState(lightScatter, "light", "Pre-charge voltage by charge level light scatter");
+    if (
+      lightScatter.legend.length < 2
+      || lightScatter.points.length < 2
+      || lightScatter.trendlines.length < 1
+    ) {
+      fail(`The ADMIN battery health light scatter evidence did not show multiple battery series with points and trendlines: ${JSON.stringify(lightScatter)}.`);
+    }
+    const lightCapture = await captureTicketEvidence(cdp, evidenceDir, "battery-health-light");
+    if (evidenceDir && lightCapture?.filename !== "battery-health-light-1280x900.png") {
+      fail(`The ADMIN battery health light screenshot was ${JSON.stringify(lightCapture?.filename)} instead of battery-health-light-1280x900.png.`);
+    }
+
+    await activateBatteryHealthTabIndex(cdp, signal, 3);
+    await waitForBatteryHealthTabsReady(cdp, signal, "ADMIN battery health light box theme check");
+    await moveMouseAway(cdp);
+    const lightBox = await readBatteryHealthSeriesColors(cdp);
+    assertPaletteState(lightBox, "light", "Normalized resistance distribution light box");
+    if (lightBox.boxes.length < 2) {
+      fail(`The ADMIN battery health light box evidence did not show multiple battery boxes: ${JSON.stringify(lightBox)}.`);
+    }
+
+    await activateBatteryHealthTabIndex(cdp, signal, 0);
+    await waitForBatteryHealthTabsReady(cdp, signal, "ADMIN battery health scatter before the theme switch");
+    await waitForBatteryHealthActiveTab(
+      cdp,
+      signal,
+      0,
+      "ADMIN battery health scatter before the theme switch",
+    );
+    await scrollBatteryHealthTabListToTop(cdp, "ADMIN battery health scatter before the theme switch");
+    await moveMouseAway(cdp);
+    await browserEvaluate(
+      cdp,
+      `(() => {
+        window.__batteryHealthThemeSwitchMarker = "battery-health-theme-switch";
+        return true;
+      })()`,
+    );
+    const beforeSwitch = await readBatteryHealthSeriesColors(cdp);
+    assertPaletteState(beforeSwitch, "light", "Pre-charge voltage by charge level before the theme switch");
+
+    await setEmulatedTheme("dark", "ADMIN battery health dark scatter theme check");
+    const darkScatter = await readBatteryHealthSeriesColors(cdp);
+    assertPaletteState(darkScatter, "dark", "Pre-charge voltage by charge level dark scatter");
+    assertDarkContrast(darkScatter, "Pre-charge voltage by charge level dark scatter");
+    if (
+      darkScatter.marker !== "battery-health-theme-switch"
+      || darkScatter.timeOrigin !== beforeSwitch.timeOrigin
+      || darkScatter.pathname !== "/batteries"
+      || darkScatter.title !== beforeSwitch.title
+    ) {
+      fail(`The ADMIN battery health dark theme change reloaded or left the Health view instead of updating in place: ${JSON.stringify({ beforeSwitch, darkScatter })}.`);
+    }
+    if (clueSnapshot(darkScatter) !== clueSnapshot(beforeSwitch)) {
+      fail(`The ADMIN battery health dark theme change altered the non-color identity clues: ${JSON.stringify({ light: clueSnapshot(beforeSwitch), dark: clueSnapshot(darkScatter) })}.`);
+    }
+    assertColorChange(beforeSwitch, darkScatter, "Pre-charge voltage by charge level dark scatter");
+
+    await scrollBatteryHealthTabListToTop(cdp, "ADMIN battery health dark scatter evidence");
+    await waitForPageEntryAnimation(cdp, signal, "ADMIN battery health dark scatter evidence");
+    await moveMouseAway(cdp);
+    const darkCapture = await captureTicketEvidence(cdp, evidenceDir, "battery-health-dark");
+    if (evidenceDir && darkCapture?.filename !== "battery-health-dark-1280x900.png") {
+      fail(`The ADMIN battery health dark screenshot was ${JSON.stringify(darkCapture?.filename)} instead of battery-health-dark-1280x900.png.`);
+    }
+
+    await activateBatteryHealthTabIndex(cdp, signal, 3);
+    await waitForBatteryHealthTabsReady(cdp, signal, "ADMIN battery health dark box theme check");
+    await moveMouseAway(cdp);
+    const darkBox = await readBatteryHealthSeriesColors(cdp);
+    assertPaletteState(darkBox, "dark", "Normalized resistance distribution dark box");
+    assertDarkContrast(darkBox, "Normalized resistance distribution dark box");
+    if (darkBox.marker !== "battery-health-theme-switch" || darkBox.timeOrigin !== beforeSwitch.timeOrigin) {
+      fail(`The ADMIN battery health dark box chart lost the open Health view: ${JSON.stringify(darkBox)}.`);
+    }
+    if (clueSnapshot(darkBox) !== clueSnapshot(lightBox)) {
+      fail(`The ADMIN battery health dark box theme change altered the non-color identity clues: ${JSON.stringify({ light: clueSnapshot(lightBox), dark: clueSnapshot(darkBox) })}.`);
+    }
+    assertColorChange(lightBox, darkBox, "Normalized resistance distribution dark box");
+  } finally {
+    await cdp.send("Emulation.setEmulatedMedia", { features: [] }).catch(() => {});
+  }
+}
+
 async function verifyBatteryHealthRole({
   cdp,
   browser,
@@ -20794,6 +21172,7 @@ async function verifyBatteryHealthRole({
     await scrollBatteryHealthTabListToTop(cdp, "ADMIN battery health tab box evidence");
     await waitForPageEntryAnimation(cdp, signal, "ADMIN battery health tab box evidence");
     await captureTicketEvidence(cdp, evidenceDir, "battery-health-tab-box");
+    await verifyBatteryHealthThemeSeriesColors({ cdp, signal, fixture, evidenceDir });
   }
 
   await activateBatteryHealthTabIndex(cdp, signal, 0);

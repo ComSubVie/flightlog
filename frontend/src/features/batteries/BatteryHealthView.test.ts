@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../api/client'
@@ -5,6 +7,7 @@ import type { BatteryHealthBatteryResponse, BatteryHealthResponse } from '../../
 import {
   BATTERY_HEALTH_BOX_PATTERN_COUNT,
   BATTERY_HEALTH_CHART_TITLES,
+  BATTERY_HEALTH_DARK_SERIES_COLORS,
   BATTERY_HEALTH_DASH_PATTERNS,
   BATTERY_HEALTH_MARKER_SHAPES,
   BATTERY_HEALTH_SERIES_COLORS,
@@ -69,11 +72,39 @@ const MARKER_GLYPHS: Record<string, string> = {
 }
 const BOX_GLYPHS = ['▨', '▤', '▥', '▦', '▩']
 
-function cssRgb(hex: string): string {
-  const red = Number.parseInt(hex.slice(1, 3), 16)
-  const green = Number.parseInt(hex.slice(3, 5), 16)
-  const blue = Number.parseInt(hex.slice(5, 7), 16)
-  return `rgb(${red}, ${green}, ${blue})`
+function readThemeTokenBlocks() {
+  const stylesheet = readFileSync(resolve(process.cwd(), 'src/style.css'), 'utf8')
+  const readBlock = (selector: string) => {
+    const start = stylesheet.indexOf(`${selector} {`)
+    if (start < 0) throw new Error(`Missing ${selector} block`)
+    const bodyStart = stylesheet.indexOf('{', start) + 1
+    const bodyEnd = stylesheet.indexOf('}', bodyStart)
+    return new Map(
+      stylesheet
+        .slice(bodyStart, bodyEnd)
+        .split(';')
+        .map((entry) => entry.trim())
+        .filter(Boolean)
+        .map((entry) => {
+          const separator = entry.indexOf(':')
+          return [entry.slice(0, separator).trim(), entry.slice(separator + 1).trim()]
+        }),
+    )
+  }
+  return {
+    light: readBlock(':root'),
+    dark: readBlock(":root[data-theme='dark']"),
+  }
+}
+
+const themeTokens = readThemeTokenBlocks()
+
+function resolveSeriesColor(token: string, theme: 'light' | 'dark'): string {
+  const match = /^var\((--battery-health-series-\d+)\)$/.exec(token)
+  if (!match) throw new Error(`Unexpected battery series color token: ${token}`)
+  const value = themeTokens[theme].get(match[1])
+  if (!value) throw new Error(`Missing ${theme} value for ${token}`)
+  return value
 }
 
 function tabs(wrapper: ReturnType<typeof mountView>) {
@@ -858,12 +889,28 @@ describe('battery health series identity', () => {
   }
 
   it('maps deterministic battery identities from battery IDs and cycles the palette', () => {
-    expect(BATTERY_HEALTH_SERIES_COLORS.length).toBeGreaterThanOrEqual(8)
+    expect(BATTERY_HEALTH_SERIES_COLORS).toEqual([
+      '#1d4ed8',
+      '#b91c1c',
+      '#15803d',
+      '#7e22ce',
+      '#a16207',
+      '#0e7490',
+      '#be185d',
+      '#4d7c0f',
+    ])
     expect(new Set(BATTERY_HEALTH_SERIES_COLORS).size)
       .toBe(BATTERY_HEALTH_SERIES_COLORS.length)
+    expect(BATTERY_HEALTH_DARK_SERIES_COLORS.length).toBeGreaterThanOrEqual(8)
+    expect(new Set(BATTERY_HEALTH_DARK_SERIES_COLORS).size)
+      .toBe(BATTERY_HEALTH_DARK_SERIES_COLORS.length)
     const alpha = batteryHealthVisualIdentity(901)
     expect(batteryHealthVisualIdentity(901)).toEqual(alpha)
-    expect(alpha.color).toBe(BATTERY_HEALTH_SERIES_COLORS[901 % BATTERY_HEALTH_SERIES_COLORS.length])
+    expect(alpha.color).toBe('var(--battery-health-series-6)')
+    expect(resolveSeriesColor(alpha.color, 'light'))
+      .toBe(BATTERY_HEALTH_SERIES_COLORS[901 % BATTERY_HEALTH_SERIES_COLORS.length])
+    expect(resolveSeriesColor(alpha.color, 'dark'))
+      .toBe(BATTERY_HEALTH_DARK_SERIES_COLORS[901 % BATTERY_HEALTH_DARK_SERIES_COLORS.length])
     expect(alpha.shape).toBe(BATTERY_HEALTH_MARKER_SHAPES[901 % BATTERY_HEALTH_MARKER_SHAPES.length])
     expect(alpha.dash).toBe(BATTERY_HEALTH_DASH_PATTERNS[901 % BATTERY_HEALTH_DASH_PATTERNS.length])
     expect(alpha.boxPatternIndex).toBe(901 % BATTERY_HEALTH_BOX_PATTERN_COUNT)
@@ -874,6 +921,9 @@ describe('battery health series identity', () => {
     expect(alpha.dash).not.toBe(beta.dash)
     expect(alpha.boxPatternIndex).not.toBe(beta.boxPatternIndex)
     const cycleLength = BATTERY_HEALTH_SERIES_COLORS.length
+    expect(batteryHealthVisualIdentity(0).color).toBe('var(--battery-health-series-1)')
+    expect(batteryHealthVisualIdentity(Number.NaN).color)
+      .toBe(batteryHealthVisualIdentity(0).color)
     expect(batteryHealthVisualIdentity(1).color)
       .toBe(batteryHealthVisualIdentity(1 + cycleLength).color)
   })
@@ -902,22 +952,25 @@ describe('battery health series identity', () => {
       const alphaLegend = figure.findAll('.chart-legend-item')
         .find((item) => item.text().includes(alphaName))!
       const alphaMarker = alphaLegend.get('.legend-marker')
-      expect((alphaMarker.element as HTMLElement).style.color).toBe(cssRgb(alpha.color))
+      expect((alphaMarker.element as HTMLElement).style.color).toBe(alpha.color)
+      expect(resolveSeriesColor(alpha.color, 'light')).toBe(BATTERY_HEALTH_SERIES_COLORS[alpha.colorIndex])
+      expect(resolveSeriesColor(alpha.color, 'dark')).toBe(BATTERY_HEALTH_DARK_SERIES_COLORS[alpha.colorIndex])
+      expect(resolveSeriesColor(alpha.color, 'dark')).not.toBe(resolveSeriesColor(alpha.color, 'light'))
       if (boxTitles.has(title)) {
         expect(alphaMarker.text()).toBe(BOX_GLYPHS[alpha.boxPatternIndex])
         const alphaBox = figure.findAll('.chart-box')
           .find((box) => box.attributes('data-series') === alphaName)!
         expect(alphaBox).toBeDefined()
-        expect((alphaBox.element as SVGElement).style.stroke).toBe(cssRgb(alpha.color))
+        expect((alphaBox.element as SVGElement).style.stroke).toBe(alpha.color)
         expect(alphaBox.attributes('data-pattern')).toBe(String(alpha.boxPatternIndex))
         const patternId = /url\(#(.+)\)/.exec(alphaBox.attributes('fill') ?? '')![1]
         const pattern = figure.find(`#${patternId}`)
-        expect((pattern.find('.box-pattern-line').element as SVGElement).style.stroke).toBe(cssRgb(alpha.color))
-        expect(pattern.find('rect').attributes('fill')).toBe(alpha.color)
+        expect((pattern.find('.box-pattern-line').element as SVGElement).style.stroke).toBe(alpha.color)
+        expect((pattern.find('rect').element as SVGElement).style.fill).toBe(alpha.color)
         const betaBox = figure.findAll('.chart-box')
           .find((box) => box.attributes('data-series') === betaName)!
         expect(betaBox).toBeDefined()
-        expect((betaBox.element as SVGElement).style.stroke).toBe(cssRgb(beta.color))
+        expect((betaBox.element as SVGElement).style.stroke).toBe(beta.color)
         expect(betaBox.attributes('data-pattern')).toBe(String(beta.boxPatternIndex))
         expect(alphaBox.attributes('data-pattern')).not.toBe(betaBox.attributes('data-pattern'))
       } else {
@@ -926,22 +979,23 @@ describe('battery health series identity', () => {
         expect(alphaPoints.length).toBeGreaterThan(0)
         for (const point of alphaPoints) {
           expect(point.attributes('data-marker')).toBe(alpha.shape)
+          expect((point.element as SVGElement).style.stroke).toBe(alpha.color)
           if (alpha.shape === 'cross') {
-            expect((point.element as SVGElement).style.stroke).toBe(cssRgb(alpha.color))
+            expect((point.element as SVGElement).style.fill).toBe('none')
           } else {
-            expect((point.element as SVGElement).style.fill).toBe(cssRgb(alpha.color))
+            expect((point.element as SVGElement).style.fill).toBe(alpha.color)
           }
         }
         const alphaTrendline = figure.findAll('.chart-trendline')
           .find((line) => line.attributes('data-series') === alphaName)
         if (alphaTrendline) {
-          expect((alphaTrendline.element as SVGElement).style.stroke).toBe(cssRgb(alpha.color))
+          expect((alphaTrendline.element as SVGElement).style.stroke).toBe(alpha.color)
           expect(alphaTrendline.attributes('stroke-dasharray')).toBe(alpha.dash || undefined)
         }
         const betaLegend = figure.findAll('.chart-legend-item')
           .find((item) => item.text().includes(betaName))
         if (betaLegend) {
-          expect((betaLegend.get('.legend-marker').element as HTMLElement).style.color).toBe(cssRgb(beta.color))
+          expect((betaLegend.get('.legend-marker').element as HTMLElement).style.color).toBe(beta.color)
           const betaPoints = figure.findAll(`.chart-point[data-series="${betaName}"]`)
           if (betaPoints.length > 0) {
             expect(betaPoints[0].attributes('data-marker')).toBe(beta.shape)
@@ -955,7 +1009,7 @@ describe('battery health series identity', () => {
         const epsilonLegend = figure.findAll('.chart-legend-item')
           .find((item) => item.text().includes(epsilonName))
         expect(epsilonLegend).toBeDefined()
-        expect((epsilonLegend!.get('.legend-marker').element as HTMLElement).style.color).toBe(cssRgb(epsilon.color))
+        expect((epsilonLegend!.get('.legend-marker').element as HTMLElement).style.color).toBe(epsilon.color)
       }
       expect(figure.get('table').text()).toContain(alphaName)
       expect(figure.html()).not.toMatch(/NaN|Infinity/)
@@ -968,7 +1022,7 @@ describe('battery health series identity', () => {
     expect(overallLine.attributes('data-series')).toBe('Overall trend')
     expect(overallLine.attributes('stroke-dasharray')).toBe('8 4')
     expect((overallLine.element as SVGElement).style.stroke).not.toMatch(/rgb\(/)
-    expect((overallLine.element as SVGElement).style.stroke).not.toBe(cssRgb(alpha.color))
+    expect((overallLine.element as SVGElement).style.stroke).not.toBe(alpha.color)
     expect(overall.get('.chart-legend').text()).toContain(alphaName)
 
     await activateTab(wrapper, BATTERY_HEALTH_CHART_TITLES.preChargeVoltageByChargeLevel)
@@ -1012,9 +1066,9 @@ describe('battery health series identity', () => {
 
     const initial = await snapshotIdentity()
     expect(initial.pointShape).toBe(alpha.shape)
-    expect(initial.pointColor).toBe(cssRgb(alpha.color))
+    expect(initial.pointColor).toBe(alpha.color)
     expect(initial.boxPattern).toBe(String(alpha.boxPatternIndex))
-    expect(initial.boxStroke).toBe(cssRgb(alpha.color))
+    expect(initial.boxStroke).toBe(alpha.color)
 
     await wrapper.get('#battery-health-cell-count').setValue('3')
     expect(await snapshotIdentity()).toEqual(initial)
