@@ -702,7 +702,7 @@ describe('airfield list query contract', () => {
     expectTypeOf<AirfieldListQuery['sort']>()
       .toEqualTypeOf<NonNullable<paths['/api/airfields']['get']['parameters']['query']>['sort']>()
     expectTypeOf<NonNullable<AirfieldListQuery['sort']>>()
-      .toEqualTypeOf<'name' | 'latitude' | 'longitude' | 'elevationMeters' | 'visibility' | 'madbId'>()
+      .toEqualTypeOf<'name' | 'latitude' | 'longitude' | 'elevationMeters' | 'visibility' | 'madbId' | 'flightCount' | 'lastFlightDate'>()
     expectTypeOf<NonNullable<AirfieldListQuery['sort']>>().not.toEqualTypeOf<string>()
     expectTypeOf<AirfieldListQuery['order']>().toEqualTypeOf<'asc' | 'desc' | undefined>()
     expectTypeOf<NonNullable<AirfieldListQuery['order']>>().not.toEqualTypeOf<string>()
