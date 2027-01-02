@@ -9,7 +9,7 @@ import type {
   ModelStatisticsResponse,
   PageResponse, PilotListQuery, PilotStatisticsResponse, SavedViewKind, SavedViewListQuery, SavedViewRequest,
   SavedViewResponse, SearchResponse, ThemePreference, UserPreferencesRequest, UserPreferencesResponse,
-  WeatherSuggestionQuery, WeatherSuggestionResponse,
+  AirfieldConditionsResponse, WeatherSuggestionQuery, WeatherSuggestionResponse,
 } from '../api/types'
 import { flightlogApi } from './flightlogApi'
 
@@ -1073,6 +1073,38 @@ describe('weather suggestion client', () => {
     expect(suggestion.weatherCategory).toBe('CLOUDY')
     expect(suggestion.weatherCategoryStationName).toBe('Synop Station')
     expect(suggestion.weatherCategoryObservedAt).toBe('2026-01-02T10:00:00+00:00')
+  })
+})
+
+describe('airfield conditions client', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('requests GET /api/weather/airfield-conditions with the airfield query and typed response', async () => {
+    const response: AirfieldConditionsResponse = {
+      available: true, timezone: 'UTC', stationName: 'Station One', observedAt: '2026-01-02T10:20:00Z',
+      temperatureCelsius: 12.3, windSpeedKmh: 4.1, windGustKmh: 9.0, windDirectionDegrees: 0,
+      airPressureHpa: 1013.3, humidityPercent: 55.6, sunDurationSeconds: 124,
+      weatherCategory: 'CLOUDY', weatherCategoryStationName: 'Synop Station',
+      weatherCategoryObservedAt: '2026-01-02T10:00:00Z',
+      forecast: [{
+        forecastAt: '2026-01-02T11:00:00Z', temperatureCelsius: 11.1, windSpeedKmh: 18.0,
+        windGustKmh: 27.0, windDirectionDegrees: 217, weatherCategory: 'VERY_CLOUDY', precipitationMm: 0.5,
+      }],
+    }
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(response), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const conditions = await flightlogApi.weather.airfieldConditions({ airfieldId: 12 })
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/weather/airfield-conditions?airfieldId=12')
+    expect(fetchMock.mock.calls[0][1].method ?? 'GET').toBe('GET')
+    expect(fetchMock.mock.calls[0][1].body).toBeUndefined()
+    expectTypeOf(conditions).toEqualTypeOf<AirfieldConditionsResponse>()
+    expectTypeOf<Parameters<typeof flightlogApi.weather.airfieldConditions>[0]>()
+      .toEqualTypeOf<{ airfieldId: number }>()
+    expect(conditions.timezone).toBe('UTC')
+    expect(conditions.forecast[0].forecastAt).toBe('2026-01-02T11:00:00Z')
   })
 })
 

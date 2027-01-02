@@ -5,7 +5,7 @@ import { reactive } from 'vue'
 const mocks = vi.hoisted(() => ({
   route: { meta: { resource: 'airfields' }, params: { id: '1' }, query: {} },
   get: vi.fn(), shares: vi.fn(), pilots: vi.fn(), models: vi.fn(), fields: vi.fn(),
-  flights: vi.fn(), comments: vi.fn(), audit: vi.fn(),
+  flights: vi.fn(), comments: vi.fn(), audit: vi.fn(), airfieldConditions: vi.fn(),
 }))
 vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('../../stores/auth', () => ({
@@ -16,10 +16,17 @@ vi.mock('../../services/flightlogApi', () => ({
     airfields: { get: mocks.get, list: mocks.fields, shares: mocks.shares },
     pilots: { list: mocks.pilots }, models: { list: mocks.models }, flights: { list: mocks.flights },
     comments: { list: mocks.comments }, audit: { list: mocks.audit },
+    weather: { airfieldConditions: mocks.airfieldConditions },
   },
 }))
 import ResourceDetailView from './ResourceDetailView.vue'
 
+const emptyConditions = {
+  available: false, timezone: 'UTC', stationName: null, observedAt: null,
+  temperatureCelsius: null, windSpeedKmh: null, windGustKmh: null, windDirectionDegrees: null,
+  airPressureHpa: null, humidityPercent: null, sunDurationSeconds: null, weatherCategory: null,
+  weatherCategoryStationName: null, weatherCategoryObservedAt: null, forecast: [],
+}
 const route = reactive(mocks.route)
 const page = <T,>(content: T[]) => ({ content, totalElements: content.length, totalPages: 1, page: 0, size: 20 })
 const base = {
@@ -35,6 +42,7 @@ beforeEach(() => {
   for (const mock of [mocks.pilots, mocks.models, mocks.fields, mocks.flights, mocks.comments, mocks.audit, mocks.shares]) {
     mock.mockReset().mockResolvedValue(page([]))
   }
+  mocks.airfieldConditions.mockReset().mockResolvedValue(emptyConditions)
 })
 async function render(aeroclub: unknown, overrides: Record<string, unknown> = {}) {
   mocks.get.mockReset().mockResolvedValue({ ...base, aeroclub, ...overrides })

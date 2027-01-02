@@ -345,7 +345,7 @@ public final class FlightContext {
     @Component
     static final class FlightContextSchemaCustomizer implements OpenApiCustomizer {
         private static final List<String> SCHEMAS = List.of("FlightRequest", "FlightResponse", "FlightRecord",
-                "WeatherSuggestionResponse");
+                "WeatherSuggestionResponse", "AirfieldConditionsResponse", "AirfieldForecastEntryResponse");
         private static final List<String> ENUM_PROPERTIES = List.of(FIELD_PURPOSE, FIELD_WEATHER_CATEGORY);
         private static final List<String> POSITIVE_PROPERTIES = List.of("energyUsedWh", "fuelUsedMl");
 

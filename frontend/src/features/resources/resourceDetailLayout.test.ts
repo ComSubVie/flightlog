@@ -54,6 +54,7 @@ const mocks = vi.hoisted(() => ({
   attachmentsUpload: vi.fn(),
   attachmentsRemove: vi.fn(),
   attachmentsContent: vi.fn(),
+  airfieldConditions: vi.fn(),
   role: 'ADMIN',
   route: { meta: { resource: 'pilots' }, params: { id: '101' }, query: {} },
   push: vi.fn(),
@@ -102,6 +103,7 @@ vi.mock('../../services/flightlogApi', () => ({
       list: mocks.attachmentsList, upload: mocks.attachmentsUpload,
       remove: mocks.attachmentsRemove, content: mocks.attachmentsContent,
     },
+    weather: { airfieldConditions: mocks.airfieldConditions },
   },
 }))
 
@@ -116,6 +118,12 @@ vi.mock('../../stores/auth', () => ({
 
 import ResourceDetailView from './ResourceDetailView.vue'
 
+const emptyConditions = {
+  available: false, timezone: 'UTC', stationName: null, observedAt: null,
+  temperatureCelsius: null, windSpeedKmh: null, windGustKmh: null, windDirectionDegrees: null,
+  airPressureHpa: null, humidityPercent: null, sunDurationSeconds: null, weatherCategory: null,
+  weatherCategoryStationName: null, weatherCategoryObservedAt: null, forecast: [],
+}
 const route = reactive(mocks.route)
 
 const pilot = {
@@ -244,6 +252,7 @@ beforeEach(() => {
   mocks.addPilot.mockReset()
   mocks.removePilot.mockReset()
   mocks.getAirfield.mockReset().mockResolvedValue(airfield)
+  mocks.airfieldConditions.mockReset().mockResolvedValue(emptyConditions)
   mocks.updateAirfield.mockReset()
   mocks.shares.mockReset().mockResolvedValue(emptyPage)
   mocks.addShare.mockReset()

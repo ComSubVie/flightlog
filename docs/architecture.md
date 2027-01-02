@@ -24,7 +24,7 @@ flowchart LR
   App -->|serves pages and API data| Browser
   Browser -->|requests visible map tiles directly| OSM
   Browser -->|requests font files referenced by CSS| Fonts
-  App -->|requests klima-v2-10min stations and observations and SYNOP hourly stations and observations for flight suggestions| GeoSphere
+  App -->|requests klima-v2-10min and SYNOP stations and observations and nwp-v2-1h-1km hourly point forecasts for flight suggestions, current airfield conditions, and the 12-hour forecast| GeoSphere
   Browser -->|opens the saved URL after a user click| Website
   Browser -->|opens the local MA-DB link after a user click| MADB
 ```
@@ -68,8 +68,8 @@ flowchart LR
   LocalAPI -->|returns API data| Vite
   Browser -->|requests visible tiles directly| OSM
   Browser -->|requests font files directly| Fonts
-  API -->|requests klima-v2-10min stations and observations and SYNOP hourly stations and observations for flight suggestions| GeoSphere
-  LocalAPI -->|requests klima-v2-10min stations and observations and SYNOP hourly stations and observations for flight suggestions| GeoSphere
+  API -->|requests klima-v2-10min and SYNOP stations and observations and nwp-v2-1h-1km hourly point forecasts for flight suggestions, current airfield conditions, and the 12-hour forecast| GeoSphere
+  LocalAPI -->|requests klima-v2-10min and SYNOP stations and observations and nwp-v2-1h-1km hourly point forecasts for flight suggestions, current airfield conditions, and the 12-hour forecast| GeoSphere
 ```
 
 ## Frontend components
@@ -160,6 +160,7 @@ flowchart LR
     FeatureServices["Feature services and AccessPolicy<br/>business rules, access checks, and search"]
     Preferences["Preference controller, service, and repository<br/>theme and timezone preferences"]
     WeatherClient["GeosphereWeatherClient<br/>Java HttpClient"]
+    ForecastClient["GeosphereForecastClient<br/>Java HttpClient"]
     Repositories["Spring Data JPA repositories<br/>user, preference, and feature data"]
 
     Browser -->|sends REST request| Security
@@ -176,7 +177,9 @@ flowchart LR
     FeatureServices -->|reads caller preferences for timezone-derived statistics| Preferences
     FeatureServices -->|reads and writes records| Repositories
     FeatureServices -->|requests weather suggestion| WeatherClient
+    FeatureServices -->|requests airfield conditions and forecast| ForecastClient
     WeatherClient -->|requests klima-v2-10min stations and observations and SYNOP hourly stations and observations| GeoSphere
+    ForecastClient -->|requests nwp-v2-1h-1km hourly point forecasts| GeoSphere
     Security -->|checks user account and session| Repositories
     Repositories -->|runs JPA queries| Database
     AuthController -->|returns login or registration data| Security

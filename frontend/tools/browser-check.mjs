@@ -2213,14 +2213,15 @@ class CdpConnection {
   }
 
   on(method, callback) {
-    const listeners = this.listeners.get(method) ?? [];
-    listeners.push(callback);
+    const listeners = [...(this.listeners.get(method) ?? []), callback];
     this.listeners.set(method, listeners);
-    return () =>
+    return () => {
+      const current = this.listeners.get(method) ?? [];
       this.listeners.set(
         method,
-        listeners.filter((listener) => listener !== callback),
+        current.filter((listener) => listener !== callback),
       );
+    };
   }
 
   send(method, params = {}) {
@@ -4613,6 +4614,16 @@ export async function startSyntheticTileFixture(
   const networkIds = new WeakMap();
   const listener = (event) => {
     const task = (async () => {
+      let conditionsRequest = false;
+      try {
+        const pausedUrl = new URL(event.request.url);
+        conditionsRequest =
+          pausedUrl.origin === FRONTEND_URL
+          && pausedUrl.pathname === "/api/weather/airfield-conditions";
+      } catch {
+        conditionsRequest = false;
+      }
+      if (conditionsRequest) return;
       const request = summarizeSyntheticTileRequest(event.request);
       const entry = {
         ...request,
@@ -4743,6 +4754,83 @@ export async function startSyntheticTileFixture(
     },
   };
   return fixture;
+}
+
+const AIRFIELD_CONDITIONS_UNAVAILABLE_FIXTURE = {
+  available: false,
+  timezone: "UTC",
+  stationName: null,
+  observedAt: null,
+  temperatureCelsius: null,
+  windSpeedKmh: null,
+  windGustKmh: null,
+  windDirectionDegrees: null,
+  airPressureHpa: null,
+  humidityPercent: null,
+  sunDurationSeconds: null,
+  weatherCategory: null,
+  weatherCategoryStationName: null,
+  weatherCategoryObservedAt: null,
+  forecast: [],
+};
+
+export async function startAirfieldConditionsGuideStub(cdp, fixture = AIRFIELD_CONDITIONS_UNAVAILABLE_FIXTURE) {
+  const requests = [];
+  let fulfillError = null;
+  const pending = new Set();
+  const listener = (event) => {
+    const task = (async () => {
+      try {
+        const url = new URL(event.request.url);
+        if (url.pathname !== "/api/weather/airfield-conditions") return;
+        requests.push({
+          method: event.request.method,
+          pathname: url.pathname,
+          query: Object.fromEntries(url.searchParams.entries()),
+        });
+        await cdp.send("Fetch.fulfillRequest", {
+          requestId: event.requestId,
+          responseCode: 200,
+          responseHeaders: [{ name: "Content-Type", value: "application/json" }],
+          body: Buffer.from(JSON.stringify(fixture), "utf8").toString("base64"),
+        });
+      } catch (error) {
+        fulfillError = error instanceof Error ? error : new Error(String(error));
+        try {
+          await cdp.send("Fetch.failRequest", {
+            requestId: event.requestId,
+            errorReason: "Failed",
+          });
+        } catch {
+          // The synthetic request is already aborted.
+        }
+      }
+    })();
+    pending.add(task);
+    task.finally(() => pending.delete(task));
+  };
+  const unsubscribe = cdp.on("Fetch.requestPaused", listener);
+  const tilePattern = {
+    urlPattern: "https://tile.openstreetmap.org/*",
+    requestStage: "Request",
+  };
+  const conditionsPattern = {
+    urlPattern: `${FRONTEND_URL}/api/weather/airfield-conditions*`,
+    requestStage: "Request",
+  };
+  return {
+    requests,
+    async enable({ includeTile = false } = {}) {
+      await cdp.send("Fetch.enable", {
+        patterns: includeTile ? [tilePattern, conditionsPattern] : [conditionsPattern],
+      });
+    },
+    async stop() {
+      unsubscribe();
+      await Promise.all(pending);
+      if (fulfillError) throw fulfillError;
+    },
+  };
 }
 
 function browserTileViolationReasons(request) {
@@ -8354,10 +8442,17 @@ async function waitForElementTextIncludes(
 }
 
 async function signIn(cdp, url, credentials, signal) {
-  await visit(cdp, url, signal);
-  await cdp.evaluate(
-    `localStorage.removeItem("flightlog.session"); location.assign(${JSON.stringify(`${url}/login`)})`,
-  );
+  let sameOrigin = false;
+  try {
+    sameOrigin = await cdp.evaluate(
+      `location.origin === ${JSON.stringify(new URL(url).origin)}`,
+    );
+  } catch {
+    sameOrigin = false;
+  }
+  if (!sameOrigin) await visit(cdp, url, signal);
+  await cdp.evaluate(`localStorage.removeItem("flightlog.session"); true`);
+  await visit(cdp, `${url}/login`, signal);
   await waitForBrowser(
     cdp,
     'Boolean(document.querySelector("#username") && document.querySelector("#password"))',
@@ -27195,10 +27290,16 @@ async function runRealScenarios(
     let tileFixture = await startSyntheticTileFixture(cdp, browser, {
       failOnceUrl: "https://tile.openstreetmap.org/1/1/0.png",
     });
+    const conditionsGuideStub = await startAirfieldConditionsGuideStub(
+      cdp,
+      AIRFIELD_CONDITIONS_UNAVAILABLE_FIXTURE,
+    );
+    await conditionsGuideStub.enable({ includeTile: true });
     const earlierTileResponses = [];
     const earlierTileFixtures = [];
     const tileConsoleStart = browser.mapConsoleFindings.length;
     let tilePolicyReached = false;
+    try {
     await withSyntheticTilePolicyDiagnostics({
       browser,
       fixtures: () =>
@@ -28371,6 +28472,7 @@ async function runRealScenarios(
       );
 
       await tileFixture.stop();
+      await conditionsGuideStub.enable({ includeTile: false });
       earlierTileResponses.push(...tileFixture.responses);
       earlierTileFixtures.push(tileFixture);
       await cdp.send("Network.clearBrowserCache");
@@ -28523,6 +28625,7 @@ async function runRealScenarios(
         "VIEWER",
         "capture the read-only real and fictional Austrian airfields",
         async () => {
+          await conditionsGuideStub.enable({ includeTile: false });
           await signIn(cdp, FRONTEND_URL, setup.viewer, signal);
           await assertShell(cdp, "VIEWER", false, signal);
           await cdp.send("Network.clearBrowserCache");
@@ -28599,6 +28702,7 @@ async function runRealScenarios(
       );
 
       tileFixture = await startSyntheticTileFixture(cdp, browser);
+      await conditionsGuideStub.enable({ includeTile: true });
       await signIn(cdp, FRONTEND_URL, setup.admin, signal);
       await visit(cdp, `${FRONTEND_URL}/airfields?view=map`, signal);
       await waitHeading("Airfields");
@@ -29676,6 +29780,9 @@ async function runRealScenarios(
         mapWritesBeyondSave: 0,
       });
     });
+    } finally {
+      await conditionsGuideStub.stop();
+    }
   });
 
   await scenario("ADMIN", "airfield-share-keyboard-grant-cancel-revoke", async () => {
@@ -49269,6 +49376,439 @@ async function runRealScenarios(
     }
   });
 
+
+  await scenario("ADMIN", "airfield-conditions-admin", async () => {
+    await setBrowserViewport(cdp, 1280, 900, signal);
+    await signIn(cdp, FRONTEND_URL, setup.admin, signal);
+    const adminSession = await browserEvaluate(
+      cdp,
+      `(() => {
+        try { return JSON.parse(localStorage.getItem("flightlog.session") ?? "null"); }
+        catch { return null; }
+      })()`,
+    );
+    if (adminSession?.role !== "ADMIN" || typeof adminSession.token !== "string" || !adminSession.token) {
+      throw new Error("The airfield conditions scenario requires the authenticated synthetic ADMIN session.");
+    }
+    const conditionsFieldName = `Airfield conditions field ${randomBytes(4).toString("hex")}`;
+    const conditionsField = await authenticatedRequest("/api/airfields", {
+      token: adminSession.token,
+      method: "POST",
+      body: {
+        name: conditionsFieldName,
+        latitude: 47.5,
+        longitude: 13.25,
+        visibility: "PUBLIC",
+      },
+    });
+    const conditionsAirfieldId = conditionsField.id;
+    if (!Number.isInteger(conditionsAirfieldId) || conditionsAirfieldId <= 0) {
+      throw new Error("The airfield conditions fixture airfield was not created.");
+    }
+    const timezone = "Europe/Vienna";
+    const forecastStart = Date.parse("2035-06-16T12:00:00Z");
+    const forecast = Array.from({ length: 12 }, (_, index) => ({
+      forecastAt: new Date(forecastStart + index * 3_600_000).toISOString(),
+      temperatureCelsius: 10 + index,
+      windSpeedKmh: 18.5,
+      windGustKmh: 27.5,
+      windDirectionDegrees: 217,
+      weatherCategory: "CLOUDY",
+      precipitationMm: 0.5,
+    }));
+    const availableConditions = {
+      available: true,
+      timezone,
+      stationName: "Conditions Station",
+      observedAt: "2035-06-16T11:20:00Z",
+      temperatureCelsius: 12.3,
+      windSpeedKmh: 4.1,
+      windGustKmh: 9.0,
+      windDirectionDegrees: 0,
+      airPressureHpa: 1013.3,
+      humidityPercent: 55.6,
+      sunDurationSeconds: 124,
+      weatherCategory: "CLOUDY",
+      weatherCategoryStationName: "Conditions SYNOP",
+      weatherCategoryObservedAt: "2035-06-16T11:00:00Z",
+      forecast,
+    };
+    const unavailableConditions = {
+      available: false,
+      timezone: "UTC",
+      stationName: null,
+      observedAt: null,
+      temperatureCelsius: null,
+      windSpeedKmh: null,
+      windGustKmh: null,
+      windDirectionDegrees: null,
+      airPressureHpa: null,
+      humidityPercent: null,
+      sunDurationSeconds: null,
+      weatherCategory: null,
+      weatherCategoryStationName: null,
+      weatherCategoryObservedAt: null,
+      forecast: [],
+    };
+    const failureMessage = "Conditions provider failed";
+    let mode = "available";
+    let fulfillError = null;
+    const conditionsRequests = [];
+    const geosphereRequests = [];
+    const pending = new Set();
+    const removeGeosphereListener = cdp.on(
+      "Network.requestWillBeSent",
+      ({ request }) => {
+        try {
+          const host = new URL(request.url).hostname;
+          if (host === "dataset.api.hub.geosphere.at" || host.endsWith(".geosphere.at")) {
+            geosphereRequests.push(request.url);
+          }
+        } catch {
+          // Non-URL requests are not GeoSphere requests.
+        }
+      },
+    );
+    const listener = (event) => {
+      const task = (async () => {
+        try {
+          const url = new URL(event.request.url);
+          if (url.pathname !== "/api/weather/airfield-conditions") {
+            await cdp.send("Fetch.continueRequest", { requestId: event.requestId });
+            return;
+          }
+          conditionsRequests.push({
+            method: event.request.method,
+            pathname: url.pathname,
+            query: Object.fromEntries(url.searchParams.entries()),
+          });
+          if (mode === "error") {
+            await cdp.send("Fetch.fulfillRequest", {
+              requestId: event.requestId,
+              responseCode: 500,
+              responseHeaders: [{ name: "Content-Type", value: "application/json" }],
+              body: Buffer.from(
+                JSON.stringify({
+                  timestamp: "2035-06-16T12:00:00Z",
+                  status: 500,
+                  error: "Internal Server Error",
+                  message: failureMessage,
+                  fieldErrors: {},
+                }),
+                "utf8",
+              ).toString("base64"),
+            });
+            return;
+          }
+          await cdp.send("Fetch.fulfillRequest", {
+            requestId: event.requestId,
+            responseCode: 200,
+            responseHeaders: [{ name: "Content-Type", value: "application/json" }],
+            body: Buffer.from(
+              JSON.stringify(mode === "available" ? availableConditions : unavailableConditions),
+              "utf8",
+            ).toString("base64"),
+          });
+        } catch (error) {
+          fulfillError = error instanceof Error ? error : new Error(String(error));
+          try {
+            await cdp.send("Fetch.failRequest", {
+              requestId: event.requestId,
+              errorReason: "Failed",
+            });
+          } catch {
+            // The synthetic request is already aborted.
+          }
+        }
+      })();
+      pending.add(task);
+      task.finally(() => pending.delete(task));
+    };
+    const removeListener = cdp.on("Fetch.requestPaused", listener);
+    await cdp.send("Fetch.enable", {
+      patterns: [
+        {
+          urlPattern: `${FRONTEND_URL}/api/weather/airfield-conditions*`,
+          requestStage: "Request",
+        },
+      ],
+    });
+    const conditionsFormat = (iso) =>
+      new Intl.DateTimeFormat("en", {
+        dateStyle: "medium",
+        timeStyle: "short",
+        timeZone: timezone,
+      }).format(new Date(iso));
+    const scrollConditionsIntoView = async () => {
+      await browserEvaluate(
+        cdp,
+        `(() => {
+          const section = document.querySelector("section.airfield-conditions");
+          if (!section) return false;
+          section.scrollIntoView({ block: "start" });
+          window.scrollBy(0, -80);
+          return true;
+        })()`,
+      );
+      await browserEvaluate(
+        cdp,
+        "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+      );
+      await delay(120, signal);
+    };
+    try {
+      await visit(cdp, `${FRONTEND_URL}/airfields/${conditionsAirfieldId}`, signal);
+      await waitHeading(conditionsFieldName);
+      await waitForBrowser(
+        cdp,
+        `document.querySelector("#airfield-conditions-title")?.textContent?.trim() === "Airfield conditions"
+        && document.querySelectorAll(".airfield-forecast-table tbody tr").length === 12`,
+        signal,
+        "The airfield conditions section did not render the available fixture.",
+      );
+      const rendered = await browserEvaluate(
+        cdp,
+        `(() => {
+          const section = document.querySelector("section.airfield-conditions");
+          if (!section) return null;
+          const table = section.querySelector("table.data-table.airfield-forecast-table");
+          return {
+            eyebrow: section.querySelector(".section-band span")?.textContent?.trim() ?? null,
+            title: section.querySelector("#airfield-conditions-title")?.textContent?.trim() ?? null,
+            currentTitle: section.querySelector("#airfield-conditions-current-title")?.textContent?.trim() ?? null,
+            forecastTitle: section.querySelector("#airfield-conditions-forecast-title")?.textContent?.trim() ?? null,
+            cells: [...section.querySelectorAll(".detail-grid .detail-cell")].map((cell) => ({
+              label: cell.querySelector("span")?.textContent?.trim() ?? "",
+              value: cell.querySelector("strong")?.textContent?.trim() ?? "",
+            })),
+            hints: [...section.querySelectorAll(".field-hint")].map((hint) => hint.textContent?.trim() ?? ""),
+            headers: table
+              ? [...table.querySelectorAll("thead th[scope='col']")].map((th) => th.textContent?.trim() ?? "")
+              : [],
+            rows: table
+              ? [...table.querySelectorAll("tbody tr")].map((row) => ({
+                  time: row.querySelector("th[scope='row']")?.textContent?.trim() ?? "",
+                  cells: [...row.querySelectorAll("td")].map((cell) => cell.textContent?.trim() ?? ""),
+                }))
+              : [],
+            hasTableScroll: Boolean(section.querySelector(".table-scroll table.airfield-forecast-table")),
+          };
+        })()`,
+      );
+      if (!rendered) {
+        throw new Error("The airfield conditions section was missing from the airfield detail page.");
+      }
+      const expectedCells = [
+        ["Temperature", "12.3 °C"],
+        ["Wind speed", "4.1 km/h"],
+        ["Wind gust", "9 km/h"],
+        ["Wind direction", "0°"],
+        ["Air pressure", "1013.3 hPa"],
+        ["Humidity", "55.6 %"],
+        ["Sun duration", "124 s"],
+        ["Weather category", "Cloudy"],
+      ];
+      const expectedHeaders = [
+        "TIME",
+        "TEMPERATURE",
+        "WIND SPEED",
+        "WIND GUST",
+        "WIND DIRECTION",
+        "WEATHER",
+        "PRECIPITATION",
+      ];
+      const expectedRows = forecast.map((entry) => ({
+        time: conditionsFormat(entry.forecastAt),
+        cells: [
+          `${entry.temperatureCelsius} °C`,
+          `${entry.windSpeedKmh} km/h`,
+          `${entry.windGustKmh} km/h`,
+          `${entry.windDirectionDegrees}°`,
+          "Cloudy",
+          `${entry.precipitationMm} mm`,
+        ],
+      }));
+      if (
+        rendered.eyebrow !== "LIVE WEATHER AND FORECAST"
+        || rendered.title !== "Airfield conditions"
+        || rendered.currentTitle !== "Current conditions"
+        || rendered.forecastTitle !== "12-hour forecast"
+      ) {
+        throw new Error(`The airfield conditions headings were unexpected: ${JSON.stringify(rendered)}.`);
+      }
+      if (JSON.stringify(rendered.cells) !== JSON.stringify(expectedCells.map(([label, value]) => ({ label, value })))) {
+        throw new Error(`The current-condition labels or values were unexpected: ${JSON.stringify(rendered.cells)}.`);
+      }
+      const expectedStationHint = `Measurements from Conditions Station at ${conditionsFormat(availableConditions.observedAt)}.`;
+      const expectedCategoryHint =
+        `Weather category from Conditions SYNOP at ${conditionsFormat(availableConditions.weatherCategoryObservedAt)}.`;
+      if (!rendered.hints.includes(expectedStationHint) || !rendered.hints.includes(expectedCategoryHint)) {
+        throw new Error(`The provenance lines were unexpected: ${JSON.stringify(rendered.hints)}.`);
+      }
+      if (JSON.stringify(rendered.headers) !== JSON.stringify(expectedHeaders)) {
+        throw new Error(`The forecast table headers were unexpected: ${JSON.stringify(rendered.headers)}.`);
+      }
+      if (JSON.stringify(rendered.rows) !== JSON.stringify(expectedRows)) {
+        throw new Error(`The forecast table rows were unexpected: ${JSON.stringify(rendered.rows)}.`);
+      }
+      if (!rendered.hasTableScroll) {
+        throw new Error("The forecast table was not contained in the shared scroll wrapper.");
+      }
+      if (
+        conditionsRequests.length !== 1
+        || conditionsRequests[0].method !== "GET"
+        || conditionsRequests[0].pathname !== "/api/weather/airfield-conditions"
+        || conditionsRequests[0].query.airfieldId !== String(conditionsAirfieldId)
+      ) {
+        throw new Error(
+          `The airfield conditions requests after mount were unexpected: ${JSON.stringify(conditionsRequests)}.`,
+        );
+      }
+      await waitForNoNewApiRequests(
+        browser,
+        browser.apiEventSequence,
+        signal,
+        "The airfield conditions detail page did not settle.",
+      );
+      await delay(1200, signal);
+      if (
+        conditionsRequests.length !== 1
+        || conditionsRequests.some((request) => request.method !== "GET")
+      ) {
+        throw new Error(
+          `The airfield conditions section sent a periodic or extra request: ${JSON.stringify(conditionsRequests)}.`,
+        );
+      }
+      if (geosphereRequests.length !== 0) {
+        throw new Error(
+          `The browser called the GeoSphere host directly: ${JSON.stringify(geosphereRequests)}.`,
+        );
+      }
+      await scrollConditionsIntoView();
+      const desktopShot = await captureTicketEvidence(cdp, evidenceDir, "airfield-conditions");
+      if (!desktopShot || desktopShot.filename !== "airfield-conditions-1280x900.png") {
+        throw new Error(`The 1280x900 airfield conditions screenshot was not captured: ${JSON.stringify(desktopShot)}.`);
+      }
+
+      await setBrowserViewport(cdp, 390, 844, signal);
+      await waitForBrowser(
+        cdp,
+        `innerWidth === 390 && document.querySelectorAll(".airfield-forecast-table tbody tr").length === 12`,
+        signal,
+        "The narrow airfield detail did not retain the conditions section.",
+      );
+      await scrollConditionsIntoView();
+      const narrowLayout = await browserEvaluate(
+        cdp,
+        `(() => ({
+          width: innerWidth,
+          documentElementWidth: document.documentElement.scrollWidth,
+          bodyWidth: document.body.scrollWidth,
+          cells: [...document.querySelectorAll(".airfield-conditions .detail-grid .detail-cell")].length,
+          rows: document.querySelectorAll(".airfield-forecast-table tbody tr").length,
+        }))()`,
+      );
+      if (
+        narrowLayout.width !== 390
+        || narrowLayout.documentElementWidth > narrowLayout.width + 1
+        || narrowLayout.bodyWidth > narrowLayout.width + 1
+        || narrowLayout.cells !== 8
+        || narrowLayout.rows !== 12
+      ) {
+        throw new Error(`The narrow airfield conditions section overflowed or lost content: ${JSON.stringify(narrowLayout)}.`);
+      }
+      const narrowShot = await captureTicketEvidence(cdp, evidenceDir, "airfield-conditions");
+      if (!narrowShot || narrowShot.filename !== "airfield-conditions-390x844.png") {
+        throw new Error(`The 390x844 airfield conditions screenshot was not captured: ${JSON.stringify(narrowShot)}.`);
+      }
+      await setBrowserViewport(cdp, 1280, 900, signal);
+
+      mode = "unavailable";
+      await visit(cdp, `${FRONTEND_URL}/airfields/${conditionsAirfieldId}`, signal);
+      await waitHeading(conditionsFieldName);
+      await waitForBrowser(
+        cdp,
+        `document.querySelector("section.airfield-conditions")?.innerText.includes("Current conditions unavailable.")`,
+        signal,
+        "The unavailable airfield conditions fixture did not render.",
+      );
+      const unavailableState = await browserEvaluate(
+        cdp,
+        `(() => {
+          const section = document.querySelector("section.airfield-conditions");
+          return {
+            hints: [...section.querySelectorAll(".field-hint")].map((hint) => hint.textContent?.trim() ?? ""),
+            tables: section.querySelectorAll("table").length,
+            rows: section.querySelectorAll("tbody tr").length,
+          };
+        })()`,
+      );
+      if (
+        !unavailableState.hints.includes("Current conditions unavailable.")
+        || !unavailableState.hints.includes("Forecast unavailable.")
+        || unavailableState.tables !== 0
+        || unavailableState.rows !== 0
+        || conditionsRequests.length !== 2
+      ) {
+        throw new Error(
+          `The unavailable airfield conditions state was unexpected: ${JSON.stringify({ unavailableState, conditionsRequests })}.`,
+        );
+      }
+
+      mode = "error";
+      await visit(cdp, `${FRONTEND_URL}/airfields/${conditionsAirfieldId}`, signal);
+      await waitHeading(conditionsFieldName);
+      await waitForBrowser(
+        cdp,
+        `document.querySelector("section.airfield-conditions .state-error[role='alert']")?.innerText.includes(${JSON.stringify(failureMessage)})
+        && document.querySelector("section.airfield-conditions .state-error button")?.innerText.trim() === "Retry conditions"`,
+        signal,
+        "The failed airfield conditions request did not render the alert and Retry conditions.",
+      );
+      if (conditionsRequests.length !== 3) {
+        throw new Error(
+          `The failed airfield conditions request count was unexpected: ${JSON.stringify(conditionsRequests)}.`,
+        );
+      }
+      const expectedFailedIssue = "500 /api/weather/airfield-conditions";
+      const failedIssueIndex = issues.indexOf(expectedFailedIssue);
+      if (failedIssueIndex < 0) {
+        throw new Error(
+          "The expected failed airfield conditions HTTP 500 was not recorded as a browser request issue.",
+        );
+      }
+      issues.splice(failedIssueIndex, 1);
+      mode = "available";
+      await clickText(cdp, "Retry conditions", {
+        selector: "section.airfield-conditions .state-error button",
+        exact: true,
+      });
+      await waitForBrowser(
+        cdp,
+        `document.querySelectorAll(".airfield-forecast-table tbody tr").length === 12
+        && !document.querySelector("section.airfield-conditions .state-error")
+        && document.querySelector("section.airfield-conditions .detail-grid .detail-cell strong")?.textContent?.trim() === "12.3 °C"`,
+        signal,
+        "Retry conditions did not render the available fixture after exactly one additional request.",
+      );
+      if (conditionsRequests.length !== 4) {
+        throw new Error(
+          `Retry conditions did not send exactly one additional request: ${JSON.stringify(conditionsRequests)}.`,
+        );
+      }
+      if (geosphereRequests.length !== 0) {
+        throw new Error(
+          `The browser called the GeoSphere host directly: ${JSON.stringify(geosphereRequests)}.`,
+        );
+      }
+    } finally {
+      removeListener();
+      removeGeosphereListener();
+      await cdp.send("Fetch.disable").catch(() => {});
+      await Promise.all(pending);
+      if (fulfillError) throw fulfillError;
+    }
+  });
 
   await scenario("ADMIN", "flight-weather-backfill-admin", async () => {
     await signIn(cdp, FRONTEND_URL, setup.admin, signal);

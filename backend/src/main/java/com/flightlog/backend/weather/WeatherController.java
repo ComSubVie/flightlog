@@ -24,6 +24,17 @@ public class WeatherController {
             + "stations, missing usable parameters, or malformed provider responses leave the affected values "
             + "null; when no numeric value or category is available, `available` is false and every other "
             + "property null. The user may overwrite every suggested value before saving.";
+    private static final String AIRFIELD_CONDITIONS_DESCRIPTION = "Returns current airfield conditions and a "
+            + "12-hour hourly forecast for a read-only airfield. The backend selects the nearest active GeoSphere "
+            + "Austria klima-v2-10min station within 50 km of the airfield coordinates and reads the latest "
+            + "available 10-minute observation at or before the current time for the numeric measurements, "
+            + "selects the nearest active GeoSphere Austria SYNOP station within 50 km of the airfield "
+            + "coordinates and reads the latest available hourly observation at or before the current time to "
+            + "derive a weather category, and reads the hourly point forecast for the nearest `nwp-v2-1h-1km` grid "
+            + "point for the next 12 hours. `ADMIN`, `PILOT`, and `VIEWER` callers may read it when they can read "
+            + "the airfield. Provider failures, missing stations, missing usable parameters, or malformed provider "
+            + "responses leave the affected values null or the forecast array empty and never change the status. "
+            + "The endpoint reads no request body and writes no row, audit entry, or token.";
     private static final String AIRFIELD_ID_DESCRIPTION = "Readable airfield identifier as a positive 64-bit "
             + "integer. Missing, non-numeric, or non-positive text returns 400; an unknown airfield or an airfield "
             + "the caller cannot read returns 404.";
@@ -50,5 +61,17 @@ public class WeatherController {
                     schema = @Schema(type = "string", format = "date-time"))
             @RequestParam String takeoffAt) {
         return weatherService.suggestion(airfieldId, takeoffAt);
+    }
+
+    @GetMapping("/airfield-conditions")
+    @Operation(tags = {"Weather"}, operationId = "getAirfieldConditions",
+            summary = "Show current airfield conditions and a 12-hour forecast",
+            description = AIRFIELD_CONDITIONS_DESCRIPTION)
+    @SuccessfulResponse(errors = {404})
+    public AirfieldConditionsResponse airfieldConditions(
+            @Parameter(description = AIRFIELD_ID_DESCRIPTION, required = true,
+                    schema = @Schema(type = "integer", format = "int64", minimum = "1"))
+            @RequestParam String airfieldId) {
+        return weatherService.airfieldConditions(airfieldId);
     }
 }
