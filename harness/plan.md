@@ -192,8 +192,8 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Feature-T61](tickets/done/Feature-T61.md) | done | Use klima-v2-10min weather data and add pressure, humidity, and sun duration | 2026-12-30 | 76341694 |
 | [Feature-T62](tickets/done/Feature-T62.md) | done | Fill missing flight weather values from GeoSphere Austria | 2026-12-30 | 46560011 |
 | [Feature-T63](tickets/done/Feature-T63.md) | done | Add a SYNOP weather category to flight suggestions | 2026-12-31 | 123599906 |
-| [Feature-T64](tickets/done/Feature-T64.md) | done | Show airfield usage metrics in the airfield register | 2027-01-02 |  |
-| [Feature-T65](tickets/done/Feature-T65.md) | done | Show airfield current conditions and a 12-hour forecast | 2027-01-02 |  |
+| [Feature-T64](tickets/done/Feature-T64.md) | done | Show airfield usage metrics in the airfield register | 2027-01-02 | 103737623 |
+| [Feature-T65](tickets/done/Feature-T65.md) | done | Show airfield current conditions and a 12-hour forecast | 2027-01-02 | 90974742 |
 | [Feature-T66](tickets/Feature-T66.md) | to-do | Track storage charges and remind about full batteries |  |  |
 | [Feature-T67](tickets/Feature-T67.md) | to-do | Suggest battery retirement from health score and cycle count |  |  |
 | [Feature-T68](tickets/Feature-T68.md) | to-do | Record charger and charge-duration metadata with per-user chargers |  |  |
@@ -292,7 +292,7 @@ Check definitions under `harness/checks/` own their scope and criteria. The ledg
 | ------------- | ---------------- | ---------- |
 | Bugs          | 19               | 317998162  |
 | Development   | 29               | 433698811  |
-| Features      | 36               | 2741696690 |
+| Features      | 38               | 2936409055 |
 | Optimizations | 3                | 52345683   |
 | Agents        | 32               | 499314764  |
-| Total         | 119              | 4045054110 |
+| Total         | 121              | 4239766475 |
