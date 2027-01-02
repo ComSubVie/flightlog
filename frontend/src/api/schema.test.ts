@@ -3085,6 +3085,290 @@ describe('generated response contract types', () => {
   })
 
 
+  it('validates the airfield conditions response schemas and tracked declarations', () => {
+    type ConditionsResponse = Schemas['AirfieldConditionsResponse']
+    type ForecastEntry = Schemas['AirfieldForecastEntryResponse']
+    type ConditionsQuery = NonNullable<
+      paths['/api/weather/airfield-conditions']['get']['parameters']['query']
+    >
+    expectTypeOf<ConditionsResponse['available']>().toEqualTypeOf<boolean>()
+    expectTypeOf<ConditionsResponse['timezone']>().toEqualTypeOf<string>()
+    expectTypeOf<ConditionsResponse['stationName']>().toEqualTypeOf<string | null>()
+    expectTypeOf<ConditionsResponse['observedAt']>().toEqualTypeOf<string | null>()
+    expectTypeOf<ConditionsResponse['temperatureCelsius']>().toEqualTypeOf<number | null>()
+    expectTypeOf<ConditionsResponse['windSpeedKmh']>().toEqualTypeOf<number | null>()
+    expectTypeOf<ConditionsResponse['windGustKmh']>().toEqualTypeOf<number | null>()
+    expectTypeOf<ConditionsResponse['windDirectionDegrees']>().toEqualTypeOf<number | null>()
+    expectTypeOf<ConditionsResponse['airPressureHpa']>().toEqualTypeOf<number | null>()
+    expectTypeOf<ConditionsResponse['humidityPercent']>().toEqualTypeOf<number | null>()
+    expectTypeOf<ConditionsResponse['sunDurationSeconds']>().toEqualTypeOf<number | null>()
+    expectTypeOf<ConditionsResponse['weatherCategory']>()
+      .toEqualTypeOf<'SUNNY' | 'CLOUDY' | 'VERY_CLOUDY' | 'FOG' | null>()
+    expectTypeOf<ConditionsResponse['weatherCategoryStationName']>().toEqualTypeOf<string | null>()
+    expectTypeOf<ConditionsResponse['weatherCategoryObservedAt']>().toEqualTypeOf<string | null>()
+    expectTypeOf<ConditionsResponse['forecast']>().toEqualTypeOf<ForecastEntry[]>()
+    expectTypeOf<OptionalKeys<ConditionsResponse>>().toEqualTypeOf<never>()
+    expectTypeOf<ForecastEntry['forecastAt']>().toEqualTypeOf<string>()
+    expectTypeOf<ForecastEntry['temperatureCelsius']>().toEqualTypeOf<number | null>()
+    expectTypeOf<ForecastEntry['windSpeedKmh']>().toEqualTypeOf<number | null>()
+    expectTypeOf<ForecastEntry['windGustKmh']>().toEqualTypeOf<number | null>()
+    expectTypeOf<ForecastEntry['windDirectionDegrees']>().toEqualTypeOf<number | null>()
+    expectTypeOf<ForecastEntry['weatherCategory']>()
+      .toEqualTypeOf<'SUNNY' | 'CLOUDY' | 'VERY_CLOUDY' | 'FOG' | null>()
+    expectTypeOf<ForecastEntry['precipitationMm']>().toEqualTypeOf<number | null>()
+    expectTypeOf<OptionalKeys<ForecastEntry>>().toEqualTypeOf<never>()
+    expectTypeOf<ConditionsQuery>().toEqualTypeOf<{ airfieldId: number }>()
+    expectTypeOf<keyof paths['/api/weather/airfield-conditions']['get']['responses']>()
+      .toEqualTypeOf<200 | 400 | 401 | 404>()
+
+    const conditionProperties = [
+      'available', 'timezone', 'stationName', 'observedAt', 'temperatureCelsius', 'windSpeedKmh',
+      'windGustKmh', 'windDirectionDegrees', 'airPressureHpa', 'humidityPercent', 'sunDurationSeconds',
+      'weatherCategory', 'weatherCategoryStationName', 'weatherCategoryObservedAt', 'forecast',
+    ]
+    const conditionDescriptions: Record<string, string> = {
+      available:
+        'True when at least one current-condition measurement or the current weather category is available; false when every other current-condition property is null, while timezone and forecast stay unchanged.',
+      timezone:
+        'Preferred IANA timezone identifier of the caller used to display observation and forecast times, or UTC when no preference is stored.',
+      stationName:
+        'Name of the selected active klima-v2-10min station for the current numeric measurements, or null when no current numeric measurement is available.',
+      observedAt:
+        'Observation timestamp of the selected klima-v2-10min measurement, or null when no current numeric measurement is available.',
+      temperatureCelsius:
+        'Current temperature in degrees Celsius rounded half up to one decimal place, or null when the latest observation has no usable value.',
+      windSpeedKmh:
+        'Current wind speed in km/h converted from m/s and rounded half up to one decimal place, or null when the latest observation has no usable value.',
+      windGustKmh:
+        'Current wind gust in km/h converted from m/s and rounded half up to one decimal place, or null when the latest observation has no usable value.',
+      windDirectionDegrees:
+        'Current wind direction in whole degrees from 0 through 359 rounded half up, or null when the latest observation has no usable value.',
+      airPressureHpa:
+        'Current air pressure in hPa rounded half up to one decimal place, or null when the latest observation has no usable value.',
+      humidityPercent:
+        'Current relative humidity in percent rounded half up to one decimal place, or null when the latest observation has no usable value.',
+      sunDurationSeconds:
+        'Current sunshine duration in whole seconds rounded half up, or null when the latest observation has no usable value.',
+      weatherCategory:
+        'Current weather category from the nearest active SYNOP station: FOG when ww is 40 through 49, or when ww is missing and decoded VV visibility is below 1000 metres; otherwise SUNNY for 0 through 2 cloud eighths, CLOUDY for 3 through 6, and VERY_CLOUDY for 7 through 8; null when no category is available.',
+      weatherCategoryStationName:
+        'Name of the selected active SYNOP station that supplied weatherCategory, or null when weatherCategory is null.',
+      weatherCategoryObservedAt:
+        'SYNOP observation timestamp that supplied weatherCategory, or null when weatherCategory is null.',
+      forecast:
+        'Hourly point forecast for the nearest nwp-v2-1h-1km grid point for the next 12 hours in ascending time order; at most 12 entries, and an empty array when no usable forecast entry is available.',
+    }
+    const conditionsSchema = openApi.components.schemas.AirfieldConditionsResponse
+    expect(Object.keys(conditionsSchema.properties ?? {})).toEqual(conditionProperties)
+    expect([...(conditionsSchema.required ?? [])].sort()).toEqual([...conditionProperties].sort())
+    for (const field of conditionProperties) {
+      expect(conditionsSchema.properties?.[field], field)
+        .toMatchObject({ description: conditionDescriptions[field] })
+    }
+    expect(conditionsSchema.properties?.available).toEqual({
+      type: 'boolean', description: conditionDescriptions.available,
+    })
+    expect(conditionsSchema.properties?.timezone).toEqual({
+      type: 'string', description: conditionDescriptions.timezone,
+    })
+    expect(conditionsSchema.properties?.stationName).toEqual({
+      type: ['string', 'null'], description: conditionDescriptions.stationName,
+    })
+    expect(conditionsSchema.properties?.observedAt).toEqual({
+      type: ['string', 'null'], format: 'date-time', description: conditionDescriptions.observedAt,
+    })
+    expect(conditionsSchema.properties?.temperatureCelsius).toEqual({
+      type: ['number', 'null'], description: conditionDescriptions.temperatureCelsius,
+    })
+    expect(conditionsSchema.properties?.windSpeedKmh).toEqual({
+      type: ['number', 'null'], description: conditionDescriptions.windSpeedKmh,
+    })
+    expect(conditionsSchema.properties?.windGustKmh).toEqual({
+      type: ['number', 'null'], description: conditionDescriptions.windGustKmh,
+    })
+    expect(conditionsSchema.properties?.windDirectionDegrees).toEqual({
+      type: ['integer', 'null'], format: 'int32', description: conditionDescriptions.windDirectionDegrees,
+    })
+    expect(conditionsSchema.properties?.airPressureHpa).toEqual({
+      type: ['number', 'null'], description: conditionDescriptions.airPressureHpa,
+    })
+    expect(conditionsSchema.properties?.humidityPercent).toEqual({
+      type: ['number', 'null'], description: conditionDescriptions.humidityPercent,
+    })
+    expect(conditionsSchema.properties?.sunDurationSeconds).toEqual({
+      type: ['integer', 'null'], format: 'int32', description: conditionDescriptions.sunDurationSeconds,
+    })
+    expect(conditionsSchema.properties?.weatherCategory).toEqual({
+      type: ['string', 'null'], enum: ['SUNNY', 'CLOUDY', 'VERY_CLOUDY', 'FOG', null],
+      description: conditionDescriptions.weatherCategory,
+    })
+    expect(conditionsSchema.properties?.weatherCategoryStationName).toEqual({
+      type: ['string', 'null'], description: conditionDescriptions.weatherCategoryStationName,
+    })
+    expect(conditionsSchema.properties?.weatherCategoryObservedAt).toEqual({
+      type: ['string', 'null'], format: 'date-time', description: conditionDescriptions.weatherCategoryObservedAt,
+    })
+    expect(conditionsSchema.properties?.forecast).toEqual({
+      type: 'array',
+      description: conditionDescriptions.forecast,
+      items: { $ref: '#/components/schemas/AirfieldForecastEntryResponse' },
+    })
+
+    const entryProperties = ['forecastAt', 'temperatureCelsius', 'windSpeedKmh', 'windGustKmh',
+      'windDirectionDegrees', 'weatherCategory', 'precipitationMm']
+    const entryDescriptions: Record<string, string> = {
+      forecastAt: 'Forecast hour timestamp returned by the provider in ISO-8601 date-time text.',
+      temperatureCelsius:
+        'Forecast temperature in degrees Celsius rounded half up to one decimal place, or null when the provider has no usable value.',
+      windSpeedKmh:
+        'Forecast wind speed in km/h derived from the 10u and 10v components and rounded half up to one decimal place, or null when either component has no usable value.',
+      windGustKmh:
+        'Forecast wind gust in km/h converted from m/s and rounded half up to one decimal place, or null when the provider has no usable value.',
+      windDirectionDegrees:
+        'Forecast wind direction in whole degrees from 0 through 359 rounded half up, derived from the 10u and 10v components, or null when either component has no usable value or both are zero.',
+      weatherCategory:
+        'Forecast weather category derived from the provider total cloud cover tcc in percent mapped to cloud eighths: SUNNY for 0 through 2, CLOUDY for 3 through 6, and VERY_CLOUDY for 7 through 8; null when tcc is missing or outside 0 through 100. FOG is not derived because the forecast dataset has no visibility or present-weather signal.',
+      precipitationMm:
+        'Forecast precipitation in millimetres for the hour rounded half up to one decimal place, or null when the provider has no usable value.',
+    }
+    const entrySchema = openApi.components.schemas.AirfieldForecastEntryResponse
+    expect(Object.keys(entrySchema.properties ?? {})).toEqual(entryProperties)
+    expect([...(entrySchema.required ?? [])].sort()).toEqual([...entryProperties].sort())
+    expect(entrySchema.properties?.forecastAt).toEqual({
+      type: 'string', format: 'date-time', description: entryDescriptions.forecastAt,
+    })
+    expect(entrySchema.properties?.temperatureCelsius).toEqual({
+      type: ['number', 'null'], description: entryDescriptions.temperatureCelsius,
+    })
+    expect(entrySchema.properties?.windSpeedKmh).toEqual({
+      type: ['number', 'null'], description: entryDescriptions.windSpeedKmh,
+    })
+    expect(entrySchema.properties?.windGustKmh).toEqual({
+      type: ['number', 'null'], description: entryDescriptions.windGustKmh,
+    })
+    expect(entrySchema.properties?.windDirectionDegrees).toEqual({
+      type: ['integer', 'null'], format: 'int32', description: entryDescriptions.windDirectionDegrees,
+    })
+    expect(entrySchema.properties?.weatherCategory).toEqual({
+      type: ['string', 'null'], enum: ['SUNNY', 'CLOUDY', 'VERY_CLOUDY', 'FOG', null],
+      description: entryDescriptions.weatherCategory,
+    })
+    expect(entrySchema.properties?.precipitationMm).toEqual({
+      type: ['number', 'null'], description: entryDescriptions.precipitationMm,
+    })
+
+    const validateConditions = validateComponent('AirfieldConditionsResponse')
+    const entry = {
+      forecastAt: '2026-01-02T11:00:00Z', temperatureCelsius: 11.1, windSpeedKmh: 18.0,
+      windGustKmh: 27.0, windDirectionDegrees: 217, weatherCategory: 'VERY_CLOUDY', precipitationMm: 0.5,
+    }
+    const valid = {
+      available: true, timezone: 'Europe/Vienna', stationName: 'Station One',
+      observedAt: '2026-01-02T10:20:00Z', temperatureCelsius: 12.3, windSpeedKmh: 4.1,
+      windGustKmh: 9.0, windDirectionDegrees: 0, airPressureHpa: 1013.3, humidityPercent: 55.6,
+      sunDurationSeconds: 124, weatherCategory: 'CLOUDY', weatherCategoryStationName: 'Synop Station',
+      weatherCategoryObservedAt: '2026-01-02T10:00:00Z', forecast: [entry],
+    }
+    expect(validateConditions(valid), 'complete conditions').toBe(true)
+    expect(validateConditions({
+      available: false, timezone: 'UTC', stationName: null, observedAt: null, temperatureCelsius: null,
+      windSpeedKmh: null, windGustKmh: null, windDirectionDegrees: null, airPressureHpa: null,
+      humidityPercent: null, sunDurationSeconds: null, weatherCategory: null,
+      weatherCategoryStationName: null, weatherCategoryObservedAt: null, forecast: [],
+    }), 'unavailable conditions with empty forecast').toBe(true)
+    const missingTimezone = { ...valid } as Record<string, unknown>
+    delete missingTimezone.timezone
+    for (const [label, candidate] of [
+      ['missing timezone', missingTimezone],
+      ['null available', { ...valid, available: null }],
+      ['null timezone', { ...valid, timezone: null }],
+      ['invalid observedAt', { ...valid, observedAt: 'not-a-date' }],
+      ['invalid category observedAt', { ...valid, weatherCategoryObservedAt: 'not-a-date' }],
+      ['string temperature', { ...valid, temperatureCelsius: '12.3' }],
+      ['fractional wind direction', { ...valid, windDirectionDegrees: 1.5 }],
+      ['unknown weather category', { ...valid, weatherCategory: 'RAIN' }],
+      ['non-array forecast', { ...valid, forecast: null }],
+      ['invalid forecast entry', { ...valid, forecast: [{ ...entry, precipitationMm: '0.5' }] }],
+      ['invalid forecast entry category', { ...valid, forecast: [{ ...entry, weatherCategory: 'RAIN' }] }],
+    ] as Array<[string, unknown]>) {
+      expect(validateConditions(candidate), label).toBe(false)
+    }
+
+    const validateEntry = validateComponent('AirfieldForecastEntryResponse')
+    expect(validateEntry(entry), 'complete forecast entry').toBe(true)
+    expect(validateEntry({
+      forecastAt: '2026-01-02T11:00:00Z', temperatureCelsius: null, windSpeedKmh: null,
+      windGustKmh: null, windDirectionDegrees: null, weatherCategory: null, precipitationMm: null,
+    }), 'explicit null forecast entry').toBe(true)
+    const missingForecastAt = { ...entry } as Record<string, unknown>
+    delete missingForecastAt.forecastAt
+    for (const [label, candidate] of [
+      ['missing forecastAt', missingForecastAt],
+      ['null forecastAt', { ...entry, forecastAt: null }],
+      ['invalid forecastAt', { ...entry, forecastAt: 'not-a-date' }],
+      ['unknown category', { ...entry, weatherCategory: 'RAIN' }],
+      ['string precipitation', { ...entry, precipitationMm: '0.5' }],
+    ] as Array<[string, unknown]>) {
+      expect(validateEntry(candidate), label).toBe(false)
+    }
+
+    const operation = openApi.paths['/api/weather/airfield-conditions'].get
+    expect(operation?.operationId).toBe('getAirfieldConditions')
+    expect(operation?.summary).toBe('Show current airfield conditions and a 12-hour forecast')
+    expect(operation?.description).toBe(
+      'Returns current airfield conditions and a 12-hour hourly forecast for a read-only airfield. The backend '
+      + 'selects the nearest active GeoSphere Austria klima-v2-10min station within 50 km of the airfield '
+      + 'coordinates and reads the latest available 10-minute observation at or before the current time for the '
+      + 'numeric measurements, selects the nearest active GeoSphere Austria SYNOP station within 50 km of the '
+      + 'airfield coordinates and reads the latest available hourly observation at or before the current time to '
+      + 'derive a weather category, and reads the hourly point forecast for the nearest `nwp-v2-1h-1km` grid '
+      + 'point for the next 12 hours. `ADMIN`, `PILOT`, and `VIEWER` callers may read it when they can read the '
+      + 'airfield. Provider failures, missing stations, missing usable parameters, or malformed provider '
+      + 'responses leave the affected values null or the forecast array empty and never change the status. The '
+      + 'endpoint reads no request body and writes no row, audit entry, or token.')
+    expect(operation?.parameters.map((parameter) => parameter.name)).toEqual(['airfieldId'])
+    expect(operation?.parameters[0]?.in).toBe('query')
+    expect(operation?.parameters[0]?.required).toBe(true)
+    expect(operation?.parameters[0]?.description).toBe(
+      'Readable airfield identifier as a positive 64-bit integer. Missing, non-numeric, or non-positive text '
+      + 'returns 400; an unknown airfield or an airfield the caller cannot read returns 404.')
+    expect(operation?.parameters[0]?.schema).toEqual({
+      type: 'integer', format: 'int64', minimum: 1,
+    })
+    expect(operation?.requestBody).toBeUndefined()
+    expect(Object.keys(operation?.responses ?? {}).sort()).toEqual(['200', '400', '401', '404'])
+    expect(operation?.responses['200']?.content?.['application/json']?.schema)
+      .toEqual({ $ref: '#/components/schemas/AirfieldConditionsResponse' })
+    for (const status of ['400', '401', '404']) {
+      expect(operation?.responses[status]?.content?.['application/json']?.schema, status)
+        .toEqual({ $ref: '#/components/schemas/ApiErrorResponse' })
+    }
+    expect(operation?.responses['403']).toBeUndefined()
+    expect(operation?.responses['409']).toBeUndefined()
+
+    const tracked = readFileSync(path.resolve(process.cwd(), 'src/api/schema.d.ts'), 'utf8')
+    expect(tracked).toContain('AirfieldConditionsResponse: {')
+    expect(tracked).toContain('AirfieldForecastEntryResponse: {')
+    expect(tracked).toContain('"/api/weather/airfield-conditions"')
+    expect(tracked).toContain('get: operations["getAirfieldConditions"]')
+    const declaredTypes = readFileSync(path.resolve(process.cwd(), 'src/api/types.ts'), 'utf8')
+    expect(declaredTypes).toContain('export type AirfieldConditionsResponse')
+    expect(declaredTypes).toContain('export type AirfieldForecastEntryResponse')
+    const temporaryDirectory = mkdtempSync(path.join(os.tmpdir(), 'flightlog-conditions-schema-repeat-'))
+    try {
+      const output = path.join(temporaryDirectory, 'schema.d.ts')
+      execFileSync(process.execPath, [
+        'node_modules/openapi-typescript/bin/cli.js',
+        '../contracts/openapi.yaml',
+        '--default-non-nullable', 'false',
+        '-o', output,
+      ], { cwd: process.cwd(), stdio: 'pipe' })
+      expect(readFileSync(output, 'utf8')).toBe(tracked)
+    } finally {
+      rmSync(temporaryDirectory, { recursive: true, force: true })
+    }
+  })
+
   it('documents attachment operations, target types, pagination, and the generated response schema', () => {
     type AttachmentList = paths['/api/{entityType}/{entityId}/attachments']['get']
     type AttachmentUpload = paths['/api/{entityType}/{entityId}/attachments']['post']

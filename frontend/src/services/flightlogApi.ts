@@ -2,6 +2,7 @@ import { http } from '../api/client'
 import type { components } from '../api/schema'
 import type { operations } from '../api/schema'
 import type {
+  AirfieldConditionsResponse,
   AirfieldListSort,
   AirfieldRequest,
   AirfieldResponse,
@@ -327,6 +328,9 @@ export const flightlogApi = {
     suggestion: ({ airfieldId, takeoffAt }: WeatherSuggestionQuery) =>
       http.get<WeatherSuggestionResponse>(
         `/api/weather/suggestion${http.queryString({ airfieldId, takeoffAt })}`),
+    airfieldConditions: ({ airfieldId }: { airfieldId: number }) =>
+      http.get<AirfieldConditionsResponse>(
+        `/api/weather/airfield-conditions${http.queryString({ airfieldId })}`),
     backfillPreview: () =>
       http.get<FlightWeatherBackfillPreviewResponse>('/api/flights/weather-backfill/preview'),
     backfill: () =>

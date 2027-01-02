@@ -4,7 +4,7 @@ A fresh tool-managed `run-ticket.mjs check` recreates browser screenshots only w
 
 ## What Happened
 
-In FlightLog Bug-T19 run `Bug-T19-20261219-163001`, the Evaluator reran the complete check as check attempt 5 without `FLIGHTLOG_BROWSER_EVIDENCE_DIR`. `captureTicketEvidence` in `frontend/tools/browser-check.mjs` returns `null` when `evidenceDir` is unset (`frontend/tools/browser-check.mjs:11491`), and the `run` helper in `harness/scripts/run-ticket.mjs` spawns profile commands with the inherited environment. The six retained screenshots kept their timestamps from check attempt 4 while check attempt 5 ran the browser scenarios. The fresh check passed, but it did not regenerate the handoff-cited files. Evaluator pass 1 discovery in `harness/runs/Bug-T19-20261219-163001/evaluation-1.md`.
+In FlightLog Bug-T19 run `Bug-T19-20261219-163001`, the Evaluator reran the complete check as check attempt 5 without `FLIGHTLOG_BROWSER_EVIDENCE_DIR`. `captureTicketEvidence` in `frontend/tools/browser-check.mjs` returns `null` when `evidenceDir` is unset (`frontend/tools/browser-check.mjs:11586`), and the `run` helper in `harness/scripts/run-ticket.mjs` spawns profile commands with the inherited environment. The six retained screenshots kept their timestamps from check attempt 4 while check attempt 5 ran the browser scenarios. The fresh check passed, but it did not regenerate the handoff-cited files. Evaluator pass 1 discovery in `harness/runs/Bug-T19-20261219-163001/evaluation-1.md`.
 
 ## Takeaway
 

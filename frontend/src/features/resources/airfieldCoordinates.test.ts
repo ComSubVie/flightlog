@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   listBatteries: vi.fn(),
   push: vi.fn(),
   replace: vi.fn(),
+  airfieldConditions: vi.fn(),
   role: 'ADMIN',
   route: { meta: { resource: 'airfields' }, params: { id: '7' }, query: {} },
 }))
@@ -48,6 +49,7 @@ vi.mock('../../services/flightlogApi', () => ({
     flights: { list: mocks.listFlights },
     comments: { list: mocks.listComments },
     audit: { list: mocks.listAudit },
+    weather: { airfieldConditions: mocks.airfieldConditions },
   },
 }))
 
@@ -65,6 +67,12 @@ import AirfieldMap from './AirfieldMap.vue'
 import ResourceEditor from './ResourceEditor.vue'
 import ResourceListView from './ResourceListView.vue'
 
+const emptyConditions = {
+  available: false, timezone: 'UTC', stationName: null, observedAt: null,
+  temperatureCelsius: null, windSpeedKmh: null, windGustKmh: null, windDirectionDegrees: null,
+  airPressureHpa: null, humidityPercent: null, sunDurationSeconds: null, weatherCategory: null,
+  weatherCategoryStationName: null, weatherCategoryObservedAt: null, forecast: [],
+}
 const airfield = { id: 7, name: 'Ridge Field', latitude: 45.25, longitude: -122.6, flightCount: 0,
   lastFlightDate: null }
 const emptyPage = { content: [], totalElements: 0, totalPages: 0, number: 0, size: 20, first: true,
@@ -87,6 +95,7 @@ describe('airfield coordinates', () => {
     mocks.listComments.mockResolvedValue(emptyPage)
     mocks.listAudit.mockResolvedValue(emptyPage)
     mocks.listBatteries.mockResolvedValue(emptyPage)
+    mocks.airfieldConditions.mockReset().mockResolvedValue(emptyConditions)
     mocks.getPilot.mockResolvedValue({ id: 9, name: 'Synthetic Pilot', description: null, registration: null,
       managerIds: [], imageUrl: '/api/pilots/9/image', flightCount: 0, totalDurationSeconds: 0,
       lastFlightDate: null })
@@ -997,7 +1006,7 @@ describe('airfield coordinates', () => {
     expect(header.get('[aria-label="Owner profile: Owner Pilot"]').text()).toBe('Owner Pilot')
     expect(header.get('[aria-label="Visibility: Private"]').text()).toBe('Private')
     expect(header.get('[aria-label="Airfield ID: 7"]').text()).toBe('7')
-    const cells = detail.findAll('.detail-grid .detail-cell').map((cell) => ({
+    const cells = detail.get('.detail-heading + .detail-grid').findAll('.detail-cell').map((cell) => ({
       label: cell.get('span').text().trim(), value: cell.get('strong').text().trim(),
     }))
     expect(cells.map((cell) => cell.label).sort()).toEqual([

@@ -22,13 +22,16 @@ public class WeatherService {
     private final AccessPolicy accessPolicy;
     private final GeosphereWeatherClient geosphereWeatherClient;
     private final SynopWeatherClient synopWeatherClient;
+    private final AirfieldConditionsService airfieldConditionsService;
 
     public WeatherService(AirfieldRepository airfieldRepository, AccessPolicy accessPolicy,
-            GeosphereWeatherClient geosphereWeatherClient, SynopWeatherClient synopWeatherClient) {
+            GeosphereWeatherClient geosphereWeatherClient, SynopWeatherClient synopWeatherClient,
+            AirfieldConditionsService airfieldConditionsService) {
         this.airfieldRepository = airfieldRepository;
         this.accessPolicy = accessPolicy;
         this.geosphereWeatherClient = geosphereWeatherClient;
         this.synopWeatherClient = synopWeatherClient;
+        this.airfieldConditionsService = airfieldConditionsService;
     }
 
     @Transactional(readOnly = true)
@@ -36,13 +39,25 @@ public class WeatherService {
     public WeatherSuggestionResponse suggestion(String airfieldId, String takeoffAt) {
         long id = parseAirfieldId(airfieldId);
         Instant time = parseTakeoffAt(takeoffAt);
+        Airfield airfield = readableAirfield(id);
+        return combine(geosphereWeatherClient.suggest(airfield.getLatitude(), airfield.getLongitude(), time),
+                synopWeatherClient.suggest(airfield.getLatitude(), airfield.getLongitude(), time));
+    }
+
+    @Transactional(readOnly = true)
+    @PreAuthorize("isAuthenticated()")
+    public AirfieldConditionsResponse airfieldConditions(String airfieldId) {
+        long id = parseAirfieldId(airfieldId);
+        return airfieldConditionsService.conditions(readableAirfield(id));
+    }
+
+    private Airfield readableAirfield(long id) {
         Airfield airfield = airfieldRepository.findById(id)
                 .orElseThrow(() -> ApiException.notFound(AIRFIELD_NOT_FOUND));
         if (!accessPolicy.canReadAirfield(airfield)) {
             throw ApiException.notFound(AIRFIELD_NOT_FOUND);
         }
-        return combine(geosphereWeatherClient.suggest(airfield.getLatitude(), airfield.getLongitude(), time),
-                synopWeatherClient.suggest(airfield.getLatitude(), airfield.getLongitude(), time));
+        return airfield;
     }
 
     private static WeatherSuggestionResponse combine(WeatherSuggestionResponse numeric,

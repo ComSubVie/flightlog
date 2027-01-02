@@ -34,6 +34,7 @@ public class GeosphereWeatherClient {
     private static final String PARAMETER_SUN_DURATION = "so";
     private static final String ACCEPT_HEADER = "application/json";
     private static final long TEN_MINUTE_SECONDS = 600L;
+    private static final long OBSERVATION_LOOKBACK_SECONDS = 6L * 3600L;
     private static final double EARTH_RADIUS_KM = 6371.0;
     private static final double MAX_STATION_DISTANCE_KM = 50.0;
     private static final double DISTANCE_EPSILON_KM = 1e-9;
@@ -96,6 +97,24 @@ public class GeosphereWeatherClient {
 
     public WeatherLookupResult suggestForBackfill(double latitude, double longitude, Instant takeoffAt) {
         return lookup(latitude, longitude, takeoffAt, true);
+    }
+
+    public WeatherSuggestionResponse current(double latitude, double longitude, Instant now) {
+        boolean[] rateLimited = new boolean[1];
+        JsonNode stations = activeStations(false, rateLimited);
+        if (rateLimited[0]) {
+            return WeatherSuggestionResponse.unavailable();
+        }
+        JsonNode station = nearestStation(stations, latitude, longitude);
+        if (station == null) {
+            return WeatherSuggestionResponse.unavailable();
+        }
+        String url = currentObservationUrl(station.path("id").asText(), now);
+        JsonNode fetched = getJson(url, false, rateLimited);
+        if (rateLimited[0]) {
+            return WeatherSuggestionResponse.unavailable();
+        }
+        return currentResponse(fetched, station.path("name").asText(), now);
     }
 
     private WeatherLookupResult lookup(double latitude, double longitude, Instant takeoffAt, boolean backfill) {
@@ -204,6 +223,14 @@ public class GeosphereWeatherClient {
                 + "&start=" + minute + "&end=" + minute + "&station_ids=" + stationId;
     }
 
+    private String currentObservationUrl(String stationId, Instant now) {
+        Instant end = truncateToTenMinutes(now);
+        String startText = timestampFormatter.format(end.minusSeconds(OBSERVATION_LOOKBACK_SECONDS));
+        String endText = timestampFormatter.format(end);
+        return baseUrl + OBSERVATION_PATH + "?" + OBSERVATION_PARAMETERS
+                + "&start=" + startText + "&end=" + endText + "&station_ids=" + stationId;
+    }
+
     private JsonNode getJson(String url, boolean backfill, boolean[] rateLimited) {
         rateLimited[0] = false;
         if (backfill) {
@@ -266,6 +293,117 @@ public class GeosphereWeatherClient {
         } catch (InvalidWeatherResponse exception) {
             return WeatherSuggestionResponse.unavailable();
         }
+    }
+
+    private static WeatherSuggestionResponse currentResponse(JsonNode root, String stationName, Instant now) {
+        if (root == null) {
+            return WeatherSuggestionResponse.unavailable();
+        }
+        try {
+            return parseCurrentObservation(root, stationName, now);
+        } catch (InvalidWeatherResponse exception) {
+            return WeatherSuggestionResponse.unavailable();
+        }
+    }
+
+    private static WeatherSuggestionResponse parseCurrentObservation(JsonNode root, String stationName,
+            Instant now) {
+        JsonNode timestamps = root.path("timestamps");
+        int index = newestAtOrBefore(timestamps, now);
+        if (index < 0) {
+            return WeatherSuggestionResponse.unavailable();
+        }
+        JsonNode features = root.path("features");
+        if (!hasFeature(features)) {
+            return WeatherSuggestionResponse.unavailable();
+        }
+        JsonNode parameters = features.get(0).path("properties").path("parameters");
+        if (!parameters.isObject()) {
+            return WeatherSuggestionResponse.unavailable();
+        }
+        return currentParameters(parameters, stationName, index, timestamps.get(index).asText());
+    }
+
+    private static WeatherSuggestionResponse currentParameters(JsonNode parameters, String stationName,
+            int index, String observedAt) {
+        BigDecimal temperature = roundOneDecimal(readCurrentParameter(parameters, PARAMETER_TEMPERATURE, index));
+        BigDecimal windSpeed = windKmh(readCurrentParameter(parameters, PARAMETER_WIND_SPEED, index));
+        BigDecimal windGust = windKmh(readCurrentParameter(parameters, PARAMETER_WIND_GUST, index));
+        Integer windDirection = windDirection(readCurrentParameter(parameters, PARAMETER_WIND_DIRECTION, index));
+        BigDecimal airPressure = boundedDecimal(readCurrentParameter(parameters, PARAMETER_AIR_PRESSURE, index),
+                AIR_PRESSURE_MIN, AIR_PRESSURE_MAX);
+        BigDecimal humidity = boundedDecimal(readCurrentParameter(parameters, PARAMETER_HUMIDITY, index),
+                HUMIDITY_MIN, HUMIDITY_MAX);
+        Integer sunDuration = sunDurationSeconds(readCurrentParameter(parameters, PARAMETER_SUN_DURATION, index));
+        if (!hasUsableParameter(temperature, windSpeed, windGust, windDirection, airPressure, humidity,
+                sunDuration)) {
+            return WeatherSuggestionResponse.unavailable();
+        }
+        return new WeatherSuggestionResponse(true, stationName, observedAt, temperature, windSpeed, windGust,
+                windDirection, airPressure, humidity, sunDuration, null, null, null);
+    }
+
+    private static int newestAtOrBefore(JsonNode timestamps, Instant now) {
+        if (!timestamps.isArray() || timestamps.isEmpty()) {
+            return -1;
+        }
+        int chosenIndex = -1;
+        Instant chosenInstant = null;
+        for (int index = 0; index < timestamps.size(); index++) {
+            Instant parsed = requiredTimestamp(timestamps.get(index));
+            if (!parsed.isAfter(now) && isNewer(parsed, chosenInstant)) {
+                chosenIndex = index;
+                chosenInstant = parsed;
+            }
+        }
+        return chosenIndex;
+    }
+
+    private static Instant requiredTimestamp(JsonNode entry) {
+        if (!entry.isTextual()) {
+            throw new InvalidWeatherResponse();
+        }
+        Instant parsed = parseTimestamp(entry.asText());
+        if (parsed == null) {
+            throw new InvalidWeatherResponse();
+        }
+        return parsed;
+    }
+
+    private static boolean isNewer(Instant parsed, Instant chosen) {
+        return chosen == null || parsed.isAfter(chosen);
+    }
+
+    private static BigDecimal readCurrentParameter(JsonNode parameters, String name, int index) {
+        JsonNode parameter = parameters.path(name);
+        if (parameter.isMissingNode() || parameter.isNull()) {
+            return null;
+        }
+        if (!parameter.isObject()) {
+            throw new InvalidWeatherResponse();
+        }
+        JsonNode data = parameter.path("data");
+        if (data.isMissingNode() || data.isNull()) {
+            return null;
+        }
+        if (!data.isArray()) {
+            throw new InvalidWeatherResponse();
+        }
+        return readCurrentValue(data, index);
+    }
+
+    private static BigDecimal readCurrentValue(JsonNode data, int index) {
+        if (index >= data.size()) {
+            return null;
+        }
+        JsonNode value = data.get(index);
+        if (value.isNull()) {
+            return null;
+        }
+        if (!value.isNumber()) {
+            throw new InvalidWeatherResponse();
+        }
+        return value.decimalValue();
     }
 
     private static WeatherSuggestionResponse parseObservation(JsonNode root, String stationName,

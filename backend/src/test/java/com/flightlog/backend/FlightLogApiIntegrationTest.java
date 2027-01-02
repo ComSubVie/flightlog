@@ -691,6 +691,103 @@ class FlightLogApiIntegrationTest {
                 ((Map<?, ?>) properties.get("available")).get("description"));
     }
 
+    @Test
+    void airfieldConditionsOpenApiExposesExactOperationAndSchemas() throws Exception {
+        String document = mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        Map<String, Object> operation = JsonPath.read(document,
+                "$.paths['/api/weather/airfield-conditions'].get");
+        assertEquals("getAirfieldConditions", operation.get("operationId"));
+        assertEquals(List.of("Weather"), operation.get("tags"));
+        assertEquals("Show current airfield conditions and a 12-hour forecast", operation.get("summary"));
+        assertContainsDescriptionValue(String.valueOf(operation.get("description")), "nwp-v2-1h-1km",
+                "latest available 10-minute observation at or before the current time",
+                "latest available hourly observation at or before the current time", "never change the status");
+        Map<String, Object> responses = (Map<String, Object>) operation.get("responses");
+        assertEquals(Set.of("200", "400", "401", "404"), responses.keySet());
+        assertEquals("#/components/schemas/AirfieldConditionsResponse",
+                JsonPath.read(document, "$.paths['/api/weather/airfield-conditions'].get.responses['200']"
+                        + ".content['application/json'].schema['$ref']"));
+        for (String status : List.of("400", "401", "404")) {
+            assertEquals("#/components/schemas/ApiErrorResponse",
+                    JsonPath.read(document, "$.paths['/api/weather/airfield-conditions'].get.responses['"
+                            + status + "'].content['application/json'].schema['$ref']"), status);
+        }
+        Map<String, Map<String, Object>> schemas = JsonPath.read(document, "$.components.schemas");
+        Map<String, Object> conditions = schemas.get("AirfieldConditionsResponse");
+        Set<String> conditionProperties = Set.of("available", "timezone", "stationName", "observedAt",
+                "temperatureCelsius", "windSpeedKmh", "windGustKmh", "windDirectionDegrees", "airPressureHpa",
+                "humidityPercent", "sunDurationSeconds", "weatherCategory", "weatherCategoryStationName",
+                "weatherCategoryObservedAt", "forecast");
+        assertEquals(conditionProperties, ((Map<String, Object>) conditions.get("properties")).keySet());
+        assertEquals(conditionProperties, Set.copyOf((List<?>) conditions.get("required")));
+        Map<String, Object> properties = (Map<String, Object>) conditions.get("properties");
+        assertGeneratedType(properties, "AirfieldConditionsResponse", "stationName", List.of("string", "null"));
+        assertGeneratedType(properties, "AirfieldConditionsResponse", "observedAt", List.of("string", "null"));
+        assertEquals("date-time", ((Map<?, ?>) properties.get("observedAt")).get("format"));
+        assertGeneratedType(properties, "AirfieldConditionsResponse", "temperatureCelsius",
+                List.of("number", "null"));
+        assertGeneratedType(properties, "AirfieldConditionsResponse", "windSpeedKmh", List.of("number", "null"));
+        assertGeneratedType(properties, "AirfieldConditionsResponse", "windGustKmh", List.of("number", "null"));
+        assertGeneratedType(properties, "AirfieldConditionsResponse", "windDirectionDegrees",
+                List.of("integer", "null"));
+        assertEquals("int32", ((Map<?, ?>) properties.get("windDirectionDegrees")).get("format"));
+        assertGeneratedType(properties, "AirfieldConditionsResponse", "airPressureHpa",
+                List.of("number", "null"));
+        assertGeneratedType(properties, "AirfieldConditionsResponse", "humidityPercent",
+                List.of("number", "null"));
+        assertGeneratedType(properties, "AirfieldConditionsResponse", "sunDurationSeconds",
+                List.of("integer", "null"));
+        assertEquals("int32", ((Map<?, ?>) properties.get("sunDurationSeconds")).get("format"));
+        assertGeneratedType(properties, "AirfieldConditionsResponse", "weatherCategory",
+                List.of("string", "null"));
+        assertEquals(java.util.Arrays.asList("SUNNY", "CLOUDY", "VERY_CLOUDY", "FOG", null),
+                ((Map<?, ?>) properties.get("weatherCategory")).get("enum"),
+                "AirfieldConditionsResponse.weatherCategory enum");
+        assertGeneratedType(properties, "AirfieldConditionsResponse", "weatherCategoryStationName",
+                List.of("string", "null"));
+        assertGeneratedType(properties, "AirfieldConditionsResponse", "weatherCategoryObservedAt",
+                List.of("string", "null"));
+        assertEquals("date-time", ((Map<?, ?>) properties.get("weatherCategoryObservedAt")).get("format"));
+        assertEquals("boolean", ((Map<?, ?>) properties.get("available")).get("type"));
+        assertEquals("string", ((Map<?, ?>) properties.get("timezone")).get("type"));
+        Map<?, ?> forecast = (Map<?, ?>) properties.get("forecast");
+        assertEquals("array", forecast.get("type"));
+        assertEquals("#/components/schemas/AirfieldForecastEntryResponse",
+                ((Map<?, ?>) forecast.get("items")).get("$ref"));
+        assertContainsDescription(properties, "AirfieldConditionsResponse", "forecast", "12", "ascending",
+                "empty array");
+
+        Map<String, Object> entry = schemas.get("AirfieldForecastEntryResponse");
+        Set<String> entryProperties = Set.of("forecastAt", "temperatureCelsius", "windSpeedKmh", "windGustKmh",
+                "windDirectionDegrees", "weatherCategory", "precipitationMm");
+        assertEquals(entryProperties, ((Map<String, Object>) entry.get("properties")).keySet());
+        assertEquals(entryProperties, Set.copyOf((List<?>) entry.get("required")));
+        Map<String, Object> entryValues = (Map<String, Object>) entry.get("properties");
+        assertGeneratedType(entryValues, "AirfieldForecastEntryResponse", "weatherCategory",
+                List.of("string", "null"));
+        assertEquals(java.util.Arrays.asList("SUNNY", "CLOUDY", "VERY_CLOUDY", "FOG", null),
+                ((Map<?, ?>) entryValues.get("weatherCategory")).get("enum"),
+                "AirfieldForecastEntryResponse.weatherCategory enum");
+        assertGeneratedType(entryValues, "AirfieldForecastEntryResponse", "windDirectionDegrees",
+                List.of("integer", "null"));
+        assertEquals("int32", ((Map<?, ?>) entryValues.get("windDirectionDegrees")).get("format"));
+        assertGeneratedType(entryValues, "AirfieldForecastEntryResponse", "precipitationMm",
+                List.of("number", "null"));
+        assertEquals("string", ((Map<?, ?>) entryValues.get("forecastAt")).get("type"));
+        assertEquals("date-time", ((Map<?, ?>) entryValues.get("forecastAt")).get("format"));
+        assertContainsDescription(entryValues, "AirfieldForecastEntryResponse", "weatherCategory", "tcc",
+                "SUNNY", "CLOUDY", "VERY_CLOUDY", "FOG is not derived");
+        assertContainsDescription(entryValues, "AirfieldForecastEntryResponse", "windDirectionDegrees",
+                "10u", "10v", "both are zero");
+    }
+
+    private void assertContainsDescriptionValue(String value, String... tokens) {
+        for (String token : tokens) {
+            assertTrue(value.contains(token), "description names " + token);
+        }
+    }
+
     private void assertGeneratedType(Map<String, Object> properties, String schemaName, String field,
             List<String> expectedType) {
         Map<?, ?> property = (Map<?, ?>) properties.get(field);
@@ -998,6 +1095,7 @@ class FlightLogApiIntegrationTest {
                 "POST /api/batteries/{id}/retire",
                 "GET /api/battery-health",
                 "GET /api/weather/suggestion",
+                "GET /api/weather/airfield-conditions",
                 "GET /api/flight-statistics",
                 "GET /api/pilots/{id}/statistics", "GET /api/models/{id}/statistics",
                 "GET /api/flight-days",

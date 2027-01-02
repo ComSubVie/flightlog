@@ -4,7 +4,7 @@ A browser-check `modelRecord` API event summary carries only a fixed subset of m
 
 ## What Happened
 
-In FlightLog Feature-T43 run `Feature-T43-20261223-1609`, the Implementor's check attempt 1 asserted `wingspanMm` and `manufacturer` on `event.modelRecord` and failed because the summary built in `frontend/tools/browser-check.mjs:2906-2913` records only `id`, `name`, `buildDate`, `status`, `pilotIds`, and `batteryCompatibility`. The retained failure is `harness/runs/Feature-T43-20261223-1609/check-1/02-profile-1.log` (exit 1), and the Evaluator verified the source range in `harness/runs/Feature-T43-20261223-1609/evaluation-1.md`.
+In FlightLog Feature-T43 run `Feature-T43-20261223-1609`, the Implementor's check attempt 1 asserted `wingspanMm` and `manufacturer` on `event.modelRecord` and failed because the summary built in `frontend/tools/browser-check.mjs:2907-2914` records only `id`, `name`, `buildDate`, `status`, `pilotIds`, and `batteryCompatibility`. The retained failure is `harness/runs/Feature-T43-20261223-1609/check-1/02-profile-1.log` (exit 1), and the Evaluator verified the source range in `harness/runs/Feature-T43-20261223-1609/evaluation-1.md`.
 
 ## Takeaway
 

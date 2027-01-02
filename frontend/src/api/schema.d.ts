@@ -754,6 +754,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/weather/airfield-conditions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show current airfield conditions and a 12-hour forecast
+         * @description Returns current airfield conditions and a 12-hour hourly forecast for a read-only airfield. The backend selects the nearest active GeoSphere Austria klima-v2-10min station within 50 km of the airfield coordinates and reads the latest available 10-minute observation at or before the current time for the numeric measurements, selects the nearest active GeoSphere Austria SYNOP station within 50 km of the airfield coordinates and reads the latest available hourly observation at or before the current time to derive a weather category, and reads the hourly point forecast for the nearest `nwp-v2-1h-1km` grid point for the next 12 hours. `ADMIN`, `PILOT`, and `VIEWER` callers may read it when they can read the airfield. Provider failures, missing stations, missing usable parameters, or malformed provider responses leave the affected values null or the forecast array empty and never change the status. The endpoint reads no request body and writes no row, audit entry, or token.
+         */
+        get: operations["getAirfieldConditions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/users": {
         parameters: {
             query?: never;
@@ -1983,6 +2003,78 @@ export interface components {
              * @description SYNOP observation timestamp that supplied weatherCategory, or null when weatherCategory is null.
              */
             weatherCategoryObservedAt: string | null;
+        };
+        AirfieldConditionsResponse: {
+            /** @description True when at least one current-condition measurement or the current weather category is available; false when every other current-condition property is null, while timezone and forecast stay unchanged. */
+            available: boolean;
+            /** @description Preferred IANA timezone identifier of the caller used to display observation and forecast times, or UTC when no preference is stored. */
+            timezone: string;
+            /** @description Name of the selected active klima-v2-10min station for the current numeric measurements, or null when no current numeric measurement is available. */
+            stationName: string | null;
+            /**
+             * Format: date-time
+             * @description Observation timestamp of the selected klima-v2-10min measurement, or null when no current numeric measurement is available.
+             */
+            observedAt: string | null;
+            /** @description Current temperature in degrees Celsius rounded half up to one decimal place, or null when the latest observation has no usable value. */
+            temperatureCelsius: number | null;
+            /** @description Current wind speed in km/h converted from m/s and rounded half up to one decimal place, or null when the latest observation has no usable value. */
+            windSpeedKmh: number | null;
+            /** @description Current wind gust in km/h converted from m/s and rounded half up to one decimal place, or null when the latest observation has no usable value. */
+            windGustKmh: number | null;
+            /**
+             * Format: int32
+             * @description Current wind direction in whole degrees from 0 through 359 rounded half up, or null when the latest observation has no usable value.
+             */
+            windDirectionDegrees: number | null;
+            /** @description Current air pressure in hPa rounded half up to one decimal place, or null when the latest observation has no usable value. */
+            airPressureHpa: number | null;
+            /** @description Current relative humidity in percent rounded half up to one decimal place, or null when the latest observation has no usable value. */
+            humidityPercent: number | null;
+            /**
+             * Format: int32
+             * @description Current sunshine duration in whole seconds rounded half up, or null when the latest observation has no usable value.
+             */
+            sunDurationSeconds: number | null;
+            /**
+             * @description Current weather category from the nearest active SYNOP station: FOG when ww is 40 through 49, or when ww is missing and decoded VV visibility is below 1000 metres; otherwise SUNNY for 0 through 2 cloud eighths, CLOUDY for 3 through 6, and VERY_CLOUDY for 7 through 8; null when no category is available.
+             * @enum {string|null}
+             */
+            weatherCategory: "SUNNY" | "CLOUDY" | "VERY_CLOUDY" | "FOG" | null;
+            /** @description Name of the selected active SYNOP station that supplied weatherCategory, or null when weatherCategory is null. */
+            weatherCategoryStationName: string | null;
+            /**
+             * Format: date-time
+             * @description SYNOP observation timestamp that supplied weatherCategory, or null when weatherCategory is null.
+             */
+            weatherCategoryObservedAt: string | null;
+            /** @description Hourly point forecast for the nearest nwp-v2-1h-1km grid point for the next 12 hours in ascending time order; at most 12 entries, and an empty array when no usable forecast entry is available. */
+            forecast: components["schemas"]["AirfieldForecastEntryResponse"][];
+        };
+        AirfieldForecastEntryResponse: {
+            /**
+             * Format: date-time
+             * @description Forecast hour timestamp returned by the provider in ISO-8601 date-time text.
+             */
+            forecastAt: string;
+            /** @description Forecast temperature in degrees Celsius rounded half up to one decimal place, or null when the provider has no usable value. */
+            temperatureCelsius: number | null;
+            /** @description Forecast wind speed in km/h derived from the 10u and 10v components and rounded half up to one decimal place, or null when either component has no usable value. */
+            windSpeedKmh: number | null;
+            /** @description Forecast wind gust in km/h converted from m/s and rounded half up to one decimal place, or null when the provider has no usable value. */
+            windGustKmh: number | null;
+            /**
+             * Format: int32
+             * @description Forecast wind direction in whole degrees from 0 through 359 rounded half up, derived from the 10u and 10v components, or null when either component has no usable value or both are zero.
+             */
+            windDirectionDegrees: number | null;
+            /**
+             * @description Forecast weather category derived from the provider total cloud cover tcc in percent mapped to cloud eighths: SUNNY for 0 through 2, CLOUDY for 3 through 6, and VERY_CLOUDY for 7 through 8; null when tcc is missing or outside 0 through 100. FOG is not derived because the forecast dataset has no visibility or present-weather signal.
+             * @enum {string|null}
+             */
+            weatherCategory: "SUNNY" | "CLOUDY" | "VERY_CLOUDY" | "FOG" | null;
+            /** @description Forecast precipitation in millimetres for the hour rounded half up to one decimal place, or null when the provider has no usable value. */
+            precipitationMm: number | null;
         };
         PageResponseUserResponse: {
             content: components["schemas"]["UserResponse"][];
@@ -6597,6 +6689,56 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WeatherSuggestionResponse"];
+                };
+            };
+            /** @description Invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    getAirfieldConditions: {
+        parameters: {
+            query: {
+                /** @description Readable airfield identifier as a positive 64-bit integer. Missing, non-numeric, or non-positive text returns 400; an unknown airfield or an airfield the caller cannot read returns 404. */
+                airfieldId: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AirfieldConditionsResponse"];
                 };
             };
             /** @description Invalid input */

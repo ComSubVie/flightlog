@@ -401,6 +401,159 @@ class SynopWeatherClientTest {
         assertNoSuggestion(client.suggest(48.0, 16.0, takeoff));
     }
 
+    @Test
+    void currentUsesSixHourLookbackTruncatedEndAndNewestAtOrBeforeNow() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-01-02T10:00:00Z"));
+        String stations = stationResponse(station("station-1", "Station One", 48.0, 16.0));
+        String observation = currentObservation(
+                new String[] {"2026-01-02T11:00:00+00:00", "2026-01-02T10:00:00+00:00",
+                        "2026-01-02T09:00:00+00:00"},
+                dataValues("1", "4", "8"), dataValues("null", "null", "null"),
+                dataValues("null", "null", "null"));
+        StubServer stub = server((path, query) -> path.equals(STATION_PATH)
+                ? StubResponse.json(200, stations)
+                : path.equals(OBSERVATION_PATH)
+                        ? StubResponse.json(200, observation)
+                        : StubResponse.json(404, "{}"));
+        SynopWeatherClient client = new SynopWeatherClient(stub.baseUrl(), 5000, clock);
+        Instant now = Instant.parse("2026-01-02T10:25:30Z");
+
+        SynopWeatherSuggestion suggestion = client.current(48.0, 16.0, now);
+
+        assertEquals(WeatherCategory.CLOUDY, suggestion.weatherCategory());
+        assertEquals("Station One", suggestion.stationName());
+        assertEquals("2026-01-02T10:00:00+00:00", suggestion.observedAt());
+        assertEquals(2, stub.requests().size());
+        RecordedRequest observationRequest = stub.requests().get(1);
+        assertEquals("GET", observationRequest.method());
+        assertEquals(OBSERVATION_PATH, observationRequest.path());
+        assertEquals("parameters=N,ww,VV&start=2026-01-02T04:00&end=2026-01-02T10:00"
+                + "&station_ids=station-1", observationRequest.query());
+        for (RecordedRequest request : stub.requests()) {
+            assertNoApiKey(request);
+            assertTrue(request.host().startsWith("127.0.0.1:"), "no live network request");
+        }
+    }
+
+    @Test
+    void currentAppliesSynopCodesAndFogPrecedence() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-01-02T10:00:00Z"));
+        String stations = stationResponse(station("station-1", "Station One", 48.0, 16.0));
+        Instant now = Instant.parse("2026-01-02T10:25:30Z");
+        AtomicReference<String> observation = new AtomicReference<>();
+        StubServer stub = server((path, query) -> path.equals(STATION_PATH)
+                ? StubResponse.json(200, stations)
+                : path.equals(OBSERVATION_PATH)
+                        ? StubResponse.json(200, observation.get())
+                        : StubResponse.json(404, "{}"));
+        SynopWeatherClient client = new SynopWeatherClient(stub.baseUrl(), 5000, clock);
+
+        observation.set(currentObservation(new String[] {OBSERVED_AT}, dataValues("8"), dataValues("40"),
+                dataValues("null")));
+        assertEquals(WeatherCategory.FOG, client.current(48.0, 16.0, now).weatherCategory());
+        observation.set(currentObservation(new String[] {OBSERVED_AT}, dataValues("1"), dataValues("39"),
+                dataValues("null")));
+        assertEquals(WeatherCategory.SUNNY, client.current(48.0, 16.0, now).weatherCategory());
+        observation.set(currentObservation(new String[] {OBSERVED_AT}, dataValues("8"), dataValues("null"),
+                dataValues("9")));
+        assertEquals(WeatherCategory.FOG, client.current(48.0, 16.0, now).weatherCategory());
+        observation.set(currentObservation(new String[] {OBSERVED_AT}, dataValues("7"), dataValues("null"),
+                dataValues("10")));
+        assertEquals(WeatherCategory.VERY_CLOUDY, client.current(48.0, 16.0, now).weatherCategory());
+        observation.set(currentObservation(new String[] {OBSERVED_AT}, dataValues("9"), dataValues("null"),
+                dataValues("null")));
+        assertNoSuggestion(client.current(48.0, 16.0, now));
+        observation.set(currentObservation(new String[] {OBSERVED_AT}, dataValues("10"), dataValues("null"),
+                dataValues("null")));
+        assertNoSuggestion(client.current(48.0, 16.0, now));
+        observation.set(currentObservation(new String[] {OBSERVED_AT}, dataValues("4.5"), dataValues("null"),
+                dataValues("null")));
+        assertNoSuggestion(client.current(48.0, 16.0, now));
+        observation.set(currentObservation(new String[] {OBSERVED_AT}, dataValues("3"), dataValues("100"),
+                dataValues("null")));
+        assertEquals(WeatherCategory.CLOUDY, client.current(48.0, 16.0, now).weatherCategory());
+    }
+
+    @Test
+    void currentHandlesNullElementsAndAbsentDataIndices() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-01-02T10:00:00Z"));
+        String stations = stationResponse(station("station-1", "Station One", 48.0, 16.0));
+        Instant now = Instant.parse("2026-01-02T10:25:30Z");
+        AtomicReference<String> observation = new AtomicReference<>(currentObservation(
+                new String[] {"2026-01-02T10:00:00+00:00"}, dataValues("null"), dataValues("null"),
+                dataValues("null")));
+        StubServer stub = server((path, query) -> path.equals(STATION_PATH)
+                ? StubResponse.json(200, stations)
+                : path.equals(OBSERVATION_PATH)
+                        ? StubResponse.json(200, observation.get())
+                        : StubResponse.json(404, "{}"));
+        SynopWeatherClient client = new SynopWeatherClient(stub.baseUrl(), 5000, clock);
+
+        assertNoSuggestion(client.current(48.0, 16.0, now));
+
+        observation.set(currentObservation(
+                new String[] {"2026-01-02T10:30:00+00:00", "2026-01-02T10:00:00+00:00"},
+                dataValues("2"), dataValues("null"), dataValues("null")));
+        assertNoSuggestion(client.current(48.0, 16.0, now));
+    }
+
+    @Test
+    void currentReturnsNoSuggestionOnProviderFailuresAndMalformedData() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-01-02T10:00:00Z"));
+        String stations = stationResponse(station("station-1", "Station One", 48.0, 16.0));
+        Instant now = Instant.parse("2026-01-02T10:25:30Z");
+        List<String> malformedBodies = List.of(
+                "not-json",
+                "{\"timestamps\":\"nope\",\"features\":[{\"properties\":{\"parameters\":{}}}]}",
+                "{\"timestamps\":[],\"features\":[{\"properties\":{\"parameters\":{}}}]}",
+                "{\"timestamps\":[123],\"features\":[{\"properties\":{\"parameters\":{}}}]}",
+                "{\"timestamps\":[\"not-a-timestamp\"],\"features\":[{\"properties\":{\"parameters\":{}}}]}",
+                "{\"timestamps\":[\"" + OBSERVED_AT + "\"],\"features\":[]}",
+                "{\"timestamps\":[\"" + OBSERVED_AT + "\"],\"features\":[{\"properties\":"
+                        + "{\"parameters\":[]}}]}",
+                "{\"timestamps\":[\"" + OBSERVED_AT + "\"],\"features\":[{\"properties\":"
+                        + "{\"parameters\":{\"N\":{\"data\":5}}}}]}",
+                "{\"timestamps\":[\"" + OBSERVED_AT + "\"],\"features\":[{\"properties\":"
+                        + "{\"parameters\":{\"N\":{\"data\":[\"4\"]}}}}]}");
+        AtomicReference<StubResponse> provider = new AtomicReference<>(new StubResponse(500, "{}", 0));
+        StubServer stub = server((path, query) -> path.equals(STATION_PATH)
+                ? StubResponse.json(200, stations)
+                : path.equals(OBSERVATION_PATH)
+                        ? provider.get()
+                        : StubResponse.json(404, "{}"));
+        SynopWeatherClient client = new SynopWeatherClient(stub.baseUrl(), 200, clock);
+
+        for (int index = 0; index < malformedBodies.size() + 4; index++) {
+            provider.set(index == 0 ? new StubResponse(500, "{\"error\":\"unavailable\"}", 0)
+                    : index == 1 ? new StubResponse(429, "{\"error\":\"rate limited\"}", 0)
+                    : index == 2 ? new StubResponse(200, "{\"timestamps\":[\"" + OBSERVED_AT
+                            + "\"],\"features\":[{\"properties\":{\"parameters\":{}}}]}", 600)
+                    : index == 3 ? new StubResponse(200, malformedBodies.get(0), 0)
+                    : new StubResponse(200, malformedBodies.get(index - 4), 0));
+            assertNoSuggestion(client.current(48.0, 16.0, now));
+        }
+        SynopWeatherClient closedPort = new SynopWeatherClient("http://127.0.0.1:1/v1", 200, clock);
+        assertNoSuggestion(closedPort.current(48.0, 16.0, now));
+    }
+
+    private static String currentObservation(String[] timestamps, String cloudCover, String presentWeather,
+            String visibility) {
+        StringBuilder parameters = new StringBuilder();
+        appendParameter(parameters, "N", cloudCover);
+        appendParameter(parameters, "ww", presentWeather);
+        appendParameter(parameters, "VV", visibility);
+        List<String> quoted = new java.util.ArrayList<>();
+        for (String timestamp : timestamps) {
+            quoted.add("\"" + timestamp + "\"");
+        }
+        return "{\"timestamps\":[" + String.join(",", quoted) + "],\"features\":[{\"properties\":"
+                + "{\"parameters\":{" + parameters + "}}}]}";
+    }
+
+    private static String dataValues(String... values) {
+        return "{\"data\":[" + String.join(",", values) + "]}";
+    }
+
     private StubServer server(Responder responder) {
         StubServer server = new StubServer(responder);
         servers.add(server);

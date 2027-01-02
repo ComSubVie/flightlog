@@ -4,7 +4,7 @@ Reusing `formatDuration` for a nullable positive-seconds detail field renders `�
 
 ## What Happened
 
-In FlightLog Feature-T51 run `Feature-T51-20261229-1930`, the flight detail view displays `Motor run time` with the shared `formatDuration` helper in [ResourceDetailView.vue](../frontend/src/features/resources/ResourceDetailView.vue:1104). [flightStatistics.ts](../frontend/src/features/statistics/flightStatistics.ts:127) returns `—` when the input is `null` or `<= 0`. The backend `FlightContext.requireMotorRunTime` ([FlightContext.java](../backend/src/main/java/com/flightlog/backend/flight/FlightContext.java:260)) rejects values below `1`, and the API tests assert that `0` returns `400`. Evaluator pass 1 verified the formatter, the view binding, the backend validator, and the tests, and the Orchestrator checked the cited source lines.
+In FlightLog Feature-T51 run `Feature-T51-20261229-1930`, the flight detail view displays `Motor run time` with the shared `formatDuration` helper in [ResourceDetailView.vue](../frontend/src/features/resources/ResourceDetailView.vue:1108). [flightStatistics.ts](../frontend/src/features/statistics/flightStatistics.ts:127) returns `—` when the input is `null` or `<= 0`. The backend `FlightContext.requireMotorRunTime` ([FlightContext.java](../backend/src/main/java/com/flightlog/backend/flight/FlightContext.java:260)) rejects values below `1`, and the API tests assert that `0` returns `400`. Evaluator pass 1 verified the formatter, the view binding, the backend validator, and the tests, and the Orchestrator checked the cited source lines.
 
 ## Takeaway
 

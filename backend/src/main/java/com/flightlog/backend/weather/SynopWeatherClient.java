@@ -28,6 +28,7 @@ public class SynopWeatherClient {
     private static final String PARAMETER_VISIBILITY = "VV";
     private static final String ACCEPT_HEADER = "application/json";
     private static final long HOUR_SECONDS = 3600L;
+    private static final long OBSERVATION_LOOKBACK_SECONDS = 6L * 3600L;
     private static final double EARTH_RADIUS_KM = 6371.0;
     private static final double MAX_STATION_DISTANCE_KM = 50.0;
     private static final double DISTANCE_EPSILON_KM = 1e-9;
@@ -80,6 +81,16 @@ public class SynopWeatherClient {
         Instant boundary = truncateToHour(takeoffAt);
         JsonNode fetched = getJson(observationUrl(station.path("id").asText(), boundary));
         return observationSuggestion(fetched, station.path("name").asText(), boundary);
+    }
+
+    public SynopWeatherSuggestion current(double latitude, double longitude, Instant now) {
+        JsonNode stations = activeStations();
+        JsonNode station = nearestStation(stations, latitude, longitude);
+        if (station == null) {
+            return SynopWeatherSuggestion.none();
+        }
+        JsonNode fetched = getJson(currentObservationUrl(station.path("id").asText(), now));
+        return currentSuggestion(fetched, station.path("name").asText(), now);
     }
 
     private synchronized JsonNode activeStations() {
@@ -160,6 +171,14 @@ public class SynopWeatherClient {
                 + "&start=" + hour + "&end=" + hour + "&station_ids=" + stationId;
     }
 
+    private String currentObservationUrl(String stationId, Instant now) {
+        Instant end = truncateToHour(now);
+        String startText = timestampFormatter.format(end.minusSeconds(OBSERVATION_LOOKBACK_SECONDS));
+        String endText = timestampFormatter.format(end);
+        return baseUrl + OBSERVATION_PATH + "?" + OBSERVATION_PARAMETERS
+                + "&start=" + startText + "&end=" + endText + "&station_ids=" + stationId;
+    }
+
     private JsonNode getJson(String url) {
         HttpRequest request = HttpRequest.newBuilder(URI.create(url))
                 .timeout(Duration.ofMillis(timeoutMillis))
@@ -205,6 +224,112 @@ public class SynopWeatherClient {
             return SynopWeatherSuggestion.none();
         }
         return new SynopWeatherSuggestion(category, stationName, observedAt);
+    }
+
+    private static SynopWeatherSuggestion currentSuggestion(JsonNode root, String stationName, Instant now) {
+        if (root == null) {
+            return SynopWeatherSuggestion.none();
+        }
+        try {
+            return parseCurrentSuggestion(root, stationName, now);
+        } catch (InvalidWeatherResponse exception) {
+            return SynopWeatherSuggestion.none();
+        }
+    }
+
+    private static SynopWeatherSuggestion parseCurrentSuggestion(JsonNode root, String stationName, Instant now) {
+        JsonNode timestamps = root.path("timestamps");
+        int index = newestAtOrBefore(timestamps, now);
+        if (index < 0) {
+            return SynopWeatherSuggestion.none();
+        }
+        JsonNode features = root.path("features");
+        if (!features.isArray() || features.isEmpty()) {
+            return SynopWeatherSuggestion.none();
+        }
+        JsonNode parameters = features.get(0).path("properties").path("parameters");
+        if (!parameters.isObject()) {
+            return SynopWeatherSuggestion.none();
+        }
+        WeatherCategory category = deriveCategory(
+                readCurrentCode(parameters, PARAMETER_CLOUD_COVER, CLOUD_COVER_MAX, index),
+                readCurrentCode(parameters, PARAMETER_PRESENT_WEATHER, CODE_MAX, index),
+                readCurrentCode(parameters, PARAMETER_VISIBILITY, CODE_MAX, index));
+        if (category == null) {
+            return SynopWeatherSuggestion.none();
+        }
+        return new SynopWeatherSuggestion(category, stationName, timestamps.get(index).asText());
+    }
+
+    private static int newestAtOrBefore(JsonNode timestamps, Instant now) {
+        if (!timestamps.isArray() || timestamps.isEmpty()) {
+            return -1;
+        }
+        int chosenIndex = -1;
+        Instant chosenInstant = null;
+        for (int index = 0; index < timestamps.size(); index++) {
+            Instant parsed = requiredTimestamp(timestamps.get(index));
+            if (!parsed.isAfter(now) && isNewer(parsed, chosenInstant)) {
+                chosenIndex = index;
+                chosenInstant = parsed;
+            }
+        }
+        return chosenIndex;
+    }
+
+    private static Instant requiredTimestamp(JsonNode entry) {
+        if (!entry.isTextual()) {
+            throw new InvalidWeatherResponse();
+        }
+        Instant parsed = parseTimestamp(entry.asText());
+        if (parsed == null) {
+            throw new InvalidWeatherResponse();
+        }
+        return parsed;
+    }
+
+    private static boolean isNewer(Instant parsed, Instant chosen) {
+        return chosen == null || parsed.isAfter(chosen);
+    }
+
+    private static Integer readCurrentCode(JsonNode parameters, String name, int max, int index) {
+        JsonNode parameter = parameters.path(name);
+        if (parameter.isMissingNode() || parameter.isNull()) {
+            return null;
+        }
+        if (!parameter.isObject()) {
+            throw new InvalidWeatherResponse();
+        }
+        JsonNode data = currentData(parameter);
+        if (data == null) {
+            return null;
+        }
+        return currentCodeValue(data, max, index);
+    }
+
+    private static JsonNode currentData(JsonNode parameter) {
+        JsonNode data = parameter.path("data");
+        if (data.isMissingNode() || data.isNull()) {
+            return null;
+        }
+        if (!data.isArray()) {
+            throw new InvalidWeatherResponse();
+        }
+        return data;
+    }
+
+    private static Integer currentCodeValue(JsonNode data, int max, int index) {
+        if (index >= data.size()) {
+            return null;
+        }
+        JsonNode value = data.get(index);
+        if (value.isNull()) {
+            return null;
+        }
+        if (!value.isNumber()) {
+            throw new InvalidWeatherResponse();
+        }
+        return wholeCode(value, max);
     }
 
     private static String matchingTimestamp(JsonNode timestamps, Instant boundary) {
@@ -293,5 +418,9 @@ public class SynopWeatherClient {
         }
         int code = value.intValue();
         return code >= CODE_MIN && code <= max ? code : null;
+    }
+
+    private static final class InvalidWeatherResponse extends RuntimeException {
+        private static final long serialVersionUID = 1L;
     }
 }

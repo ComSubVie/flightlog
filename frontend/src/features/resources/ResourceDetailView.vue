@@ -196,6 +196,9 @@
             :initial-zoom="12" :interactive-markers="false" :label="`${title} airfield location map`" />
         </section>
 
+        <AirfieldConditionsSection v-if="kind === 'airfields' && record"
+          :airfield-id="Number(record.id)" />
+
         <section v-if="showManagePanel" class="detail-panel manage-panel">
           <div class="section-band"><div><span>RECORD ACTIONS</span><h2>Manage this {{ resourceLabels[kind].singular }}</h2></div>
             <button v-if="(kind === 'models' || kind === 'batteries') && auth.hasRole('ADMIN')" ref="associationTrigger"
@@ -734,6 +737,7 @@ import type {
 import { flightlogApi } from '../../services/flightlogApi'
 import { useAuthStore } from '../../stores/auth'
 import AirfieldMap from './AirfieldMap.vue'
+import AirfieldConditionsSection from './AirfieldConditionsSection.vue'
 import { isMapLatitude, type MapCenter, type MapPoint } from './airfieldMapGeometry'
 import { fetchAllPages } from './resourcePaging'
 import {

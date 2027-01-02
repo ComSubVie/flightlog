@@ -6,7 +6,7 @@ Browser checks for mutations should wait for the intended HTTP method, path, and
 
 In FlightLog Feature-T22 run `Feature-T22-20261124-1620`, Implementor pass 4 used `waitForApiEvent` in `frontend/tools/browser-check.mjs` to observe the share-revoke DELETE by method, path, and request sequence. Evaluator 4 inspected the retained Chrome/CDP scenario and verified keyboard grant, Cancel with no request start, revoke completion, and focus restoration. The configured browser helper's existing `waitForApiResponses` path-oriented behavior is a separate unresolved issue.
 
-In FlightLog Bug-T35 run `Bug-T35-20270101-0752`, Evaluator pass 1 observed by source inspection in `harness/runs/Bug-T35-20270101-0752/evaluation-1.md` that `waitForApiEvent` in [browser-check.mjs](../frontend/tools/browser-check.mjs:3315) scans the already-recorded `browser.apiEvents` with `findLast`, so a response wait placed after a settled-state wait still sees an earlier response. The request-sequence guard recorded before the triggering action, not the wait order, is what pins the evidence to that action. No failure log was retained for this observation.
+In FlightLog Bug-T35 run `Bug-T35-20270101-0752`, Evaluator pass 1 observed by source inspection in `harness/runs/Bug-T35-20270101-0752/evaluation-1.md` that `waitForApiEvent` in [browser-check.mjs](../frontend/tools/browser-check.mjs:3316) scans the already-recorded `browser.apiEvents` with `findLast`, so a response wait placed after a settled-state wait still sees an earlier response. The request-sequence guard recorded before the triggering action, not the wait order, is what pins the evidence to that action. No failure log was retained for this observation.
 
 ## Takeaway
 
