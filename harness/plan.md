@@ -193,7 +193,7 @@ Preserve completed ticket specifications in the tracked `tickets/done/` director
 | [Feature-T62](tickets/done/Feature-T62.md) | done | Fill missing flight weather values from GeoSphere Austria | 2026-12-30 | 46560011 |
 | [Feature-T63](tickets/done/Feature-T63.md) | done | Add a SYNOP weather category to flight suggestions | 2026-12-31 | 123599906 |
 | [Feature-T64](tickets/done/Feature-T64.md) | done | Show airfield usage metrics in the airfield register | 2027-01-02 |  |
-| [Feature-T65](tickets/Feature-T65.md) | to-do | Show airfield current conditions and a 12-hour forecast |  |  |
+| [Feature-T65](tickets/done/Feature-T65.md) | done | Show airfield current conditions and a 12-hour forecast | 2027-01-02 |  |
 | [Feature-T66](tickets/Feature-T66.md) | to-do | Track storage charges and remind about full batteries |  |  |
 | [Feature-T67](tickets/Feature-T67.md) | to-do | Suggest battery retirement from health score and cycle count |  |  |
 | [Feature-T68](tickets/Feature-T68.md) | to-do | Record charger and charge-duration metadata with per-user chargers |  |  |
