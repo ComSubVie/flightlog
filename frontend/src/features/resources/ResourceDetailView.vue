@@ -758,7 +758,7 @@ import MaintenanceHistoryItem from '../maintenance/MaintenanceHistoryItem.vue'
 import AttachmentSection from '../attachments/AttachmentSection.vue'
 import ModelImageField from './ModelImageField.vue'
 import ResourceStatisticsSection from './ResourceStatisticsSection.vue'
-import { formatDuration } from '../statistics/flightStatistics'
+import { formatDuration, formatIsoDate } from '../statistics/flightStatistics'
 import { applyWeatherSuggestion, useWeatherSuggestion, type WeatherSuggestionDraft } from '../flights/weatherSuggestion'
 import { modelSizeLabel } from './modelSizeLabel'
 import { resourceLabels, type ResourceKind } from './resourceTypes'
@@ -1132,7 +1132,9 @@ const detailFields = computed<DetailField[]>(() => {
       ['Total flight time', formatDuration(modelItem.totalDurationSeconds)]],
     airfields: [['Coordinates', `${item.latitude}, ${item.longitude}`],
       ['Elevation', item.elevationMeters == null ? 'Not recorded' : `${item.elevationMeters} m above sea level`],
-      ['Flying types', ((item as AirfieldResponse).types ?? []).map(humanize).join(', ') || 'Not recorded']],
+      ['Flying types', ((item as AirfieldResponse).types ?? []).map(humanize).join(', ') || 'Not recorded'],
+      ['Recorded flights', (item as AirfieldResponse).flightCount],
+      ['Last flight', formatIsoDate((item as AirfieldResponse).lastFlightDate ?? null)]],
     flights: [
       ['Pilot', pilotNames.value.get(Number(item.pilotId)) ?? 'Unnamed pilot'],
       ['Model', modelNames.value.get(Number(item.modelId)) ?? 'Unnamed model'],

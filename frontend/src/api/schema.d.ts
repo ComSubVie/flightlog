@@ -1564,6 +1564,16 @@ export interface components {
             canEdit: boolean;
             /** @description Read-only Aeroclub source link and synchronized baseline; null when unlinked. */
             aeroclub: components["schemas"]["AeroclubSourceResponse"] | null;
+            /**
+             * Format: int64
+             * @description Total number of recorded flights at this airfield; 0 when none exist.
+             */
+            flightCount: number;
+            /**
+             * Format: date
+             * @description Date of the latest recorded flight at this airfield in the caller's preferred timezone, or null when the airfield has no recorded flights.
+             */
+            lastFlightDate: string | null;
         };
         CommentRequest: {
             text: string;
@@ -6045,8 +6055,8 @@ export interface operations {
                 pilotId?: number;
                 /** @description Optional airfield search text. Missing, empty, or whitespace-only values apply no filter; otherwise surrounding whitespace is trimmed and a case-insensitive substring match is applied to the non-null name and madbId fields. */
                 search?: string;
-                /** @description Optional airfield sort key. Missing, empty, or whitespace-only applies the existing default order; surrounding whitespace is trimmed; the value is case-sensitive and must be name, latitude, longitude, elevationMeters, visibility, or madbId, and any other value returns 400. */
-                sort?: "name" | "latitude" | "longitude" | "elevationMeters" | "visibility" | "madbId";
+                /** @description Optional airfield sort key. Missing, empty, or whitespace-only applies the existing default order; surrounding whitespace is trimmed; the value is case-sensitive and must be name, latitude, longitude, elevationMeters, visibility, madbId, flightCount, or lastFlightDate, and any other value returns 400. */
+                sort?: "name" | "latitude" | "longitude" | "elevationMeters" | "visibility" | "madbId" | "flightCount" | "lastFlightDate";
                 /** @description Optional sort direction, asc or desc. Missing, empty, or whitespace-only defaults to desc when sort is present; surrounding whitespace is trimmed; the value is case-sensitive; an order without sort or any other value returns 400. */
                 order?: "asc" | "desc";
             };

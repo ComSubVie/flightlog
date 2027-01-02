@@ -314,7 +314,7 @@ const flightSortKeys = new Set<SortKey>(['pilotName', 'modelName', 'takeoffAt', 
   'takeoffLandingCount'])
 const batterySortKeys = new Set<SortKey>(['name', 'cellCount', 'capacity', 'cycles', 'healthScore', 'status'])
 const airfieldSortKeys = new Set<SortKey>(['name', 'latitude', 'longitude', 'elevationMeters', 'visibility',
-  'madbId'])
+  'madbId', 'flightCount', 'lastFlightDate'])
 const sortKeysByKind: Record<ResourceKind, Set<SortKey>> = {
   pilots: pilotSortKeys,
   models: modelSortKeys,
@@ -341,7 +341,8 @@ const columnSortKeyMaps: Record<ResourceKind, Record<string, SortKey>> = {
   },
   airfields: {
     name: 'name', latitude: 'latitude', longitude: 'longitude', elevationMeters: 'elevationMeters',
-    visibility: 'visibility', madbId: 'madbId',
+    visibility: 'visibility', madbId: 'madbId', flightCount: 'flightCount',
+    lastFlightDate: 'lastFlightDate',
   },
 }
 
@@ -401,7 +402,8 @@ const columnMap: Record<ResourceKind, Column[]> = {
   airfields: [{ key: 'name', title: 'AIRFIELD' }, { key: 'latitude', title: 'LATITUDE', mono: true },
     { key: 'longitude', title: 'LONGITUDE', mono: true }, { key: 'elevationMeters', title: 'ELEVATION' },
     { key: 'types', title: 'FLYING TYPES' }, { key: 'visibility', title: 'VISIBILITY' },
-    { key: 'websiteUrl', title: 'WEBSITE' }, { key: 'madbId', title: 'MADB' }],
+    { key: 'websiteUrl', title: 'WEBSITE' }, { key: 'madbId', title: 'MADB' },
+    { key: 'flightCount', title: 'FLIGHTS' }, { key: 'lastFlightDate', title: 'LAST FLIGHT' }],
   flights: [{ key: 'pilotId', title: 'PILOT' }, { key: 'modelId', title: 'MODEL' }, { key: 'takeoffAt', title: 'TAKEOFF', mono: true }, { key: 'durationSeconds', title: 'DURATION', mono: true }, { key: 'takeoffLandingCount', title: 'TAKEOFFS / LANDINGS', mono: true }, { key: 'batteryIds', title: 'BATTERIES' }],
   batteries: [{ key: 'name', title: 'BATTERY' }, { key: 'pilots', title: 'PILOTS' }, { key: 'cellCount', title: 'CELLS', mono: true }, { key: 'capacity', title: 'CAPACITY', mono: true }, { key: 'cycles', title: 'LIFETIME CYCLES', mono: true }, { key: 'health', title: 'HEALTH' }, { key: 'status', title: 'STATUS' }],
 }

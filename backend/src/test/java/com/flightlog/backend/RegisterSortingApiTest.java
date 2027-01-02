@@ -52,7 +52,7 @@ class RegisterSortingApiTest {
     private static final String BATTERY_SORT_ERROR = "Battery sort must be name, cellCount, capacity, cycles, "
             + "healthScore, or status";
     private static final String AIRFIELD_SORT_ERROR = "Airfield sort must be name, latitude, longitude, "
-            + "elevationMeters, visibility, or madbId";
+            + "elevationMeters, visibility, madbId, flightCount, or lastFlightDate";
     private static final String ORDER_ERROR = "Sort order must be asc or desc";
     private static final String ORDER_WITHOUT_SORT_ERROR = "Sort order requires a sort key";
     private static final String FLIGHT_SORT_DESCRIPTION = "Optional flight sort key. Missing, empty, or "
@@ -65,8 +65,8 @@ class RegisterSortingApiTest {
             + "value returns 400.";
     private static final String AIRFIELD_SORT_DESCRIPTION = "Optional airfield sort key. Missing, empty, or "
             + "whitespace-only applies the existing default order; surrounding whitespace is trimmed; the value is "
-            + "case-sensitive and must be name, latitude, longitude, elevationMeters, visibility, or madbId, and "
-            + "any other value returns 400.";
+            + "case-sensitive and must be name, latitude, longitude, elevationMeters, visibility, madbId, "
+            + "flightCount, or lastFlightDate, and any other value returns 400.";
     private static final String ORDER_DESCRIPTION = "Optional sort direction, asc or desc. Missing, empty, or "
             + "whitespace-only defaults to desc when sort is present; surrounding whitespace is trimmed; the value "
             + "is case-sensitive; an order without sort or any other value returns 400.";
@@ -80,7 +80,7 @@ class RegisterSortingApiTest {
             "purchaseDate", "status", "weightGrams", "health");
     private static final Set<String> AIRFIELD_PROPERTIES = Set.of("id", "name", "latitude", "longitude",
             "elevationMeters", "types", "websiteUrl", "madbId", "ownerPilotId", "visibility", "canEdit",
-            "aeroclub");
+            "aeroclub", "flightCount", "lastFlightDate");
     private static final BiFunction<String, String, Integer> CASE_INSENSITIVE =
             (left, right) -> String.CASE_INSENSITIVE_ORDER.compare(left, right);
     private static final BiFunction<String, String, Integer> NATURAL_STRING =
@@ -561,7 +561,7 @@ class RegisterSortingApiTest {
         assertQueryParameters(document, "/api/airfields", Set.of("page", "size", "pilotId", "search", "sort",
                 "order"),
                 AIRFIELD_SORT_DESCRIPTION, List.of("name", "latitude", "longitude", "elevationMeters",
-                        "visibility", "madbId"));
+                        "visibility", "madbId", "flightCount", "lastFlightDate"));
         JsonNode flightParameters = document.path("paths").path("/api/flights").path("get").path("parameters");
         assertTrue(parameter(flightParameters, "pilotId").path("schema").path("type").asText().equals("integer"));
         assertEquals("int64", parameter(flightParameters, "pilotId").path("schema").path("format").asText());

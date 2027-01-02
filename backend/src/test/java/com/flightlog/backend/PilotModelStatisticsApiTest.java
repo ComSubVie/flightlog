@@ -51,6 +51,10 @@ class PilotModelStatisticsApiTest {
             + "a single aggregate object and is not paginated.";
     private static final String LAST_FLIGHT_DESCRIPTION = "Date of the latest recorded flight for this pilot in "
             + "the caller's preferred timezone, or null when the pilot has no recorded flights.";
+    private static final String AIRFIELD_FLIGHT_COUNT_DESCRIPTION = "Total number of recorded flights at this "
+            + "airfield; 0 when none exist.";
+    private static final String AIRFIELD_LAST_FLIGHT_DESCRIPTION = "Date of the latest recorded flight at this "
+            + "airfield in the caller's preferred timezone, or null when the airfield has no recorded flights.";
 
     @Autowired
     private MockMvc mockMvc;
@@ -718,8 +722,8 @@ class PilotModelStatisticsApiTest {
         assertEquals("date", lastFlight.path("format").asText(), "lastFlightDate format");
         assertEquals(LAST_FLIGHT_DESCRIPTION, lastFlight.path("description").asText(),
                 "lastFlightDate description");
-        Set<String> allowedLastFlightDate = Set.of("PilotResponse", "PilotStatisticsSummaryResponse",
-                "ModelStatisticsSummaryResponse");
+        Set<String> allowedLastFlightDate = Set.of("AirfieldResponse", "PilotResponse",
+                "PilotStatisticsSummaryResponse", "ModelStatisticsSummaryResponse");
         schemas.fields().forEachRemaining(entry -> {
             if (!allowedLastFlightDate.contains(entry.getKey())
                     && entry.getValue().path("properties").isObject()) {
@@ -727,6 +731,7 @@ class PilotModelStatisticsApiTest {
                         entry.getKey() + " must not expose lastFlightDate");
             }
         });
+        assertAirfieldResponseContract(schemas);
         for (String schemaName : List.of("ModelResponse", "PilotRequest", "ModelRequest", "ModelUpdateRequest",
                 "ModelRecord", "PilotRecord", "FlightResponse", "BackupDocument")) {
             assertFalse(schemas.path(schemaName).path("properties").has("lastFlightDate"),
@@ -737,6 +742,24 @@ class PilotModelStatisticsApiTest {
                 "batteryCompatibility", "wingspanMm", "lengthMm", "weightGrams", "manufacturer", "sourceUrl",
                 "notes", "flightCount", "totalDurationSeconds"),
                 fieldNames(modelResponse.path("properties")), "ModelResponse unchanged");
+    }
+
+    private void assertAirfieldResponseContract(JsonNode schemas) {
+        JsonNode airfield = schemas.path("AirfieldResponse");
+        JsonNode properties = airfield.path("properties");
+        assertEquals(List.of("id", "name", "latitude", "longitude", "elevationMeters", "types", "websiteUrl",
+                        "madbId", "ownerPilotId", "visibility", "canEdit", "aeroclub", "flightCount",
+                        "lastFlightDate"), orderedFieldNames(properties), "AirfieldResponse property order");
+        assertEquals(Set.copyOf(orderedFieldNames(properties)), textSet(airfield.path("required"),
+                "AirfieldResponse"), "AirfieldResponse required");
+        assertEquals(Set.of("elevationMeters", "websiteUrl", "madbId", "ownerPilotId", "lastFlightDate",
+                "aeroclub"), nullableProperties(airfield), "AirfieldResponse nullable");
+        assertLongProperty(properties.path("flightCount"), AIRFIELD_FLIGHT_COUNT_DESCRIPTION);
+        assertNullableDateProperty(properties.path("lastFlightDate"), AIRFIELD_LAST_FLIGHT_DESCRIPTION);
+        assertFalse(schemas.path("AirfieldRequest").path("properties").has("flightCount"),
+                "AirfieldRequest must not expose flightCount");
+        assertFalse(schemas.path("AirfieldRequest").path("properties").has("lastFlightDate"),
+                "AirfieldRequest must not expose lastFlightDate");
     }
 
     private void assertStatisticsOperation(JsonNode document, String path, String operationId, String summary,

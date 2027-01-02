@@ -23,13 +23,15 @@ public class AirfieldService {
     private final AuditService auditService;
     private final PilotRepository pilotRepository;
     private final AccessPolicy accessPolicy;
+    private final AirfieldListSort airfieldSort;
 
     public AirfieldService(AirfieldRepository airfieldRepository, AuditService auditService,
-            PilotRepository pilotRepository, AccessPolicy accessPolicy) {
+            PilotRepository pilotRepository, AccessPolicy accessPolicy, AirfieldListSort airfieldSort) {
         this.airfieldRepository = airfieldRepository;
         this.auditService = auditService;
         this.pilotRepository = pilotRepository;
         this.accessPolicy = accessPolicy;
+        this.airfieldSort = airfieldSort;
     }
 
     @Transactional
@@ -51,18 +53,18 @@ public class AirfieldService {
     @PreAuthorize("isAuthenticated()")
     public PageResponse<AirfieldResponse> list(ListQuery query) {
         Pageable pageable = PageParameters.pageable(query.page(), query.size());
-        var sortRequest = AirfieldListSort.parse(query.sort(), query.order());
+        boolean sorted = AirfieldListSort.hasSortKey(query.sort(), query.order());
         UserAccount actor = accessPolicy.currentUser();
         String search = trimmedSearch(query.search());
         if (search == null) {
-            if (!sortRequest.active()) {
+            if (!sorted) {
                 return pageAirfields(actor, query.pilotId(), pageable);
             }
-            return sortedList(matchingAirfields(actor, query.pilotId()), pageable, sortRequest);
+            return sortedList(matchingAirfields(actor, query.pilotId()), pageable, query.sort(), query.order());
         }
         var matching = matchingAirfields(actor, query.pilotId()).stream()
                 .filter(field -> matchesSearch(field, search)).toList();
-        return sortedList(matching, pageable, sortRequest);
+        return sortedList(matching, pageable, query.sort(), query.order());
     }
 
     private static String trimmedSearch(String raw) {
@@ -95,23 +97,31 @@ public class AirfieldService {
     }
 
     private PageResponse<AirfieldResponse> pageAirfields(UserAccount actor, Long pilotId, Pageable pageable) {
+        var page = visiblePage(actor, pilotId, pageable);
+        var metrics = airfieldSort.metricsByIds(page.content().stream().map(Airfield::getId).toList());
+        return new PageResponse<>(page.content().stream()
+                .map(airfield -> AirfieldResponse.from(airfield, accessPolicy.canManageAirfield(airfield),
+                        metrics.getOrDefault(airfield.getId(), AirfieldListSort.emptyMetrics())))
+                .toList(), page.page(), page.size(), page.totalElements(), page.totalPages());
+    }
+
+    private PageResponse<Airfield> visiblePage(UserAccount actor, Long pilotId, Pageable pageable) {
         if (actor.getRole() == UserRole.ADMIN) {
-            return PageResponse.from(airfieldRepository.findAll(pageable), this::response);
+            return PageResponse.from(airfieldRepository.findAll(pageable), airfield -> airfield);
         }
         if (actor.getRole() != UserRole.PILOT) {
             return PageResponse.from(airfieldRepository.findByVisibility(AirfieldVisibility.PUBLIC, pageable),
-                    this::response);
+                    airfield -> airfield);
         }
         if (pilotId != null && accessPolicy.canManagePilot(pilotId)) {
-            return PageResponse.from(
-                    airfieldRepository.findVisibleToProfiles(AirfieldVisibility.PUBLIC, List.of(pilotId), pageable),
-                    this::response);
+            return PageResponse.from(airfieldRepository.findVisibleToProfiles(
+                    AirfieldVisibility.PUBLIC, List.of(pilotId), pageable), airfield -> airfield);
         }
         var managed = managedPilotIds(actor);
         return PageResponse.from(managed.isEmpty()
                 ? airfieldRepository.findByVisibility(AirfieldVisibility.PUBLIC, pageable)
                 : airfieldRepository.findVisibleToProfiles(AirfieldVisibility.PUBLIC, managed, pageable),
-                this::response);
+                airfield -> airfield);
     }
 
     private List<Airfield> matchingAirfields(UserAccount actor, Long pilotId) {
@@ -135,8 +145,10 @@ public class AirfieldService {
     }
 
     private PageResponse<AirfieldResponse> sortedList(List<Airfield> matching, Pageable pageable,
-            AirfieldListSort.Request sortRequest) {
-        var ordered = AirfieldListSort.sort(matching, sortRequest);
+            String sort, String order) {
+        var sortRequest = AirfieldListSort.parse(sort, order);
+        var metrics = airfieldSort.metricsByIds(matching.stream().map(Airfield::getId).toList());
+        var ordered = AirfieldListSort.sort(matching, metrics, sortRequest);
         int totalElements = ordered.size();
         int size = pageable.getPageSize();
         int totalPages = (totalElements + size - 1) / size;
@@ -144,7 +156,10 @@ public class AirfieldService {
         int fromIndex = offset > totalElements ? totalElements : (int) offset;
         long upper = offset + size;
         int toIndex = upper > totalElements ? totalElements : (int) upper;
-        var content = ordered.subList(fromIndex, toIndex).stream().map(this::response).toList();
+        var content = ordered.subList(fromIndex, toIndex).stream()
+                .map(airfield -> AirfieldResponse.from(airfield, accessPolicy.canManageAirfield(airfield),
+                        metrics.getOrDefault(airfield.getId(), AirfieldListSort.emptyMetrics())))
+                .toList();
         return new PageResponse<>(content, pageable.getPageNumber(), size, totalElements, totalPages);
     }
 
@@ -179,7 +194,8 @@ public class AirfieldService {
     }
 
     private AirfieldResponse response(Airfield airfield) {
-        return AirfieldResponse.from(airfield, accessPolicy.canManageAirfield(airfield));
+        return AirfieldResponse.from(airfield, accessPolicy.canManageAirfield(airfield),
+                airfieldSort.metricsById(airfield.getId()));
     }
 
     private Pilot createOwner(AirfieldRequest request, UserAccount actor) {

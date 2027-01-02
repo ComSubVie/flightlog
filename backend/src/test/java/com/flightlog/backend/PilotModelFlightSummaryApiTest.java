@@ -42,7 +42,8 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 class PilotModelFlightSummaryApiTest {
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final String PASSWORD = "StrongTestPassword123!";
-    private static final Set<String> FLIGHT_SUMMARY_SCHEMAS = Set.of("PilotResponse", "ModelResponse",
+    private static final Set<String> FLIGHT_SUMMARY_SCHEMAS = Set.of("AirfieldResponse", "PilotResponse",
+            "ModelResponse",
             "FlightDayResponse", "FlightStatisticsAirfieldRankingResponse", "FlightStatisticsBatteryResponse",
             "FlightStatisticsMonthResponse", "FlightStatisticsPeriodResponse", "FlightStatisticsRankingResponse",
             "FlightStatisticsSummaryResponse", "FlightStatisticsYearResponse");
@@ -245,6 +246,7 @@ class PilotModelFlightSummaryApiTest {
                 "Total number of recorded flights for this pilot; 0 when none exist.",
                 "Sum of durationSeconds across all recorded flights for this pilot; 0 when none exist.");
         assertLastFlightDateProperty(schemas.path("PilotResponse").path("properties").path("lastFlightDate"));
+        assertAirfieldFlightSummarySchema(schemas);
         assertFlightSummarySchema(schemas, "ModelResponse", modelProperties,
                 Set.of("buildDate", "batteryCompatibility", "wingspanMm", "lengthMm", "weightGrams",
                         "manufacturer", "sourceUrl", "notes"),
@@ -263,8 +265,8 @@ class PilotModelFlightSummaryApiTest {
         schemas.fields().forEachRemaining(entry -> {
             String schemaName = entry.getKey();
             JsonNode properties = entry.getValue().path("properties");
-            if (properties.isObject() && !Set.of("PilotResponse", "PilotStatisticsSummaryResponse",
-                    "ModelStatisticsSummaryResponse").contains(schemaName)) {
+            if (properties.isObject() && !Set.of("AirfieldResponse", "PilotResponse",
+                    "PilotStatisticsSummaryResponse", "ModelStatisticsSummaryResponse").contains(schemaName)) {
                 assertFalse(properties.has("lastFlightDate"),
                         schemaName + " must not expose lastFlightDate");
             }
@@ -453,6 +455,41 @@ class PilotModelFlightSummaryApiTest {
         assertFalse(property.has("anyOf"), label + " must not use anyOf");
         assertFalse(property.has("oneOf"), label + " must not use oneOf");
         assertEquals(description, property.path("description").asText(), label + " description");
+    }
+
+    private void assertAirfieldFlightSummarySchema(JsonNode schemas) {
+        Set<String> expectedProperties = Set.of("id", "name", "latitude", "longitude", "elevationMeters",
+                "types", "websiteUrl", "madbId", "ownerPilotId", "visibility", "canEdit", "aeroclub",
+                "flightCount", "lastFlightDate");
+        JsonNode schema = schemas.path("AirfieldResponse");
+        JsonNode properties = schema.path("properties");
+        assertEquals(expectedProperties, fieldNames(properties), "AirfieldResponse properties");
+        assertEquals(expectedProperties, textSet(schema.path("required"), "AirfieldResponse required"),
+                "AirfieldResponse required");
+        Set<String> nullable = new HashSet<>();
+        properties.fields().forEachRemaining(entry -> {
+            JsonNode property = entry.getValue();
+            boolean nullableType = property.path("type").isArray()
+                    && textSet(property.path("type"), entry.getKey() + " type").contains("null");
+            boolean nullableBranch = (property.path("anyOf").isArray()
+                    && property.path("anyOf").findValuesAsText("type").contains("null"))
+                    || (property.path("oneOf").isArray()
+                    && property.path("oneOf").findValuesAsText("type").contains("null"));
+            if (nullableType || nullableBranch || property.path("nullable").asBoolean(false)) {
+                nullable.add(entry.getKey());
+            }
+        });
+        assertEquals(Set.of("elevationMeters", "websiteUrl", "madbId", "ownerPilotId", "lastFlightDate",
+                "aeroclub"), nullable, "AirfieldResponse nullable properties");
+        assertFlightSummaryProperty(properties.path("flightCount"), "AirfieldResponse.flightCount",
+                "Total number of recorded flights at this airfield; 0 when none exist.");
+        JsonNode lastFlightDate = properties.path("lastFlightDate");
+        assertEquals(java.util.List.of("string", "null"), textList(lastFlightDate.path("type")),
+                "AirfieldResponse.lastFlightDate type");
+        assertEquals("date", lastFlightDate.path("format").asText(), "AirfieldResponse.lastFlightDate format");
+        assertEquals("Date of the latest recorded flight at this airfield in the caller's preferred timezone, "
+                + "or null when the airfield has no recorded flights.",
+                lastFlightDate.path("description").asText(), "AirfieldResponse.lastFlightDate description");
     }
 
     private void assertLastFlightDateProperty(JsonNode property) {
