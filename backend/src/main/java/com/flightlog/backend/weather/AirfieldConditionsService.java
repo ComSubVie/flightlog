@@ -6,10 +6,14 @@ import com.flightlog.backend.preference.UserPreferenceService;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 @Service
 public class AirfieldConditionsService {
+    private static final Logger LOGGER = LoggerFactory.getLogger(AirfieldConditionsService.class);
+
     private final GeosphereWeatherClient geosphereWeatherClient;
     private final SynopWeatherClient synopWeatherClient;
     private final GeosphereForecastClient geosphereForecastClient;
@@ -31,7 +35,11 @@ public class AirfieldConditionsService {
         WeatherSuggestionResponse current = geosphereWeatherClient.current(latitude, longitude, now);
         SynopWeatherSuggestion synop = synopWeatherClient.current(latitude, longitude, now);
         List<AirfieldForecastEntryResponse> forecast = geosphereForecastClient.forecast(latitude, longitude, now);
-        return combine(current, synop, forecast);
+        AirfieldConditionsResponse response = combine(current, synop, forecast);
+        if (!response.available()) {
+            LOGGER.info("No airfield conditions available for airfield {} at {}", airfield.getId(), now);
+        }
+        return response;
     }
 
     private AirfieldConditionsResponse combine(WeatherSuggestionResponse current, SynopWeatherSuggestion synop,

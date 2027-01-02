@@ -612,6 +612,34 @@ class GeosphereWeatherClientTest {
     }
 
     @Test
+    void acceptsProviderTimestampsWithoutSeconds() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-01-02T10:00:00Z"));
+        String stations = stationResponse(station("station-1", "Station One", 48.0, 16.0));
+        AtomicReference<String> observation = new AtomicReference<>(
+                weatherObservation("2026-01-02T10:10+00:00", data("12.25"), data("1.125"), data("359.6"),
+                        data("2.5"), data("1013.25"), data("55.55"), data("123.5")));
+        StubServer stub = server((path, query) -> path.equals(STATION_PATH)
+                ? StubResponse.json(200, stations)
+                : path.equals(OBSERVATION_PATH)
+                        ? StubResponse.json(200, observation.get())
+                        : StubResponse.json(404, "{}"));
+        GeosphereWeatherClient client = new GeosphereWeatherClient(stub.baseUrl(), 5000, clock);
+
+        WeatherSuggestionResponse suggestion = client.suggest(48.0, 16.0,
+                Instant.parse("2026-01-02T10:15:00Z"));
+        assertTrue(suggestion.available());
+        assertEquals("2026-01-02T10:10+00:00", suggestion.observedAt());
+        assertDecimal("12.3", suggestion.temperatureCelsius());
+
+        observation.set(weatherObservation("2026-01-02T10:30+00:00", data("12.25"), data("1.125"),
+                data("359.6"), data("2.5"), data("1013.25"), data("55.55"), data("123.5")));
+        WeatherSuggestionResponse current = client.current(48.0, 16.0,
+                Instant.parse("2026-01-02T10:35:00Z"));
+        assertTrue(current.available());
+        assertEquals("2026-01-02T10:30+00:00", current.observedAt());
+    }
+
+    @Test
     void currentReturnsUnavailableOnProviderFailuresAndMalformedData() {
         MutableClock clock = new MutableClock(Instant.parse("2026-01-02T10:00:00Z"));
         String stations = stationResponse(station("station-1", "Station One", 48.0, 16.0));

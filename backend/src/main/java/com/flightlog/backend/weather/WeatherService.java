@@ -8,12 +8,15 @@ import com.flightlog.backend.security.AccessPolicy;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class WeatherService {
+    private static final Logger LOGGER = LoggerFactory.getLogger(WeatherService.class);
     private static final String PARSE_ERROR = "Request could not be parsed";
     private static final String AIRFIELD_ID_ERROR = "airfieldId must be a positive integer";
     private static final String AIRFIELD_NOT_FOUND = "Airfield not found";
@@ -40,8 +43,13 @@ public class WeatherService {
         long id = parseAirfieldId(airfieldId);
         Instant time = parseTakeoffAt(takeoffAt);
         Airfield airfield = readableAirfield(id);
-        return combine(geosphereWeatherClient.suggest(airfield.getLatitude(), airfield.getLongitude(), time),
+        WeatherSuggestionResponse response = combine(
+                geosphereWeatherClient.suggest(airfield.getLatitude(), airfield.getLongitude(), time),
                 synopWeatherClient.suggest(airfield.getLatitude(), airfield.getLongitude(), time));
+        if (!response.available()) {
+            LOGGER.info("No weather suggestion available for airfield {} at {}", id, time);
+        }
+        return response;
     }
 
     @Transactional(readOnly = true)

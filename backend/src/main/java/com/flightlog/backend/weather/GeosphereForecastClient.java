@@ -14,12 +14,15 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 @Component
 public class GeosphereForecastClient {
+    private static final Logger LOGGER = LoggerFactory.getLogger(GeosphereForecastClient.class);
     private static final String FORECAST_PATH = "/timeseries/forecast/nwp-v2-1h-1km";
     private static final String FORECAST_PARAMETERS = "parameters=2t,10u,10v,10fg,tcc,tp";
     private static final String PARAMETER_TEMPERATURE = "2t";
@@ -69,6 +72,7 @@ public class GeosphereForecastClient {
         try {
             return parseForecast(root, now);
         } catch (IllegalArgumentException exception) {
+            LOGGER.warn("GeoSphere nwp-v2-1h-1km forecast response could not be parsed");
             return List.of();
         }
     }
@@ -101,13 +105,17 @@ public class GeosphereForecastClient {
         try {
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() != HTTP_OK) {
+                LOGGER.warn("GeoSphere nwp-v2-1h-1km forecast request returned HTTP {}: {}",
+                        response.statusCode(), url);
                 return null;
             }
             return objectMapper.readTree(response.body());
         } catch (IOException exception) {
+            LOGGER.warn("GeoSphere nwp-v2-1h-1km forecast request failed: {}", url, exception);
             return null;
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
+            LOGGER.warn("GeoSphere nwp-v2-1h-1km forecast request was interrupted: {}", url);
             return null;
         }
     }
@@ -168,7 +176,7 @@ public class GeosphereForecastClient {
 
     private static Instant parseTimestamp(String text) {
         try {
-            return Instant.parse(text);
+            return GeoSphereTimestamps.parse(text);
         } catch (RuntimeException exception) {
             throw new IllegalArgumentException();
         }

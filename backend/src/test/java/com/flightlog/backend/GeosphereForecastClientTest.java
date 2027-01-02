@@ -229,6 +229,23 @@ class GeosphereForecastClientTest {
     }
 
     @Test
+    void acceptsProviderTimestampsWithoutSeconds() {
+        String body = forecastBody(new String[] {"2026-01-02T11:00+00:00", "2026-01-02T12:00+00:00"},
+                "2t", valueData("12.25", "13.0"));
+        StubServer stub = server((path, query) -> path.equals(FORECAST_PATH)
+                ? StubResponse.json(200, body)
+                : StubResponse.json(404, "{}"));
+        GeosphereForecastClient client = new GeosphereForecastClient(stub.baseUrl(), 5000);
+
+        List<AirfieldForecastEntryResponse> entries = client.forecast(47.25, 15.5, NOW);
+
+        assertEquals(2, entries.size());
+        assertEquals("2026-01-02T11:00+00:00", entries.get(0).forecastAt());
+        assertDecimal("12.3", entries.get(0).temperatureCelsius());
+        assertEquals("2026-01-02T12:00+00:00", entries.get(1).forecastAt());
+    }
+
+    @Test
     void returnsEmptyListOnFailuresMalformedResponsesAndTimeout() {
         List<StubResponse> failures = List.of(
                 new StubResponse(500, "{\"error\":\"unavailable\"}", 0),

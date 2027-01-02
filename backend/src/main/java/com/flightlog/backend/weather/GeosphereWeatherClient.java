@@ -12,19 +12,20 @@ import java.net.http.HttpResponse;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneOffset;
-import java.time.format.DateTimeFormatter;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 @Component
 public class GeosphereWeatherClient {
+    private static final Logger LOGGER = LoggerFactory.getLogger(GeosphereWeatherClient.class);
     private static final String STATION_FILTER_PATH =
             "/station/historical/klima-v2-10min/filter?is_active=true";
     private static final String OBSERVATION_PATH = "/station/historical/klima-v2-10min";
     private static final String OBSERVATION_PARAMETERS = "parameters=tl,ff,dd,ffx,p,rf,so";
-    private static final String TIMESTAMP_PATTERN = "yyyy-MM-dd'T'HH:mm";
+    private static final int MINUTE_TEXT_LENGTH = 16;
     private static final String PARAMETER_TEMPERATURE = "tl";
     private static final String PARAMETER_WIND_SPEED = "ff";
     private static final String PARAMETER_WIND_DIRECTION = "dd";
@@ -58,8 +59,6 @@ public class GeosphereWeatherClient {
     private final Runnable sleeper;
     private final HttpClient httpClient;
     private final ObjectMapper objectMapper = new ObjectMapper();
-    private final DateTimeFormatter timestampFormatter = DateTimeFormatter.ofPattern(TIMESTAMP_PATTERN)
-            .withZone(ZoneOffset.UTC);
     private JsonNode cachedStations;
     private Instant stationCacheExpiry;
     private Long lastBackfillRequestMillis;
@@ -107,6 +106,8 @@ public class GeosphereWeatherClient {
         }
         JsonNode station = nearestStation(stations, latitude, longitude);
         if (station == null) {
+            LOGGER.info("No active GeoSphere klima-v2-10min station within {} km of {}, {}",
+                    MAX_STATION_DISTANCE_KM, latitude, longitude);
             return WeatherSuggestionResponse.unavailable();
         }
         String url = currentObservationUrl(station.path("id").asText(), now);
@@ -125,6 +126,8 @@ public class GeosphereWeatherClient {
         }
         JsonNode station = nearestStation(stations, latitude, longitude);
         if (station == null) {
+            LOGGER.info("No active GeoSphere klima-v2-10min station within {} km of {}, {}",
+                    MAX_STATION_DISTANCE_KM, latitude, longitude);
             return WeatherLookupResult.unavailable();
         }
         Instant boundary = truncateToTenMinutes(takeoffAt);
@@ -149,6 +152,7 @@ public class GeosphereWeatherClient {
         }
         JsonNode loaded = loadStations(root);
         if (loaded == null) {
+            LOGGER.warn("GeoSphere klima-v2-10min station filter response is invalid");
             return null;
         }
         cachedStations = loaded;
@@ -218,17 +222,21 @@ public class GeosphereWeatherClient {
     }
 
     private String observationUrl(String stationId, Instant boundary) {
-        String minute = timestampFormatter.format(boundary);
+        String minute = minuteText(boundary);
         return baseUrl + OBSERVATION_PATH + "?" + OBSERVATION_PARAMETERS
                 + "&start=" + minute + "&end=" + minute + "&station_ids=" + stationId;
     }
 
     private String currentObservationUrl(String stationId, Instant now) {
         Instant end = truncateToTenMinutes(now);
-        String startText = timestampFormatter.format(end.minusSeconds(OBSERVATION_LOOKBACK_SECONDS));
-        String endText = timestampFormatter.format(end);
+        String startText = minuteText(end.minusSeconds(OBSERVATION_LOOKBACK_SECONDS));
+        String endText = minuteText(end);
         return baseUrl + OBSERVATION_PATH + "?" + OBSERVATION_PARAMETERS
                 + "&start=" + startText + "&end=" + endText + "&station_ids=" + stationId;
+    }
+
+    private static String minuteText(Instant instant) {
+        return instant.toString().substring(0, MINUTE_TEXT_LENGTH);
     }
 
     private JsonNode getJson(String url, boolean backfill, boolean[] rateLimited) {
@@ -245,16 +253,21 @@ public class GeosphereWeatherClient {
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() == HTTP_RATE_LIMITED) {
                 rateLimited[0] = true;
+                LOGGER.warn("GeoSphere klima-v2-10min request was rate limited: {}", url);
                 return null;
             }
             if (response.statusCode() != HTTP_OK) {
+                LOGGER.warn("GeoSphere klima-v2-10min request returned HTTP {}: {}",
+                        response.statusCode(), url);
                 return null;
             }
             return objectMapper.readTree(response.body());
         } catch (IOException exception) {
+            LOGGER.warn("GeoSphere klima-v2-10min request failed: {}", url, exception);
             return null;
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
+            LOGGER.warn("GeoSphere klima-v2-10min request was interrupted: {}", url);
             return null;
         }
     }
@@ -291,6 +304,8 @@ public class GeosphereWeatherClient {
         try {
             return parseObservation(root, stationName, boundary);
         } catch (InvalidWeatherResponse exception) {
+            LOGGER.warn("GeoSphere klima-v2-10min observation response for station {} at {} is malformed",
+                    stationName, boundary);
             return WeatherSuggestionResponse.unavailable();
         }
     }
@@ -302,6 +317,8 @@ public class GeosphereWeatherClient {
         try {
             return parseCurrentObservation(root, stationName, now);
         } catch (InvalidWeatherResponse exception) {
+            LOGGER.warn("GeoSphere klima-v2-10min current observation response for station {} is malformed",
+                    stationName);
             return WeatherSuggestionResponse.unavailable();
         }
     }
@@ -311,14 +328,20 @@ public class GeosphereWeatherClient {
         JsonNode timestamps = root.path("timestamps");
         int index = newestAtOrBefore(timestamps, now);
         if (index < 0) {
+            LOGGER.info("GeoSphere klima-v2-10min returned no observation at or before {} for station {}",
+                    now, stationName);
             return WeatherSuggestionResponse.unavailable();
         }
         JsonNode features = root.path("features");
         if (!hasFeature(features)) {
+            LOGGER.warn("GeoSphere klima-v2-10min current observation response for station {} has no features",
+                    stationName);
             return WeatherSuggestionResponse.unavailable();
         }
         JsonNode parameters = features.get(0).path("properties").path("parameters");
         if (!parameters.isObject()) {
+            LOGGER.warn("GeoSphere klima-v2-10min current observation response for station {} has no parameters",
+                    stationName);
             return WeatherSuggestionResponse.unavailable();
         }
         return currentParameters(parameters, stationName, index, timestamps.get(index).asText());
@@ -337,6 +360,8 @@ public class GeosphereWeatherClient {
         Integer sunDuration = sunDurationSeconds(readCurrentParameter(parameters, PARAMETER_SUN_DURATION, index));
         if (!hasUsableParameter(temperature, windSpeed, windGust, windDirection, airPressure, humidity,
                 sunDuration)) {
+            LOGGER.info("GeoSphere klima-v2-10min observation for station {} at {} has no usable measurement",
+                    stationName, observedAt);
             return WeatherSuggestionResponse.unavailable();
         }
         return new WeatherSuggestionResponse(true, stationName, observedAt, temperature, windSpeed, windGust,
@@ -410,10 +435,14 @@ public class GeosphereWeatherClient {
             Instant boundary) {
         String observedAt = matchingTimestamp(root.path("timestamps"), boundary);
         if (observedAt == null) {
+            LOGGER.info("GeoSphere klima-v2-10min returned no observation for station {} at {}",
+                    stationName, boundary);
             return WeatherSuggestionResponse.unavailable();
         }
         JsonNode features = root.path("features");
         if (!hasFeature(features)) {
+            LOGGER.warn("GeoSphere klima-v2-10min observation response for station {} at {} has no features",
+                    stationName, boundary);
             return WeatherSuggestionResponse.unavailable();
         }
         return parseParameters(features.get(0).path("properties").path("parameters"), stationName, observedAt);
@@ -426,6 +455,8 @@ public class GeosphereWeatherClient {
     private static WeatherSuggestionResponse parseParameters(JsonNode parameters, String stationName,
             String observedAt) {
         if (!parameters.isObject()) {
+            LOGGER.warn("GeoSphere klima-v2-10min observation response for station {} at {} has no parameters",
+                    stationName, observedAt);
             return WeatherSuggestionResponse.unavailable();
         }
         BigDecimal temperature = roundOneDecimal(readParameter(parameters, PARAMETER_TEMPERATURE));
@@ -439,6 +470,8 @@ public class GeosphereWeatherClient {
         Integer sunDuration = sunDurationSeconds(readParameter(parameters, PARAMETER_SUN_DURATION));
         if (!hasUsableParameter(temperature, windSpeed, windGust, windDirection, airPressure, humidity,
                 sunDuration)) {
+            LOGGER.info("GeoSphere klima-v2-10min observation for station {} at {} has no usable measurement",
+                    stationName, observedAt);
             return WeatherSuggestionResponse.unavailable();
         }
         return new WeatherSuggestionResponse(true, stationName, observedAt, temperature, windSpeed, windGust,
@@ -473,7 +506,7 @@ public class GeosphereWeatherClient {
 
     private static Instant parseTimestamp(String text) {
         try {
-            return Instant.parse(text);
+            return GeoSphereTimestamps.parse(text);
         } catch (RuntimeException exception) {
             return null;
         }

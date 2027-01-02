@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.flightlog.backend.flight.WeatherCategory;
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -13,12 +14,15 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 @Component
 public class SynopWeatherClient {
+    private static final Logger LOGGER = LoggerFactory.getLogger(SynopWeatherClient.class);
     private static final String STATION_FILTER_PATH = "/station/historical/synop-v1-1h/filter?is_active=true";
     private static final String OBSERVATION_PATH = "/station/historical/synop-v1-1h";
     private static final String OBSERVATION_PARAMETERS = "parameters=N,ww,VV";
@@ -76,6 +80,8 @@ public class SynopWeatherClient {
         JsonNode stations = activeStations();
         JsonNode station = nearestStation(stations, latitude, longitude);
         if (station == null) {
+            LOGGER.info("No active GeoSphere synop-v1-1h station within {} km of {}, {}",
+                    MAX_STATION_DISTANCE_KM, latitude, longitude);
             return SynopWeatherSuggestion.none();
         }
         Instant boundary = truncateToHour(takeoffAt);
@@ -87,6 +93,8 @@ public class SynopWeatherClient {
         JsonNode stations = activeStations();
         JsonNode station = nearestStation(stations, latitude, longitude);
         if (station == null) {
+            LOGGER.info("No active GeoSphere synop-v1-1h station within {} km of {}, {}",
+                    MAX_STATION_DISTANCE_KM, latitude, longitude);
             return SynopWeatherSuggestion.none();
         }
         JsonNode fetched = getJson(currentObservationUrl(station.path("id").asText(), now));
@@ -101,6 +109,7 @@ public class SynopWeatherClient {
         JsonNode root = getJson(baseUrl + STATION_FILTER_PATH);
         JsonNode loaded = loadStations(root);
         if (loaded == null) {
+            LOGGER.warn("GeoSphere synop-v1-1h station filter response is invalid");
             return null;
         }
         cachedStations = loaded;
@@ -188,13 +197,17 @@ public class SynopWeatherClient {
         try {
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() != HTTP_OK) {
+                LOGGER.warn("GeoSphere synop-v1-1h request returned HTTP {}: {}",
+                        response.statusCode(), url);
                 return null;
             }
             return objectMapper.readTree(response.body());
         } catch (IOException exception) {
+            LOGGER.warn("GeoSphere synop-v1-1h request failed: {}", url, exception);
             return null;
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
+            LOGGER.warn("GeoSphere synop-v1-1h request was interrupted: {}", url);
             return null;
         }
     }
@@ -206,14 +219,20 @@ public class SynopWeatherClient {
         }
         String observedAt = matchingTimestamp(root.path("timestamps"), boundary);
         if (observedAt == null) {
+            LOGGER.info("GeoSphere synop-v1-1h returned no observation for station {} at {}",
+                    stationName, boundary);
             return SynopWeatherSuggestion.none();
         }
         JsonNode features = root.path("features");
         if (!features.isArray() || features.isEmpty()) {
+            LOGGER.warn("GeoSphere synop-v1-1h observation response for station {} at {} has no features",
+                    stationName, boundary);
             return SynopWeatherSuggestion.none();
         }
         JsonNode parameters = features.get(0).path("properties").path("parameters");
         if (!parameters.isObject()) {
+            LOGGER.warn("GeoSphere synop-v1-1h observation response for station {} at {} has no parameters",
+                    stationName, boundary);
             return SynopWeatherSuggestion.none();
         }
         WeatherCategory category = deriveCategory(
@@ -221,6 +240,8 @@ public class SynopWeatherClient {
                 readCode(parameters, PARAMETER_PRESENT_WEATHER, CODE_MAX),
                 readCode(parameters, PARAMETER_VISIBILITY, CODE_MAX));
         if (category == null) {
+            LOGGER.info("GeoSphere synop-v1-1h observation for station {} at {} has no usable weather category",
+                    stationName, observedAt);
             return SynopWeatherSuggestion.none();
         }
         return new SynopWeatherSuggestion(category, stationName, observedAt);
@@ -233,6 +254,8 @@ public class SynopWeatherClient {
         try {
             return parseCurrentSuggestion(root, stationName, now);
         } catch (InvalidWeatherResponse exception) {
+            LOGGER.warn("GeoSphere synop-v1-1h current observation response for station {} is malformed",
+                    stationName);
             return SynopWeatherSuggestion.none();
         }
     }
@@ -241,14 +264,20 @@ public class SynopWeatherClient {
         JsonNode timestamps = root.path("timestamps");
         int index = newestAtOrBefore(timestamps, now);
         if (index < 0) {
+            LOGGER.info("GeoSphere synop-v1-1h returned no observation at or before {} for station {}",
+                    now, stationName);
             return SynopWeatherSuggestion.none();
         }
         JsonNode features = root.path("features");
         if (!features.isArray() || features.isEmpty()) {
+            LOGGER.warn("GeoSphere synop-v1-1h current observation response for station {} has no features",
+                    stationName);
             return SynopWeatherSuggestion.none();
         }
         JsonNode parameters = features.get(0).path("properties").path("parameters");
         if (!parameters.isObject()) {
+            LOGGER.warn("GeoSphere synop-v1-1h current observation response for station {} has no parameters",
+                    stationName);
             return SynopWeatherSuggestion.none();
         }
         WeatherCategory category = deriveCategory(
@@ -256,6 +285,8 @@ public class SynopWeatherClient {
                 readCurrentCode(parameters, PARAMETER_PRESENT_WEATHER, CODE_MAX, index),
                 readCurrentCode(parameters, PARAMETER_VISIBILITY, CODE_MAX, index));
         if (category == null) {
+            LOGGER.info("GeoSphere synop-v1-1h observation for station {} at {} has no usable weather category",
+                    stationName, timestamps.get(index).asText());
             return SynopWeatherSuggestion.none();
         }
         return new SynopWeatherSuggestion(category, stationName, timestamps.get(index).asText());
@@ -350,7 +381,7 @@ public class SynopWeatherClient {
 
     private static Instant parseTimestamp(String text) {
         try {
-            return Instant.parse(text);
+            return GeoSphereTimestamps.parse(text);
         } catch (RuntimeException exception) {
             return null;
         }
@@ -413,11 +444,20 @@ public class SynopWeatherClient {
     }
 
     private static Integer wholeCode(JsonNode value, int max) {
-        if (!value.isIntegralNumber() || !value.canConvertToInt()) {
+        if (!value.isNumber()) {
             return null;
         }
-        int code = value.intValue();
+        BigDecimal decimal = value.decimalValue().stripTrailingZeros();
+        if (decimal.scale() > 0 || !fitsInt(decimal)) {
+            return null;
+        }
+        int code = decimal.intValueExact();
         return code >= CODE_MIN && code <= max ? code : null;
+    }
+
+    private static boolean fitsInt(BigDecimal value) {
+        return value.compareTo(BigDecimal.valueOf(Integer.MIN_VALUE)) >= 0
+                && value.compareTo(BigDecimal.valueOf(Integer.MAX_VALUE)) <= 0;
     }
 
     private static final class InvalidWeatherResponse extends RuntimeException {

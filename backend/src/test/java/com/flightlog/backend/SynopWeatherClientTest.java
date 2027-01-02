@@ -385,7 +385,7 @@ class SynopWeatherClientTest {
         observation.set(synopObservation(OBSERVED_AT, data("4"), data("45"), "{\"data\":[100]}"));
         assertEquals(WeatherCategory.FOG, client.suggest(48.0, 16.0, takeoff).weatherCategory(),
                 "an out-of-range VV does not change a present weather fog code");
-        observation.set(synopObservation(OBSERVED_AT, data("0"), data("45.0"), null));
+        observation.set(synopObservation(OBSERVED_AT, data("0"), data("45.5"), null));
         assertEquals(WeatherCategory.SUNNY, client.suggest(48.0, 16.0, takeoff).weatherCategory(),
                 "a fractional ww is treated as missing");
         observation.set(synopObservation(OBSERVED_AT, data("0"), data("\"45\""), null));
@@ -394,11 +394,42 @@ class SynopWeatherClientTest {
         observation.set(synopObservation(OBSERVED_AT, data("0"), data("45"), "{\"data\":[100]}"));
         assertEquals(WeatherCategory.FOG, client.suggest(48.0, 16.0, takeoff).weatherCategory(),
                 "a valid fog ww wins over an out-of-range VV");
-        observation.set(synopObservation(OBSERVED_AT, "{\"data\":[4]}", null, "{\"data\":[5.0]}"));
+        observation.set(synopObservation(OBSERVED_AT, "{\"data\":[4]}", null, "{\"data\":[5.5]}"));
         assertEquals(WeatherCategory.CLOUDY, client.suggest(48.0, 16.0, takeoff).weatherCategory(),
                 "a fractional VV is treated as missing");
         observation.set(synopObservation(OBSERVED_AT, null, null, "{\"data\":[9.5]}"));
         assertNoSuggestion(client.suggest(48.0, 16.0, takeoff));
+    }
+
+    @Test
+    void acceptsProviderTimestampsWithoutSecondsAndWholeNumberFloatCodes() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-01-02T10:00:00Z"));
+        String stations = stationResponse(station("station-1", "Station One", 48.0, 16.0));
+        String observedAt = "2026-01-02T10:00+00:00";
+        AtomicReference<String> observation = new AtomicReference<>(
+                synopObservation(observedAt, data("4.0"), data("null"), data("80.0")));
+        StubServer stub = server((path, query) -> path.equals(STATION_PATH)
+                ? StubResponse.json(200, stations)
+                : path.equals(OBSERVATION_PATH)
+                        ? StubResponse.json(200, observation.get())
+                        : StubResponse.json(404, "{}"));
+        SynopWeatherClient client = new SynopWeatherClient(stub.baseUrl(), 5000, clock);
+
+        SynopWeatherSuggestion suggestion = client.suggest(48.0, 16.0,
+                Instant.parse("2026-01-02T10:15:00Z"));
+        assertEquals(WeatherCategory.CLOUDY, suggestion.weatherCategory());
+        assertEquals("Station One", suggestion.stationName());
+        assertEquals(observedAt, suggestion.observedAt());
+
+        SynopWeatherSuggestion current = client.current(48.0, 16.0,
+                Instant.parse("2026-01-02T10:25:30Z"));
+        assertEquals(WeatherCategory.CLOUDY, current.weatherCategory());
+        assertEquals(observedAt, current.observedAt());
+
+        observation.set(synopObservation(observedAt, data("4.0"), data("45.0"), data("null")));
+        assertEquals(WeatherCategory.FOG, client.suggest(48.0, 16.0,
+                Instant.parse("2026-01-02T10:15:00Z")).weatherCategory(),
+                "a whole-number float ww code is a valid fog code");
     }
 
     @Test
