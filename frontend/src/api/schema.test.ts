@@ -474,7 +474,8 @@ describe('generated response contract types', () => {
       {
         path: '/api/airfields',
         names: ['page', 'size', 'pilotId', 'search', 'sort', 'order'],
-        keys: ['name', 'latitude', 'longitude', 'elevationMeters', 'visibility', 'madbId'],
+        keys: ['name', 'latitude', 'longitude', 'elevationMeters', 'visibility', 'madbId', 'flightCount',
+          'lastFlightDate'],
       },
     ] as const
     for (const { path, names, keys } of expected) {
@@ -513,7 +514,8 @@ describe('generated response contract types', () => {
     expectTypeOf<AirfieldListQuery>().toEqualTypeOf<NonNullable<paths['/api/airfields']['get']['parameters']['query']>>()
     expectTypeOf<AirfieldListQuery>().toEqualTypeOf<{
       page?: number; size?: number; pilotId?: number; search?: string;
-      sort?: 'name' | 'latitude' | 'longitude' | 'elevationMeters' | 'visibility' | 'madbId';
+      sort?: 'name' | 'latitude' | 'longitude' | 'elevationMeters' | 'visibility' | 'madbId' | 'flightCount'
+        | 'lastFlightDate';
       order?: 'asc' | 'desc';
     }>()
     const tracked = readFileSync(path.resolve(process.cwd(), 'src/api/schema.d.ts'), 'utf8')
@@ -521,7 +523,8 @@ describe('generated response contract types', () => {
       'sort?: "pilotName" | "modelName" | "takeoffAt" | "durationSeconds" | "takeoffLandingCount";')
     expect(tracked).toContain('sort?: "name" | "cellCount" | "capacity" | "cycles" | "healthScore" | "status";')
     expect(tracked).toContain(
-      'sort?: "name" | "latitude" | "longitude" | "elevationMeters" | "visibility" | "madbId";')
+      'sort?: "name" | "latitude" | "longitude" | "elevationMeters" | "visibility" | "madbId" | "flightCount" '
+        + '| "lastFlightDate";')
     expect(tracked).toContain('order?: "asc" | "desc";')
     const temporaryDirectory = mkdtempSync(path.join(os.tmpdir(), 'flightlog-register-sorting-schema-repeat-'))
     try {
@@ -1087,15 +1090,15 @@ describe('generated response contract types', () => {
     expect(new Set(request.required)).toEqual(new Set(['name', 'latitude', 'longitude']))
     expect(new Set(response.required)).toEqual(new Set([
       'id', 'name', 'latitude', 'longitude', 'elevationMeters', 'types', 'websiteUrl', 'madbId',
-      'ownerPilotId', 'visibility', 'canEdit', 'aeroclub',
+      'ownerPilotId', 'visibility', 'canEdit', 'aeroclub', 'flightCount', 'lastFlightDate',
     ]))
     expect(Object.keys(request.properties ?? {}).sort()).toEqual([
       'elevationMeters', 'latitude', 'longitude', 'madbId', 'name', 'ownerPilotId', 'types', 'visibility',
       'websiteUrl',
     ])
     expect(Object.keys(response.properties ?? {}).sort()).toEqual([
-      'aeroclub', 'canEdit', 'elevationMeters', 'id', 'latitude', 'longitude', 'madbId', 'name', 'ownerPilotId',
-      'types', 'visibility', 'websiteUrl',
+      'aeroclub', 'canEdit', 'elevationMeters', 'flightCount', 'id', 'lastFlightDate', 'latitude', 'longitude',
+      'madbId', 'name', 'ownerPilotId', 'types', 'visibility', 'websiteUrl',
     ])
     expect(new Set(flightRequestSchema.required)).toEqual(new Set([
       'pilotId', 'airfieldId', 'modelId', 'batteryIds', 'takeoffAt', 'durationSeconds',
@@ -1129,6 +1132,8 @@ describe('generated response contract types', () => {
     expectTypeOf<AirfieldResponse['madbId']>().toEqualTypeOf<string | null>()
     expectTypeOf<AirfieldResponse['visibility']>().toEqualTypeOf<'PRIVATE' | 'PUBLIC'>()
     expectTypeOf<AirfieldResponse['canEdit']>().toEqualTypeOf<boolean>()
+    expectTypeOf<AirfieldResponse['flightCount']>().toEqualTypeOf<number>()
+    expectTypeOf<AirfieldResponse['lastFlightDate']>().toEqualTypeOf<string | null>()
     expectTypeOf<FlightRequest['airfieldId']>().toEqualTypeOf<number | null>()
     expectTypeOf<FlightResponse['airfieldId']>().toEqualTypeOf<number | null>()
     expectTypeOf<FlightResponse['event']>().toEqualTypeOf<string | null>()
@@ -1147,6 +1152,12 @@ describe('generated response contract types', () => {
     expect(airfieldResponse({
       id: 1, ...valid, elevationMeters: null, types: [], websiteUrl: null, madbId: null,
       ownerPilotId: null, visibility: 'PUBLIC', canEdit: false, aeroclub: null,
+      flightCount: 0, lastFlightDate: null,
+    })).toBe(true)
+    expect(airfieldResponse({
+      id: 1, ...valid, elevationMeters: null, types: [], websiteUrl: null, madbId: null,
+      ownerPilotId: null, visibility: 'PUBLIC', canEdit: false, aeroclub: null,
+      flightCount: 23, lastFlightDate: '2026-02-03',
     })).toBe(true)
     const flightRequest = validateComponent('FlightRequest')
     expect(flightRequest({
@@ -1180,6 +1191,7 @@ describe('generated response contract types', () => {
     const airfield = {
       id: 1, name: 'Synthetic field', latitude: 12, longitude: 34, elevationMeters: null, types: [],
       websiteUrl: null, madbId: null, ownerPilotId: null, visibility: 'PUBLIC', canEdit: false, aeroclub: link,
+      flightCount: 0, lastFlightDate: null,
     }
     const response = validateComponent('AirfieldResponse')
     expect(response(airfield)).toBe(true)

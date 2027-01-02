@@ -22,7 +22,7 @@ function airfieldOption(id: number): AirfieldResponse {
   return {
     id, name: `Airfield ${id}`, latitude: 47.1, longitude: 15.4, elevationMeters: null,
     types: ['CONVENTIONAL'], websiteUrl: null, madbId: null, ownerPilotId: null,
-    visibility: 'PUBLIC', canEdit: false, aeroclub: null,
+    visibility: 'PUBLIC', canEdit: false, aeroclub: null, flightCount: 0, lastFlightDate: null,
   }
 }
 

@@ -16,6 +16,11 @@ const mocks = vi.hoisted(() => ({
   listFlights: vi.fn(),
   listComments: vi.fn(),
   listAudit: vi.fn(),
+  getPilot: vi.fn(),
+  getModel: vi.fn(),
+  pilotStatistics: vi.fn(),
+  modelStatistics: vi.fn(),
+  listBatteries: vi.fn(),
   push: vi.fn(),
   replace: vi.fn(),
   role: 'ADMIN',
@@ -35,8 +40,11 @@ vi.mock('../../services/flightlogApi', () => ({
       update: mocks.updateAirfield,
       list: mocks.listAirfields,
     },
-    pilots: { list: mocks.listPilots, image: vi.fn() },
-    models: { list: mocks.listModels },
+    pilots: {
+      list: mocks.listPilots, image: vi.fn(), get: mocks.getPilot, statistics: mocks.pilotStatistics,
+    },
+    models: { list: mocks.listModels, get: mocks.getModel, statistics: mocks.modelStatistics },
+    batteries: { list: mocks.listBatteries },
     flights: { list: mocks.listFlights },
     comments: { list: mocks.listComments },
     audit: { list: mocks.listAudit },
@@ -57,7 +65,8 @@ import AirfieldMap from './AirfieldMap.vue'
 import ResourceEditor from './ResourceEditor.vue'
 import ResourceListView from './ResourceListView.vue'
 
-const airfield = { id: 7, name: 'Ridge Field', latitude: 45.25, longitude: -122.6 }
+const airfield = { id: 7, name: 'Ridge Field', latitude: 45.25, longitude: -122.6, flightCount: 0,
+  lastFlightDate: null }
 const emptyPage = { content: [], totalElements: 0, totalPages: 0, number: 0, size: 20, first: true,
   last: true, empty: true, numberOfElements: 0 }
 const RouterLinkStub = { props: ['to'], template: '<a><slot /></a>' }
@@ -77,6 +86,16 @@ describe('airfield coordinates', () => {
     mocks.listFlights.mockResolvedValue(emptyPage)
     mocks.listComments.mockResolvedValue(emptyPage)
     mocks.listAudit.mockResolvedValue(emptyPage)
+    mocks.listBatteries.mockResolvedValue(emptyPage)
+    mocks.getPilot.mockResolvedValue({ id: 9, name: 'Synthetic Pilot', description: null, registration: null,
+      managerIds: [], imageUrl: '/api/pilots/9/image', flightCount: 0, totalDurationSeconds: 0,
+      lastFlightDate: null })
+    mocks.getModel.mockResolvedValue({ id: 11, pilots: [], name: 'Synthetic Model', buildDate: null,
+      status: 'READY', type: 'PLANE', imageUrl: '/api/models/11/image', batteryCompatibility: null,
+      wingspanMm: null, lengthMm: null, weightGrams: null, manufacturer: null, sourceUrl: null, notes: null,
+      flightCount: 0, totalDurationSeconds: 0 })
+    mocks.pilotStatistics.mockRejectedValue(new Error('statistics unavailable'))
+    mocks.modelStatistics.mockRejectedValue(new Error('statistics unavailable'))
   })
 
   it('returns focus to header Add after saving from an empty register and refreshing', async () => {
@@ -847,7 +866,7 @@ describe('airfield coordinates', () => {
       name: 'Old draft', latitude: 1, longitude: 2,
       elevationMeters: null, types: [], websiteUrl: null, madbId: null,
     }
-    const createdRecord = { id: 8, ...oldPayload }
+    const createdRecord = { id: 8, ...oldPayload, flightCount: 0, lastFlightDate: null }
     mocks.createAirfield.mockImplementationOnce(() => new Promise((resolve, reject) => {
       resolveCreate = resolve
       rejectCreate = reject
@@ -981,7 +1000,14 @@ describe('airfield coordinates', () => {
     const cells = detail.findAll('.detail-grid .detail-cell').map((cell) => ({
       label: cell.get('span').text().trim(), value: cell.get('strong').text().trim(),
     }))
-    expect(cells.map((cell) => cell.label).sort()).toEqual(['Coordinates', 'Elevation', 'Flying types'])
+    expect(cells.map((cell) => cell.label).sort()).toEqual([
+      'Coordinates', 'Elevation', 'Flying types', 'Last flight', 'Recorded flights',
+    ])
+    expect(cells.map((cell) => cell.label)).toEqual([
+      'Coordinates', 'Elevation', 'Flying types', 'Recorded flights', 'Last flight',
+    ])
+    expect(cells.find((cell) => cell.label === 'Recorded flights')?.value).toBe('0')
+    expect(cells.find((cell) => cell.label === 'Last flight')?.value).toBe('—')
     expect(cells.filter((cell) => cell.label === 'Coordinates')).toEqual([
       { label: 'Coordinates', value: '45.25, -122.6' },
     ])
@@ -991,6 +1017,52 @@ describe('airfield coordinates', () => {
     expect(detail.text()).not.toContain('Manage this airfield')
     expect(detail.findAll('button').some((button) => button.text().includes('Edit details'))).toBe(false)
     detail.unmount()
+  })
+
+  it('airfield-flight-summary-detail-component: reads usage cells from the airfield record without extra flight requests', async () => {
+    const cases = [
+      { flightCount: 0, lastFlightDate: null, count: '0', date: '—' },
+      { flightCount: 1, lastFlightDate: '2026-02-03', count: '1', date: '2026-02-03' },
+      { flightCount: 23, lastFlightDate: '2026-04-05', count: '23', date: '2026-04-05' },
+    ]
+    for (const item of cases) {
+      mocks.getAirfield.mockReset().mockResolvedValue({ ...airfield, canEdit: false,
+        flightCount: item.flightCount, lastFlightDate: item.lastFlightDate })
+      mocks.listFlights.mockReset().mockResolvedValue({ ...emptyPage, totalElements: 99, totalPages: 5 })
+      const detail = mount(ResourceDetailView, { global: { stubs: { RouterLink: true } } })
+      await flushPromises()
+      const cells = detail.findAll('.detail-grid .detail-cell').map((cell) => ({
+        label: cell.get('span').text().trim(), value: cell.get('strong').text().trim(),
+      }))
+      expect(cells.map((cell) => cell.label)).toEqual([
+        'Coordinates', 'Elevation', 'Flying types', 'Recorded flights', 'Last flight',
+      ])
+      expect(cells.find((cell) => cell.label === 'Recorded flights')?.value).toBe(item.count)
+      expect(cells.find((cell) => cell.label === 'Last flight')?.value).toBe(item.date)
+      expect(mocks.getAirfield).toHaveBeenCalledTimes(1)
+      expect(mocks.listFlights).toHaveBeenCalledTimes(1)
+      expect(mocks.listFlights).toHaveBeenCalledWith({ airfieldId: 7, page: 0 })
+      expect(detail.find('.detail-statistics').exists()).toBe(false)
+      expect(detail.find('.detail-statistics-loading').exists()).toBe(false)
+      detail.unmount()
+    }
+
+    mocks.role = 'VIEWER'
+    for (const [kind, id, get] of [['pilots', '9', mocks.getPilot],
+      ['models', '11', mocks.getModel]] as const) {
+      mocks.route.meta.resource = kind
+      mocks.route.params.id = id
+      const detail = mount(ResourceDetailView, { global: { stubs: { RouterLink: true } } })
+      await flushPromises()
+      expect(get, kind).toHaveBeenCalledWith(Number(id))
+      expect(detail.findAll('.detail-grid .detail-cell')
+        .some((cell) => cell.get('span').text().trim() === 'Last flight'), kind).toBe(false)
+      expect(detail.find('.detail-statistics').exists(), kind).toBe(true)
+      detail.unmount()
+    }
+    mocks.route.meta.resource = 'airfields'
+    mocks.route.params.id = '7'
+    mocks.role = 'ADMIN'
   })
 
   it('uses owner fallback badge values for ownerless and missing pilot profiles', async () => {

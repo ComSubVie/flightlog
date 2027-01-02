@@ -28,8 +28,8 @@ public class AirfieldController {
     private static final int DEFAULT_SIZE = 20;
     private static final String SORT_DESCRIPTION = "Optional airfield sort key. Missing, empty, or whitespace-only "
             + "applies the existing default order; surrounding whitespace is trimmed; the value is case-sensitive "
-            + "and must be name, latitude, longitude, elevationMeters, visibility, or madbId, and any other value "
-            + "returns 400.";
+            + "and must be name, latitude, longitude, elevationMeters, visibility, madbId, flightCount, or "
+            + "lastFlightDate, and any other value returns 400.";
     private static final String ORDER_DESCRIPTION = "Optional sort direction, asc or desc. Missing, empty, or "
             + "whitespace-only defaults to desc when sort is present; surrounding whitespace is trimmed; the value "
             + "is case-sensitive; an order without sort or any other value returns 400.";
@@ -75,7 +75,7 @@ public class AirfieldController {
         @Schema(description = SEARCH_DESCRIPTION)
         private String search;
         @Schema(description = SORT_DESCRIPTION, allowableValues = {"name", "latitude", "longitude",
-                "elevationMeters", "visibility", "madbId"})
+                "elevationMeters", "visibility", "madbId", "flightCount", "lastFlightDate"})
         private String sort;
         @Schema(description = ORDER_DESCRIPTION, allowableValues = {"asc", "desc"})
         private String order;

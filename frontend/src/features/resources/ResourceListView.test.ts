@@ -1849,28 +1849,6 @@ describe('pilot and model flight count registers', () => {
   })
 
   it('keeps FLIGHTS out of other registers and the battery Health view', async () => {
-    route.meta.resource = 'airfields'
-    route.fullPath = '/airfields'
-    mocks.listAirfields.mockResolvedValue({
-      ...emptyPage,
-      content: [{
-        id: 5, name: 'No flight count field', latitude: 12, longitude: 34, elevationMeters: null,
-        types: ['CONVENTIONAL'], visibility: 'PUBLIC', websiteUrl: null, madbId: null,
-      }],
-      totalElements: 1,
-      totalPages: 1,
-    })
-    let wrapper = trackedMount()
-    await flushPromises()
-    const airfieldHeaders = wrapper.findAll('.data-table thead th').map((header) => header.text())
-    expect(airfieldHeaders).not.toContain('FLIGHTS')
-    for (const header of ['FLIGHT TIME', 'AVG DURATION', 'LAST FLIGHT', 'USAGE PER PILOT']) {
-      expect(airfieldHeaders).not.toContain(header)
-    }
-    expect(wrapper.find('.sort-controls').exists()).toBe(false)
-    wrapper.unmount()
-    mounted.splice(mounted.indexOf(wrapper), 1)
-
     route.meta.resource = 'flights'
     route.fullPath = '/flights'
     mocks.listFlights.mockResolvedValue({
@@ -1883,7 +1861,7 @@ describe('pilot and model flight count registers', () => {
       totalElements: 1,
       totalPages: 1,
     })
-    wrapper = trackedMount()
+    let wrapper = trackedMount()
     await flushPromises()
     const flightHeaders = wrapper.findAll('.data-table thead th').map((header) => header.text())
     expect(flightHeaders).not.toContain('FLIGHTS')
@@ -2262,12 +2240,12 @@ describe('register-sorting-resource-list', () => {
     {
       id: 301, name: 'Alpha Field', latitude: 47.1, longitude: 15.1, elevationMeters: 100,
       types: ['CONVENTIONAL'], websiteUrl: null, madbId: 'AT100', ownerPilotId: null, visibility: 'PUBLIC',
-      canEdit: true, aeroclub: null,
+      canEdit: true, aeroclub: null, flightCount: 0, lastFlightDate: null,
     },
     {
       id: 302, name: 'Bravo Field', latitude: 47.2, longitude: 15.2, elevationMeters: null,
       types: ['CONVENTIONAL'], websiteUrl: null, madbId: null, ownerPilotId: null, visibility: 'PRIVATE',
-      canEdit: true, aeroclub: null,
+      canEdit: true, aeroclub: null, flightCount: 23, lastFlightDate: '2026-02-03',
     },
   ]
   const pageOf = (content: unknown[]) => ({
@@ -2290,10 +2268,10 @@ describe('register-sorting-resource-list', () => {
     },
     airfields: {
       headers: ['AIRFIELD', 'LATITUDE', 'LONGITUDE', 'ELEVATION', 'FLYING TYPES', 'VISIBILITY', 'WEBSITE',
-        'MADB', 'Open record'],
+        'MADB', 'FLIGHTS', 'LAST FLIGHT', 'Open record'],
       sortable: {
         AIRFIELD: 'name', LATITUDE: 'latitude', LONGITUDE: 'longitude', ELEVATION: 'elevationMeters',
-        VISIBILITY: 'visibility', MADB: 'madbId',
+        VISIBILITY: 'visibility', MADB: 'madbId', FLIGHTS: 'flightCount', 'LAST FLIGHT': 'lastFlightDate',
       },
     },
   } as const
@@ -2751,6 +2729,95 @@ describe('register-sorting-resource-list', () => {
     expect(wrapper.get('.table-shell').text()).not.toContain('Stale flight')
     wrapper.unmount()
     mounted.splice(mounted.indexOf(wrapper), 1)
+  })
+
+  it('shows airfield FLIGHTS and LAST FLIGHT headers, cells, and header sorting for every role', async () => {
+    const metricRows = [airfieldRows[0], { ...airfieldRows[0], id: 303, name: 'Charlie Field', flightCount: 1,
+      lastFlightDate: '2026-04-05' }, airfieldRows[1]]
+    for (const role of ['ADMIN', 'PILOT', 'VIEWER'] as const) {
+      mocks.role = role
+      route.fullPath = '/airfields'
+      route.query = {}
+      configureRegister('airfields')
+      mocks.listAirfields.mockResolvedValue(pageOf(metricRows))
+      const flights = [mocks.listFlights, mocks.health, mocks.listFlightReferences, mocks.exportFlights,
+        mocks.previewFlightImport, mocks.importFlightHistory]
+      flights.forEach((mock) => mock.mockClear())
+      const wrapper = trackedMount(true)
+      await flushPromises()
+      const cells = headerCells(wrapper)
+      expect(cells.map((cell) => cell.text), role).toEqual([
+        'AIRFIELD', 'LATITUDE', 'LONGITUDE', 'ELEVATION', 'FLYING TYPES', 'VISIBILITY', 'WEBSITE', 'MADB',
+        'FLIGHTS', 'LAST FLIGHT', 'Open record',
+      ])
+      for (const title of ['FLIGHTS', 'LAST FLIGHT']) {
+        const cell = cells.find((candidate) => candidate.text === title)!
+        expect(cell.button.exists(), `${role} ${title}`).toBe(true)
+        expect(cell.button.element.tagName, `${role} ${title}`).toBe('BUTTON')
+        expect(cell.button.attributes('type'), `${role} ${title}`).toBe('button')
+        expect(cell.button.attributes('aria-label'), `${role} ${title}`).toBe(`Sort by ${title}`)
+        expect(cell.ariaSort, `${role} ${title}`).toBe('none')
+      }
+      for (const title of ['FLYING TYPES', 'WEBSITE']) {
+        const cell = cells.find((candidate) => candidate.text === title)!
+        expect(cell.button.exists(), `${role} ${title}`).toBe(false)
+        expect(cell.ariaSort, `${role} ${title}`).toBeUndefined()
+      }
+      expect(wrapper.find('.sort-controls').exists(), role).toBe(false)
+      const headers = cells.map((cell) => cell.text)
+      const rows = wrapper.findAll('.data-table tbody tr')
+      expect(rows.map((row) => row.findAll('td')[headers.indexOf('FLIGHTS')].text()), role)
+        .toEqual(['0', '1', '23'])
+      expect(rows.map((row) => row.findAll('td')[headers.indexOf('LAST FLIGHT')].text()), role)
+        .toEqual(['—', '2026-04-05', '2026-02-03'])
+      for (const mock of flights) expect(mock, role).not.toHaveBeenCalled()
+
+      mocks.listAirfields.mockClear()
+      mocks.replace.mockClear()
+      await headerCells(wrapper).find((cell) => cell.text === 'FLIGHTS')!.button.trigger('click')
+      await flushPromises()
+      expect(mocks.listAirfields, role).toHaveBeenLastCalledWith(0, 20, undefined, {
+        sort: 'flightCount', order: 'desc',
+      })
+      expect(mocks.replace, role).toHaveBeenLastCalledWith({
+        query: { page: undefined, sort: 'flightCount', order: 'desc' },
+      })
+      expect(headerCells(wrapper).find((cell) => cell.text === 'FLIGHTS')?.ariaSort).toBe('descending')
+      expect(document.activeElement?.getAttribute('aria-label')).toBe('Sort by FLIGHTS')
+
+      await headerCells(wrapper).find((cell) => cell.text === 'LAST FLIGHT')!.button.trigger('click')
+      await flushPromises()
+      expect(mocks.listAirfields, role).toHaveBeenLastCalledWith(0, 20, undefined, {
+        sort: 'lastFlightDate', order: 'desc',
+      })
+      expect(mocks.replace, role).toHaveBeenLastCalledWith({
+        query: { page: undefined, sort: 'lastFlightDate', order: 'desc' },
+      })
+      expect(headerCells(wrapper).find((cell) => cell.text === 'LAST FLIGHT')?.ariaSort).toBe('descending')
+      expect(headerCells(wrapper).find((cell) => cell.text === 'FLIGHTS')?.ariaSort).toBe('none')
+      expect(document.activeElement?.getAttribute('aria-label')).toBe('Sort by LAST FLIGHT')
+      wrapper.unmount()
+      mounted.splice(mounted.indexOf(wrapper), 1)
+    }
+    mocks.role = 'ADMIN'
+  })
+
+  it('restores valid flightCount and lastFlightDate airfield sort queries', async () => {
+    for (const [key, title] of [['flightCount', 'FLIGHTS'], ['lastFlightDate', 'LAST FLIGHT']] as const) {
+      route.meta.resource = 'airfields'
+      route.fullPath = `/airfields?sort=${key}&order=asc&page=1`
+      route.query = { sort: key, order: 'asc', page: '1' }
+      configureRegister('airfields')
+      const wrapper = trackedMountWithRouteLinks()
+      await flushPromises()
+      expect(mocks.listAirfields).toHaveBeenLastCalledWith(1, 20, undefined, { sort: key, order: 'asc' })
+      expect(headerCells(wrapper).find((cell) => cell.text === title)?.ariaSort).toBe('ascending')
+      expect(headerCells(wrapper).find((cell) => cell.text === 'AIRFIELD')?.ariaSort).toBe('none')
+      expect(JSON.parse(wrapper.get('.data-table tbody tr a.table-link').attributes('data-to') ?? '{}').query)
+        .toEqual(route.query)
+      wrapper.unmount()
+      mounted.splice(mounted.indexOf(wrapper), 1)
+    }
   })
 })
 

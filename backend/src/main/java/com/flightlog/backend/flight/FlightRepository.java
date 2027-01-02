@@ -51,4 +51,12 @@ public interface FlightRepository extends JpaRepository<Flight, Long>, JpaSpecif
 	@Query("select count(flight), coalesce(sum(flight.durationSeconds), 0L) "
 			+ "from Flight flight where flight.model.id = :modelId")
 	List<Object[]> summarizeFlightsByModelId(@Param("modelId") Long modelId);
+
+	@Query("select flight.airfield.id, count(flight), max(flight.takeoffAt) "
+			+ "from Flight flight where flight.airfield.id in :airfieldIds group by flight.airfield.id")
+	List<Object[]> summarizeFlightsByAirfieldIds(@Param("airfieldIds") Collection<Long> airfieldIds);
+
+	@Query("select count(flight), max(flight.takeoffAt) from Flight flight "
+			+ "where flight.airfield.id = :airfieldId")
+	List<Object[]> summarizeFlightsByAirfieldId(@Param("airfieldId") Long airfieldId);
 }

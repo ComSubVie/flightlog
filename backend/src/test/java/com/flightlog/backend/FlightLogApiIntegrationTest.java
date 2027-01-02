@@ -481,7 +481,8 @@ class FlightLogApiIntegrationTest {
                         "ownerPilotId", "visibility"),
                 requestProperties.keySet());
         assertEquals(Set.of("id", "name", "latitude", "longitude", "elevationMeters", "types",
-                        "websiteUrl", "madbId", "ownerPilotId", "visibility", "canEdit", "aeroclub"),
+                        "websiteUrl", "madbId", "ownerPilotId", "visibility", "canEdit", "aeroclub",
+                        "flightCount", "lastFlightDate"),
                 responseProperties.keySet());
         assertEquals(Set.of("name", "latitude", "longitude"),
                 Set.copyOf((List<?>) request.get("required")));
@@ -490,7 +491,7 @@ class FlightLogApiIntegrationTest {
             assertFalse(((List<?>) request.get("required")).contains(field), field + " request remains optional");
             assertNullableSchema((Map<String, Object>) requestProperties.get(field), "AirfieldRequest." + field);
         }
-        for (String field : List.of("elevationMeters", "websiteUrl", "madbId")) {
+        for (String field : List.of("elevationMeters", "websiteUrl", "madbId", "lastFlightDate")) {
             assertNullableSchema((Map<String, Object>) responseProperties.get(field), "AirfieldResponse." + field);
         }
         Map<String, Object> requestMadbId = (Map<String, Object>) requestProperties.get("madbId");
@@ -1239,7 +1240,8 @@ class FlightLogApiIntegrationTest {
                 Map.entry("BatteryRequest", List.of("weightGrams")),
                 Map.entry("BatteryResponse", List.of("weightGrams")),
                 Map.entry("AirfieldRequest", List.of("elevationMeters", "types", "websiteUrl", "madbId")),
-                Map.entry("AirfieldResponse", List.of("elevationMeters", "websiteUrl", "madbId")),
+                Map.entry("AirfieldResponse", List.of("elevationMeters", "websiteUrl", "madbId",
+                        "lastFlightDate")),
                 Map.entry("FlightRequest", List.of("event", "batteryConnectionMode", "purpose", "weather",
                         "temperatureCelsius", "windSpeedKmh", "windGustKmh", "windDirectionDegrees",
                         "airPressureHpa", "humidityPercent", "sunDurationSeconds", "weatherCategory",

@@ -53,7 +53,7 @@ class RegisterSearchApiTest {
             "imageUrl", "managerIds", "flightCount", "totalDurationSeconds", "lastFlightDate");
     private static final Set<String> AIRFIELD_PROPERTIES = Set.of("id", "name", "latitude", "longitude",
             "elevationMeters", "types", "websiteUrl", "madbId", "ownerPilotId", "visibility", "canEdit",
-            "aeroclub");
+            "aeroclub", "flightCount", "lastFlightDate");
     private static final Set<String> FLIGHT_PROPERTIES = Set.of("id", "pilotId", "airfieldId", "modelId",
             "modelImageUrl", "batteryIds", "takeoffAt", "durationSeconds", "takeoffLandingCount", "event",
             "batteryConnectionMode", "purpose", "weather", "temperatureCelsius", "windSpeedKmh", "windGustKmh",
